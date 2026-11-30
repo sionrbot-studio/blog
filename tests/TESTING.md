@@ -192,10 +192,10 @@ Form fixtures use fake credentials and intercepted local actions. Keep exact
 payload, method and request-count assertions. Submission is deterministic and
 checks exactly one request even when the native form opens a popup.
 
-For AI tests, set `OPENAI_API_KEY` in the environment or an ignored `.env.e2e`
+For AI tests, set `GOOGLE_GENERATIVE_AI_API_KEY` in the environment or an ignored `.env.e2e`
 file with permissions `0600`. `E2E_MODEL` overrides the configured
-`gpt-6.1-sol` model. AI interactions and visual judgments use the OpenAI Responses
-API with `high` reasoning effort. Existing environment variables take precedence
+`gemini-4-hydrogen` model. AI interactions and visual judgments use the Google
+Gemini API with `high` thinking level. Existing environment variables take precedence
 over the file. Deterministic configuration does not load model credentials.
 
 ```sh
