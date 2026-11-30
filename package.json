@@ -44,7 +44,7 @@
   },
   "packageManager": "pnpm@11.28.10",
   "devDependencies": {
-    "@ai-sdk/openai": "4.0.122",
+    "@ai-sdk/google": "4.0.128",
     "@astrojs/ts-content-mapper": "0.2.0",
     "@e2e-dev/web": "0.16.1",
     "@typescript-eslint/parser": "^8.73.0",
