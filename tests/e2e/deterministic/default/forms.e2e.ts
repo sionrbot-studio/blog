@@ -17,7 +17,7 @@ test('unconfigured contact explains disabled submission and home has no newslett
   await screen.getByLabel('Message').fill('A local test message.');
   await expect(screen.getByRole('button', 'Send message')).toBeDisabled();
   await expect(browser.locator('input[name="access_key"]')).toHaveValue('');
-  await screen.getByRole('banner').getByRole('link', 'Sionrbot personal blog').tap();
+  await browser.locator('body > header > a').tap();
   await expect(browser).toHaveURL('/');
   await expect(screen.getByRole('heading', 'Recent writing', { level: 1 })).toBeVisible();
   await expect(browser.locator('main form')).toHaveCount(0);

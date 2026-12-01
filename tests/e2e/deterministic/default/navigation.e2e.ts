@@ -1,5 +1,8 @@
 import { test } from '@e2e-dev/web';
 import { expect } from 'e2e';
+import { defaultTypographyPost } from '../../../fixtures/e2e-default.ts';
+
+const specimenTag = defaultTypographyPost.tags[0]!;
 
 test('a reader opens an article, follows its tag, and returns to all posts', async ({
   app,
@@ -11,19 +14,19 @@ test('a reader opens an article, follows its tag, and returns to all posts', asy
   await navigation.getByRole('link', 'Blog').tap();
   await expect(browser).toHaveURL(/\/articles\/?$/);
   await expect(screen.getByRole('heading', 'Blog', { level: 1 })).toBeVisible();
-  await screen.getByRole('link', 'A Typography Sampler').tap();
-  await expect(browser).toHaveURL(/\/articles\/typography-sampler\/?$/);
-  await expect(screen.getByRole('heading', 'A Typography Sampler', { level: 1 })).toBeVisible();
+  await screen.getByRole('link', defaultTypographyPost.title).tap();
+  await expect(browser).toHaveURL(new RegExp(`/articles/${defaultTypographyPost.id}/?$`));
+  await expect(
+    screen.getByRole('heading', defaultTypographyPost.title, { level: 1 }),
+  ).toBeVisible();
   await expect(navigation.getByRole('link', 'Blog')).toHaveAttribute('aria-current', 'page');
-  await expect(navigation.getByRole('link', 'About')).not.toHaveAttribute('aria-current');
-  await expect(navigation.getByRole('link', 'Contact')).not.toHaveAttribute('aria-current');
-  await screen.getByRole('article').getByRole('link', '#typography').tap();
-  await expect(browser).toHaveURL(/\/articles\/tag\/typography\/?$/);
-  await expect(screen.getByRole('heading', '#typography', { level: 1 })).toBeVisible();
-  await expect(screen.getByRole('link', 'A Typography Sampler')).toBeVisible();
+  await expect(browser.locator('nav[aria-label="Main"] [aria-current]')).toHaveCount(1);
+  await screen.getByRole('article').getByRole('link', `#${specimenTag}`).tap();
+  await expect(browser).toHaveURL(new RegExp(`/articles/tag/${specimenTag}/?$`));
+  await expect(screen.getByRole('heading', `#${specimenTag}`, { level: 1 })).toBeVisible();
+  await expect(screen.getByRole('link', defaultTypographyPost.title)).toBeVisible();
   await expect(navigation.getByRole('link', 'Blog')).toHaveAttribute('aria-current', 'page');
-  await expect(navigation.getByRole('link', 'About')).not.toHaveAttribute('aria-current');
-  await expect(navigation.getByRole('link', 'Contact')).not.toHaveAttribute('aria-current');
+  await expect(browser.locator('nav[aria-label="Main"] [aria-current]')).toHaveCount(1);
   await screen.getByRole('link', 'All posts').tap();
   await expect(browser).toHaveURL(/\/articles\/?$/);
   await expect(screen.getByRole('heading', 'Blog', { level: 1 })).toBeVisible();
@@ -53,7 +56,7 @@ for (const prefix of ['', '/zh']) {
     app,
     browser,
   }) => {
-    for (const suffix of ['typography-sampler/', 'tag/typography/']) {
+    for (const suffix of [`${defaultTypographyPost.id}/`, `tag/${specimenTag}/`]) {
       const legacy = `${prefix}/blog/${suffix}`;
       const response = await fetch(`${app.baseUrl!.replace(/\/$/, '')}${legacy}`, {
         redirect: 'manual',

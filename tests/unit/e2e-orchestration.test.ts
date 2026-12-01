@@ -1,0 +1,206 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { describe, expect, test } from 'vite-plus/test';
+import { projectRoot } from '../support/build-fixture.ts';
+import { contactAccessKey, newsletterAction } from '../support/e2e-forms.ts';
+import { validateE2EManifest, type E2EManifest } from '../support/e2e-targets.ts';
+import { configureFormsConfig } from '../support/e2e-variants.ts';
+import { parseE2EArgs } from '../support/run-e2e.ts';
+
+function validManifest(overrides: Partial<E2EManifest> = {}): E2EManifest {
+  const mode = overrides.mode ?? 'deterministic';
+  const variant = overrides.variant ?? 'default';
+  const root = overrides.root ?? projectRoot;
+  return {
+    mode,
+    variant,
+    siteUrl:
+      variant === 'production-path'
+        ? 'https://fixture.example/blog/'
+        : 'https://sionrbot.github.io/',
+    sourceSha: 'a'.repeat(40),
+    sourceDirty: false,
+    root,
+    port: 43210,
+    dist: join(root, 'dist'),
+    testsGlob: `tests/e2e/${mode}/${variant}/**/*.e2e.ts`,
+    reportDir: join(projectRoot, '.e2e', 'runs', 'latest', mode, variant),
+    ...overrides,
+  };
+}
+
+describe('parseE2EArgs', () => {
+  test('selects expected defaults for deterministic, ai, visual and production-path entries', () => {
+    expect(parseE2EArgs(['deterministic'])).toEqual({
+      mode: 'deterministic',
+      variant: 'default',
+      list: false,
+      archive: false,
+      forwarded: ['--target', 'desktop,narrow'],
+    });
+    expect(parseE2EArgs(['ai'])).toEqual({
+      mode: 'ai',
+      variant: 'rendering',
+      list: false,
+      archive: false,
+      forwarded: ['--target', 'desktop,narrow'],
+    });
+    expect(parseE2EArgs(['visual', '--', '--no-cache'])).toEqual({
+      mode: 'ai',
+      variant: 'rendering',
+      list: false,
+      archive: false,
+      forwarded: ['--no-cache', '--target', 'desktop,narrow'],
+    });
+    expect(parseE2EArgs(['deterministic', '--variant', 'production-path'])).toEqual({
+      mode: 'deterministic',
+      variant: 'production-path',
+      list: false,
+      archive: false,
+      forwarded: ['--target', 'desktop'],
+    });
+  });
+
+  test('forwards supported native e2e flags, switches, archive mode, and scoped test paths', () => {
+    expect(
+      parseE2EArgs([
+        'deterministic',
+        '--variant',
+        'i18n',
+        '--target',
+        'desktop,narrow,webkit',
+        '--workers',
+        '4',
+        '--trace',
+        'on',
+        '--last-failed',
+        '--archive',
+        '--list',
+        'tests/e2e/deterministic/i18n/navigation.e2e.ts:12',
+      ]),
+    ).toEqual({
+      mode: 'deterministic',
+      variant: 'i18n',
+      list: true,
+      archive: true,
+      forwarded: [
+        '--target',
+        'desktop,narrow,webkit',
+        '--workers',
+        '4',
+        '--trace',
+        'on',
+        '--last-failed',
+        'tests/e2e/deterministic/i18n/navigation.e2e.ts:12',
+      ],
+    });
+  });
+
+  test('rejects invalid modes, disallowed variant/target pairs, unknown flags, and traversal paths', () => {
+    expect(() => parseE2EArgs(['unknown'])).toThrow(/Expected deterministic, ai or visual/);
+    expect(() => parseE2EArgs(['visual', '--variant', 'default'])).toThrow(/only the rendering/);
+    expect(() => parseE2EArgs(['ai', '--variant', 'i18n'])).toThrow(/deterministic-only/);
+    expect(() =>
+      parseE2EArgs(['deterministic', '--variant', 'production-path', '--target', 'desktop,narrow']),
+    ).toThrow(/only the desktop target/);
+    expect(() => parseE2EArgs(['deterministic', '--variant', 'bogus'])).toThrow(/Unknown variant/);
+    expect(() => parseE2EArgs(['deterministic', '--workers'])).toThrow(/Missing value/);
+    expect(() => parseE2EArgs(['deterministic', '--workers', '--last-failed'])).toThrow(
+      /Missing value/,
+    );
+    expect(() => parseE2EArgs(['deterministic', '--unknown-flag'])).toThrow(/Unsupported argument/);
+    expect(() => parseE2EArgs(['deterministic', 'tests/e2e/../unit/posts.e2e.ts'])).toThrow(
+      /Unsupported argument/,
+    );
+  });
+});
+
+describe('validateE2EManifest', () => {
+  test('accepts valid manifests across deterministic and ai variants', () => {
+    expect(validateE2EManifest(validManifest())).toMatchObject({
+      mode: 'deterministic',
+      variant: 'default',
+    });
+    expect(validateE2EManifest(validManifest({ mode: 'ai', variant: 'rendering' }))).toMatchObject({
+      mode: 'ai',
+      variant: 'rendering',
+    });
+    expect(validateE2EManifest(validManifest({ variant: 'production-path' }))).toMatchObject({
+      variant: 'production-path',
+      siteUrl: 'https://fixture.example/blog/',
+    });
+  });
+
+  test('rejects malformed or out-of-bounds manifest fields', () => {
+    expect(() => validateE2EManifest(null)).toThrow(/Invalid E2E manifest/);
+    expect(() => validateE2EManifest(validManifest({ port: 80 }))).toThrow(/Invalid E2E manifest/);
+    expect(() => validateE2EManifest(validManifest({ port: 70000 }))).toThrow(
+      /Invalid E2E manifest/,
+    );
+    expect(() => validateE2EManifest(validManifest({ mode: 'ai', variant: 'i18n' }))).toThrow(
+      /Invalid E2E manifest/,
+    );
+    expect(() => validateE2EManifest(validManifest({ siteUrl: 'ftp://example.com/' }))).toThrow(
+      /Invalid E2E manifest/,
+    );
+    expect(() => validateE2EManifest(validManifest({ sourceSha: 'not-a-sha' }))).toThrow(
+      /Invalid E2E manifest/,
+    );
+    expect(() =>
+      validateE2EManifest(validManifest({ dist: join(projectRoot, 'other-dist') })),
+    ).toThrow(/Invalid E2E manifest/);
+    expect(() =>
+      validateE2EManifest(validManifest({ reportDir: join(projectRoot, '.e2e', 'escaped') })),
+    ).toThrow(/Invalid E2E manifest/);
+    expect(() =>
+      validateE2EManifest(
+        validManifest({ reportDir: join(projectRoot, '.e2e', 'runs', '..', 'escaped') }),
+      ),
+    ).toThrow(/Invalid E2E manifest/);
+    expect(() =>
+      validateE2EManifest(validManifest({ testsGlob: 'tests/e2e/deterministic/i18n/**/*.e2e.ts' })),
+    ).toThrow(/Invalid E2E manifest/);
+    expect(() =>
+      validateE2EManifest(
+        validManifest({ variant: 'production-path', siteUrl: 'https://sionrbot.github.io/' }),
+      ),
+    ).toThrow(/production fixture deployment URL/);
+  });
+});
+
+describe('configureFormsConfig', () => {
+  test('injects fake credentials into the live src/config.ts without touching nav actions', () => {
+    const liveConfig = readFileSync(join(projectRoot, 'src/config.ts'), 'utf8');
+    const configured = configureFormsConfig(liveConfig);
+    expect(configured).toContain(`web3formsKey: '${contactAccessKey}'`);
+    expect(configured).toContain(`action: '${newsletterAction}'`);
+    expect(configured).toContain("action: 'search'");
+  });
+
+  test('replaces non-empty form keys and newsletter actions cleanly', () => {
+    const populated = `
+export const nav = () => ({ header: [{ label: 'Search', action: 'search' }] });
+export const forms = {
+  web3formsKey: "real-production-key",
+  newsletter: {
+    action: "https://buttondown.example/api/emails/embed-subscribe/blog",
+  },
+};
+`;
+    const configured = configureFormsConfig(populated);
+    expect(configured).toContain(`web3formsKey: '${contactAccessKey}'`);
+    expect(configured).toContain(`action: '${newsletterAction}'`);
+    expect(configured).toContain("action: 'search'");
+
+    const cleared = configureFormsConfig(populated, { web3formsKey: '', newsletterAction: '' });
+    expect(cleared).toContain("web3formsKey: ''");
+    expect(cleared).toContain("action: ''");
+    expect(cleared).toContain("action: 'search'");
+  });
+
+  test('fails loudly when required form config anchors are missing', () => {
+    expect(() => configureFormsConfig('export const forms = {};')).toThrow(
+      /Expected exactly one web3formsKey anchor/,
+    );
+  });
+});

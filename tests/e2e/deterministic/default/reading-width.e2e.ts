@@ -1,16 +1,25 @@
 import { test } from '@e2e-dev/web';
 import { expect } from 'e2e';
+import {
+  defaultChinesePost,
+  defaultE2EPosts,
+  defaultEnglishPost,
+} from '../../../fixtures/e2e-default.ts';
+import { viewportWidth } from '../../../support/e2e-dom.ts';
 
 test('reading width follows original content language across UI routes', async ({
   app,
   browser,
 }) => {
-  for (const width of [360, 768, 1280]) {
+  await app.open(`/articles/${defaultChinesePost.id}/`);
+  const initialWidth = await viewportWidth(browser);
+  const widths = initialWidth >= 768 ? [768, 1280] : [360];
+  for (const width of widths) {
     await browser.setViewport({ width, height: 900 });
-    for (const slug of ['freedom', 'on-rereading', 'typography-sampler']) {
+    for (const post of defaultE2EPosts) {
       const measurements = [];
       for (const prefix of ['', '/zh']) {
-        await app.open(`${prefix}/articles/${slug}/`);
+        await app.open(`${prefix}/articles/${post.id}/`);
         const result = await browser.evaluate(async () => {
           await document.fonts.ready;
           const article = document.querySelector('article')!;
@@ -49,24 +58,17 @@ test('reading width follows original content language across UI routes', async (
             }),
           };
         });
-        expect(result.lang).toBe(slug === 'freedom' ? 'zh-Hans' : 'en');
+        expect(result.lang).toBe(post.lang ?? 'en');
         expect(result.uiLang).toBe(prefix ? 'zh-Hans' : 'en');
         expect(result.dateLang).toBe(result.uiLang);
         expect(result.footerLang).toBe(result.uiLang);
         expect(result.fits).toBe(true);
         expect(result.localScroll).toBe(true);
         if (width === 1280) {
-          expect(result.longestLine).toBeLessThanOrEqual(slug === 'freedom' ? 40 : 80);
+          expect(result.longestLine).toBeLessThanOrEqual(post.lang === 'zh-Hans' ? 40 : 80);
           expect(result.width).toBeGreaterThan(500);
-          if (slug !== 'typography-sampler') {
-            await app.screenshot(`reading-${slug}-${prefix ? 'zh' : 'en'}-desktop`);
-          }
-          console.log('Reading measure', { slug, prefix, ...result });
         }
         measurements.push(result.width);
-        if (width === 360 && prefix && slug !== 'typography-sampler') {
-          await app.screenshot(`reading-${slug}-mobile`);
-        }
       }
       expect(Math.abs(measurements[0]! - measurements[1]!)).toBeLessThanOrEqual(1);
     }
@@ -77,9 +79,16 @@ test('article text reflows with enlarged fonts and Chinese measure has a fallbac
   app,
   browser,
 }) => {
-  await browser.setViewport({ width: 360, height: 900 });
-  for (const slug of ['freedom', 'on-rereading']) {
+  let initialWidth = 0;
+  let isWebKit = false;
+  for (const slug of [defaultChinesePost.id, defaultEnglishPost.id]) {
     await app.open(`/articles/${slug}/`);
+    if (initialWidth === 0) {
+      initialWidth = await viewportWidth(browser);
+      isWebKit = await browser.evaluate(
+        () => /AppleWebKit\//.test(navigator.userAgent) && !/Chrome\//.test(navigator.userAgent),
+      );
+    }
     await browser.evaluate(() => {
       document.documentElement.style.fontSize = '200%';
       return true;
@@ -93,27 +102,30 @@ test('article text reflows with enlarged fonts and Chinese measure has a fallbac
       }),
     ).toBe(true);
   }
-  await browser.setViewport({ width: 1280, height: 900 });
-  await app.open('/articles/freedom/');
-  const fallback = await browser.evaluate(async () => {
-    await document.fonts.ready;
-    // Simulate a browser discarding the unsupported ic enhancement.
-    let removed = 0;
-    for (const sheet of document.styleSheets) {
-      for (let i = sheet.cssRules.length - 1; i >= 0; i--) {
-        const rule = sheet.cssRules[i]!;
-        if (rule instanceof CSSSupportsRule && rule.conditionText.includes('1ic')) {
-          sheet.deleteRule(i);
-          removed++;
+  // Verify the wide-measure CSS ic fallback once per engine (Chromium desktop and WebKit).
+  if (initialWidth >= 768 || isWebKit) {
+    await browser.setViewport({ width: 1280, height: 900 });
+    await app.open(`/articles/${defaultChinesePost.id}/`);
+    const fallback = await browser.evaluate(async () => {
+      await document.fonts.ready;
+      // Simulate a browser discarding the unsupported ic enhancement.
+      let removed = 0;
+      for (const sheet of document.styleSheets) {
+        for (let i = sheet.cssRules.length - 1; i >= 0; i--) {
+          const rule = sheet.cssRules[i]!;
+          if (rule instanceof CSSSupportsRule && rule.conditionText.includes('1ic')) {
+            sheet.deleteRule(i);
+            removed++;
+          }
         }
       }
-    }
-    return {
-      width: document.querySelector('[data-post-content]')!.getBoundingClientRect().width,
-      removed,
-    };
-  });
-  expect(fallback.removed).toBeGreaterThan(0);
-  expect(fallback.width).toBeGreaterThan(500);
-  expect(fallback.width).toBeLessThan(760);
+      return {
+        width: document.querySelector('[data-post-content]')!.getBoundingClientRect().width,
+        removed,
+      };
+    });
+    expect(fallback.removed).toBeGreaterThan(0);
+    expect(fallback.width).toBeGreaterThan(500);
+    expect(fallback.width).toBeLessThan(760);
+  }
 });

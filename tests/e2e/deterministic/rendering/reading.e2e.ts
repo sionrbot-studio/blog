@@ -40,11 +40,9 @@ test('wide article content scrolls locally and embedded controls remain usable',
   expect(geometry.tableDisplay).toBe('table');
   for (const container of geometry.containers) {
     expect(container.overflow).toBe('auto');
-    if (geometry.width <= 360) {
-      expect(container.width).toBeLessThanOrEqual(geometry.width);
-      expect(container.scrollWidth).toBeGreaterThan(container.width);
-      expect(container.scrollLeft).toBeGreaterThan(0);
-    }
+    expect(container.width).toBeLessThanOrEqual(geometry.width);
+    expect(container.scrollWidth).toBeGreaterThan(container.width);
+    expect(container.scrollLeft).toBeGreaterThan(0);
   }
   await screen.getByLabel('Email address').fill('reader@example.test');
   await expect(screen.getByLabel('Email address')).toHaveValue('reader@example.test');

@@ -173,14 +173,13 @@ jobs:
       - run: vp run build
       - run: vp run --no-cache test:build --shard=${{ matrix.shard }}/2
       - name: Preserve diagnostic reports
-        if: ${{ always() }}
+        if: ${{ failure() }}
         continue-on-error: true
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: ${{ github.job }}-${{ strategy.job-index }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: |
             tests/test-results/build/
-            .e2e/runs/
           include-hidden-files: true
           if-no-files-found: warn
           retention-days: 7
@@ -237,7 +236,7 @@ jobs:
             echo "$?" > "$RUNNER_TEMP/browser-tools-status"
           ) </dev/null > "$RUNNER_TEMP/browser-tools.log" 2>&1 &
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        if: matrix.target != 'webkit' && matrix.variant != 'rendering'
+        if: ${{ !contains(matrix.target, 'webkit') }}
         with: &browser_checkout
           fetch-depth: 0
           filter: blob:none
@@ -292,7 +291,7 @@ jobs:
             echo "$status" > "$RUNNER_TEMP/browser-start-status"
           ) </dev/null > "$RUNNER_TEMP/browser-start.log" 2>&1 &
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        if: matrix.target == 'webkit' || matrix.variant == 'rendering'
+        if: contains(matrix.target, 'webkit')
         with: *browser_checkout
       - name: Start preparing the host Chromium font
         if: ${{ !contains(matrix.target, 'webkit') }}
@@ -319,22 +318,13 @@ jobs:
       - id: browsers
         name: Verify preinstalled browser versions
         if: contains(matrix.target, 'webkit')
+        env:
+          PW_VERSION: ${{ needs.scope.outputs.playwright-version }}
+          TARGET: ${{ matrix.target }}
         run: |
-          docker exec ci-browser sh -ec 'test "$(fc-match -f "%{file}" "WenQuanYi Zen Hei")" = /usr/share/fonts/truetype/wqy/wqy-zenhei.ttc'
-          docker exec -i ci-browser vp exec node --input-type=module - '${{ matrix.target }}' <<'NODE'
-          import { createRequire } from 'node:module';
-          const require = createRequire(import.meta.url);
-          const webRequire = createRequire(require.resolve('@e2e-dev/web'));
-          const { version } = webRequire('playwright-core/package.json');
-          if (version !== '1.65.1') throw new Error(`Update the container image for Playwright ${version}`);
-          const { chromium, webkit } = webRequire('playwright-core');
-          const webkitBrowser = await webkit.launch();
-          await webkitBrowser.close();
-          if (process.argv[2] !== 'webkit') {
-            const browser = await chromium.launch();
-            await browser.close();
-          }
-          NODE
+          IMAGE_VERSION=$(jq -r .version <<< "$IMAGE_PROFILE")
+          docker exec ci-browser vp exec node scripts/verify-ci-browsers.ts container \
+            --expected "$IMAGE_VERSION" --lock-expected "$PW_VERSION" --target "$TARGET" --check-launch
       - name: Verify the restored host Playwright version
         if: ${{ !contains(matrix.target, 'webkit') }}
         env:
@@ -342,13 +332,7 @@ jobs:
           PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/container-tools
         run: |
           echo "PLAYWRIGHT_BROWSERS_PATH=$PLAYWRIGHT_BROWSERS_PATH" >> "$GITHUB_ENV"
-          node --input-type=module <<'NODE'
-          import { createRequire } from 'node:module';
-          const require = createRequire(import.meta.url);
-          const web = createRequire(require.resolve('@e2e-dev/web'));
-          const { version } = web('playwright-core/package.json');
-          if (version !== process.env.PW_VERSION) throw new Error(`Expected Playwright ${process.env.PW_VERSION}, got ${version}`);
-          NODE
+          vp exec node scripts/verify-ci-browsers.ts version --expected "$PW_VERSION"
       - name: Run browser shard
         env:
           VARIANT: ${{ matrix.variant }}
@@ -356,10 +340,9 @@ jobs:
         run: |
           runner=()
           if [[ ",$TARGET," == *,webkit,* ]]; then runner=(docker exec ci-browser); fi
-          if [[ "$VARIANT" == default ]]; then "${runner[@]}" vp run build; fi
           "${runner[@]}" vp run --no-cache test:e2e --variant "$VARIANT" --target "$TARGET"
       - name: Preserve diagnostic reports
-        if: ${{ always() }}
+        if: ${{ failure() }}
         continue-on-error: true
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:

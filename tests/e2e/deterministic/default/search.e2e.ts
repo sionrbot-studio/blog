@@ -1,14 +1,27 @@
 import { beforeEach, describe, test } from '@e2e-dev/web';
 import { expect } from 'e2e';
+import {
+  defaultChinesePost,
+  defaultChineseSearchDateZh,
+  defaultChineseSearchTerm,
+  defaultEnglishPost,
+  defaultEnglishSearchTerm,
+} from '../../../fixtures/e2e-default.ts';
+import { viewportWidth } from '../../../support/e2e-dom.ts';
 
-// Set SEARCH_TEST_BASE when running against the repository-path deployment.
-const base = process.env.SEARCH_TEST_BASE ?? '';
+function basePath(baseUrl: string | undefined): string {
+  if (process.env.SEARCH_TEST_BASE !== undefined) {
+    return process.env.SEARCH_TEST_BASE.replace(/\/$/, '');
+  }
+  return baseUrl ? new URL(baseUrl).pathname.replace(/\/$/, '') : '';
+}
 
 test('search finds Chinese originals once and keeps the current UI language', async ({
   app,
   browser,
   screen,
 }) => {
+  const base = basePath(app.baseUrl);
   await app.open(`${base}/`);
   await screen.getByRole('button', 'Search', { exact: true }).tap();
   await expect(screen.getByRole('searchbox', 'Search articles')).toHaveAttribute(
@@ -21,14 +34,14 @@ test('search finds Chinese originals once and keeps the current UI language', as
       () => document.querySelector('[data-search-scroll]')!.getBoundingClientRect().height,
     ),
   ).toBe(0);
-  await screen.getByRole('searchbox', 'Search articles').fill('寒蝉效应');
+  await screen.getByRole('searchbox', 'Search articles').fill(defaultChineseSearchTerm);
   await expect(screen.getByRole('status')).toHaveText('Results: 1');
+  await expect(screen.getByRole('dialog').getByRole('link', defaultChinesePost.title)).toHaveCount(
+    1,
+  );
   await expect(
-    screen.getByRole('dialog').getByRole('link', '重读自由软件宣言：计算在谁的机器上'),
-  ).toHaveCount(1);
-  await expect(
-    screen.getByRole('dialog').getByRole('link', '重读自由软件宣言：计算在谁的机器上'),
-  ).toHaveAttribute('href', `${base}/articles/freedom/`);
+    screen.getByRole('dialog').getByRole('link', defaultChinesePost.title),
+  ).toHaveAttribute('href', `${base}/articles/${defaultChinesePost.id}/`);
   await screen.getByRole('button', 'Close search').tap();
   await screen.getByLabel('Language', { visible: true }).tap();
   await screen.getByRole('link', '简体中文').tap();
@@ -39,31 +52,27 @@ test('search finds Chinese originals once and keeps the current UI language', as
     '输入关键词或短语，搜索全部文章',
   );
   await expect(screen.getByRole('status')).toHaveText('');
-  await screen.getByRole('searchbox', '搜索文章').fill('寒蝉效应');
+  await screen.getByRole('searchbox', '搜索文章').fill(defaultChineseSearchTerm);
   await expect(screen.getByRole('status')).toHaveText('找到 1 篇文章');
   await expect(
-    screen.getByRole('dialog').getByRole('link', '重读自由软件宣言：计算在谁的机器上'),
-  ).toHaveAttribute('href', `${base}/zh/articles/freedom/`);
+    screen.getByRole('dialog').getByRole('link', defaultChinesePost.title),
+  ).toHaveAttribute('href', `${base}/zh/articles/${defaultChinesePost.id}/`);
   await screen.getByRole('searchbox', '搜索文章').press('ArrowDown');
   await expect(
-    screen.getByRole('dialog').getByRole('link', '重读自由软件宣言：计算在谁的机器上'),
+    screen.getByRole('dialog').getByRole('link', defaultChinesePost.title),
   ).toBeFocused();
-  await screen
-    .getByRole('dialog')
-    .getByRole('link', '重读自由软件宣言：计算在谁的机器上')
-    .press('Enter');
-  await expect(
-    screen.getByRole('heading', '重读自由软件宣言：计算在谁的机器上', { level: 1 }),
-  ).toBeVisible();
+  await screen.getByRole('dialog').getByRole('link', defaultChinesePost.title).press('Enter');
+  await expect(screen.getByRole('heading', defaultChinesePost.title, { level: 1 })).toBeVisible();
 });
 
 test('search handles English, empty queries, and no results', async ({ app, browser, screen }) => {
+  const base = basePath(app.baseUrl);
   await app.open(`${base}/zh/`);
   await screen.getByRole('button', '搜索', { exact: true }).tap();
-  await screen.getByRole('searchbox', '搜索文章').fill('newsletter');
+  await screen.getByRole('searchbox', '搜索文章').fill(defaultEnglishSearchTerm);
   await expect(
-    screen.getByRole('dialog').getByRole('link', 'The Unhurried Newsletter'),
-  ).toHaveAttribute('href', `${base}/zh/articles/the-unhurried-newsletter/`);
+    screen.getByRole('dialog').getByRole('link', defaultEnglishPost.title),
+  ).toHaveAttribute('href', `${base}/zh/articles/${defaultEnglishPost.id}/`);
   await screen.getByRole('searchbox', '搜索文章').fill('zzzxxyyqqnomatch');
   await expect(screen.getByRole('status')).toHaveText('没有找到相关文章，请换个关键词或短语。');
   await screen.getByRole('button', '清除').tap();
@@ -80,13 +89,13 @@ test('search handles English, empty queries, and no results', async ({ app, brow
   await expect(screen.getByRole('dialog').getByRole('link')).toHaveCount(0);
 });
 
-test('search results remain readable at 360px in dark mode', async ({ app, browser, screen }) => {
-  await browser.setViewport({ width: 360, height: 800 });
+test('search results remain readable in dark mode', async ({ app, browser, screen }) => {
+  const base = basePath(app.baseUrl);
   await app.open(`${base}/zh/`);
   await screen.getByRole('button', '切换深色模式').tap();
   await expect(browser.locator('html')).toHaveAttribute('class', /dark/);
   await screen.getByRole('button', '搜索', { exact: true }).tap();
-  await screen.getByRole('searchbox', '搜索文章').fill('寒蝉效应');
+  await screen.getByRole('searchbox', '搜索文章').fill(defaultChineseSearchTerm);
   await expect(screen.getByRole('status')).toHaveText('找到 1 篇文章');
   expect(
     await browser.evaluate(() =>
@@ -95,8 +104,10 @@ test('search results remain readable at 360px in dark mode', async ({ app, brows
         (mark) => mark.textContent,
       ).join(''),
     ),
-  ).toContain('寒蝉效应');
-  await expect(browser.locator('[data-search-results] time')).toHaveText('2026年10月13日');
+  ).toContain(defaultChineseSearchTerm);
+  await expect(browser.locator('[data-search-results] time')).toHaveText(
+    defaultChineseSearchDateZh,
+  );
   const fits = await browser.evaluate(async () => {
     await document.fonts.ready;
     const dialog = document
@@ -111,7 +122,6 @@ test('search results remain readable at 360px in dark mode', async ({ app, brows
     );
   });
   expect(fits).toBe(true);
-  await app.screenshot('search-360-dark');
 });
 
 describe('search interaction with a controlled index', () => {
@@ -143,7 +153,7 @@ export async function search(query) {
 }`,
       });
     });
-    await app.open(`${base}/`);
+    await app.open(`${basePath(app.baseUrl)}/`);
     await screen.getByRole('button', 'Search', { exact: true }).tap();
   });
 
@@ -233,9 +243,11 @@ export async function search(query) {
     await expect(screen.getByRole('dialog').getByRole('link', 'slow 0')).toHaveCount(0);
   });
   test('arrow keys select results and composition does not trigger navigation', async ({
+    app,
     browser,
     screen,
   }) => {
+    const base = basePath(app.baseUrl);
     const input = screen.getByRole('searchbox', 'Search articles');
     await input.fill('many');
     await expect(screen.getByRole('status')).toHaveText('Results: 12');
@@ -245,8 +257,13 @@ export async function search(query) {
     await expect(screen.getByRole('dialog').getByRole('link', 'many 1')).toBeFocused();
     await screen.getByRole('dialog').getByRole('link', 'many 1').press('ArrowUp');
     await expect(screen.getByRole('dialog').getByRole('link', 'many 0')).toBeFocused();
+    await screen.getByRole('dialog').getByRole('link', 'many 0').press('ArrowUp');
+    await expect(input).toBeFocused();
+    await input.press('ArrowUp');
+    await expect(screen.getByRole('dialog').getByRole('link', 'many 9')).toBeFocused();
     await input.focus();
     const composition = await browser.evaluate(() => {
+      const dialog = document.querySelector<HTMLDialogElement>('[data-search-dialog]')!;
       const field = document.querySelector<HTMLInputElement>('#search-query')!;
       field.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true }));
       field.value = '中文';
@@ -263,15 +280,32 @@ export async function search(query) {
         bubbles: true,
         cancelable: true,
       });
+      const escapeKey = new KeyboardEvent('keydown', {
+        key: 'Escape',
+        isComposing: true,
+        bubbles: true,
+        cancelable: true,
+      });
+      const cancel = new Event('cancel', { cancelable: true });
       field.dispatchEvent(arrow);
       field.dispatchEvent(enter);
+      field.dispatchEvent(escapeKey);
+      dialog.dispatchEvent(cancel);
       return {
         focused: document.activeElement === field,
         arrowPrevented: arrow.defaultPrevented,
         enterPrevented: enter.defaultPrevented,
+        cancelPrevented: cancel.defaultPrevented,
+        dialogOpen: dialog.open,
       };
     });
-    expect(composition).toEqual({ focused: true, arrowPrevented: false, enterPrevented: false });
+    expect(composition).toEqual({
+      focused: true,
+      arrowPrevented: false,
+      enterPrevented: false,
+      cancelPrevented: true,
+      dialogOpen: true,
+    });
     await input.press('Enter');
     await expect(input).toBeFocused();
     await expect(browser).toHaveURL(`${base}/`);
@@ -288,7 +322,7 @@ test('search reports an unavailable index', async ({ app, browser, screen }) => 
   await browser.route('**/pagefind/pagefind.js*', async (route) => {
     await route.fulfill({ status: 503, body: 'Unavailable' });
   });
-  await app.open(`${base}/`);
+  await app.open(`${basePath(app.baseUrl)}/`);
   await screen.getByRole('button', 'Search', { exact: true }).tap();
   await screen.getByRole('searchbox', 'Search articles').fill('privacy');
   await expect(screen.getByRole('status')).toHaveText(
@@ -301,20 +335,29 @@ test('search opens from an article without changing its URL and restores focus',
   browser,
   screen,
 }) => {
-  await app.open(`${base}/articles/freedom/?ref=reader#main`);
+  const base = basePath(app.baseUrl);
+  await app.open(`${base}/articles/${defaultChinesePost.id}/?ref=reader#main`);
+  const wide = (await viewportWidth(browser)) >= 768;
+  if (wide) {
+    await browser.locator('[data-language-switcher] summary').tap();
+    await expect(browser.locator('[data-language-switcher] nav')).toBeVisible();
+  }
   const entry = screen.getByRole('button', 'Search', { exact: true });
   await entry.tap();
+  if (wide) {
+    await expect(browser.locator('[data-language-switcher] nav')).toBeHidden();
+  }
   await expect(screen.getByRole('dialog', 'Search')).toBeVisible();
   const input = screen.getByRole('searchbox', 'Search articles');
   await expect(input).toBeFocused();
-  await input.fill('寒蝉效应');
+  await input.fill(defaultChineseSearchTerm);
   await expect(screen.getByRole('status')).toHaveText('Results: 1');
-  await expect(browser).toHaveURL(`${base}/articles/freedom/?ref=reader#main`);
+  await expect(browser).toHaveURL(`${base}/articles/${defaultChinesePost.id}/?ref=reader#main`);
   await input.press('Escape');
   await expect(screen.getByRole('dialog', 'Search')).toBeHidden();
   await expect(entry).toBeFocused();
   await entry.tap();
-  await expect(input).toHaveValue('寒蝉效应');
+  await expect(input).toHaveValue(defaultChineseSearchTerm);
   await expect(screen.getByRole('status')).toHaveText('Results: 1');
   await screen.getByRole('button', 'Close search').tap();
   await expect(entry).toBeFocused();
@@ -325,7 +368,8 @@ test('search opens from an article without changing its URL and restores focus',
 });
 
 test('search locks page scrolling until the dialog closes', async ({ app, browser, screen }) => {
-  await app.open(`${base}/articles/freedom/`);
+  const base = basePath(app.baseUrl);
+  await app.open(`${base}/articles/${defaultChinesePost.id}/`);
   const entry = screen.getByRole('button', 'Search', { exact: true });
   const dialog = screen.getByRole('dialog', 'Search');
   const initialScroll = await browser.evaluate(() => window.scrollY);
@@ -370,7 +414,7 @@ test('search is lazy, contains keyboard focus, and dismisses from the backdrop',
       body: 'export async function options() {} export async function search() { return { results: [] }; }',
     });
   });
-  await app.open(`${base}/`);
+  await app.open(`${basePath(app.baseUrl)}/`);
   const entry = screen.getByRole('button', 'Search', { exact: true });
   await entry.focus();
   expect(indexRequests).toBe(0);
@@ -402,7 +446,7 @@ test('search is lazy, contains keyboard focus, and dismisses from the backdrop',
 });
 
 test('typing a slash in another field does not open search', async ({ app, screen }) => {
-  await app.open(`${base}/contact/`);
+  await app.open(`${basePath(app.baseUrl)}/contact/`);
   const field = screen.getByRole('textbox', 'Name');
   await field.fill('Reader');
   await field.press('/');

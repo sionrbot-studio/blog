@@ -1,12 +1,18 @@
 import { test } from '@e2e-dev/web';
 import { expect } from 'e2e';
+import { defaultChinesePost, defaultEnglishPost } from '../../../fixtures/e2e-default.ts';
+import { viewportWidth } from '../../../support/e2e-dom.ts';
 
 for (const prefix of ['', '/zh']) {
   test(`home and article lists stay stacked across widths (${prefix || 'en'})`, async ({
     app,
     browser,
   }) => {
-    for (const width of [360, 390, 768, 1023, 1024, 1280]) {
+    await app.open(`${prefix}/`);
+    const initialWidth = await viewportWidth(browser);
+    // Split responsive sweeps by target class so Chromium desktop and narrow do not duplicate work.
+    const widths = initialWidth >= 768 ? [768, 1023, 1024, 1280] : [360, 390];
+    for (const width of widths) {
       await browser.setViewport({ width, height: 800 });
       const listBounds = [];
       for (const path of ['/', '/articles/']) {
@@ -45,45 +51,41 @@ for (const prefix of ['', '/zh']) {
         expect(layout.readable).toBe(true);
         listBounds.push({ left: layout.left, right: layout.right });
         if (width < 768) expect(layout.navBelowTools).toBe(true);
-        if (width === 360 || width === 1280) {
-          await app.screenshot(
-            `layout-${path === '/' ? 'home' : 'articles'}-${prefix ? 'zh' : 'en'}-${width}`,
-          );
-        }
       }
       expect(Math.abs(listBounds[0]!.left - listBounds[1]!.left)).toBeLessThanOrEqual(1);
       expect(Math.abs(listBounds[0]!.right - listBounds[1]!.right)).toBeLessThanOrEqual(1);
     }
-    await browser.setViewport({ width: 360, height: 800 });
-    await app.open(`${prefix}/`);
-    await browser.evaluate(() => {
-      document.documentElement.style.fontSize = '200%';
-      return true;
-    });
-    await browser.locator('[data-language-switcher] summary').tap();
-    const enlargedFits = await browser.evaluate(() => {
-      const header = document.querySelector('body > header')!;
-      const brand = header.querySelector(':scope > a')!.getBoundingClientRect();
-      return (
-        brand.height < 240 &&
-        [...header.querySelectorAll('a, button, summary')].every((node) => {
-          const r = node.getBoundingClientRect();
-          return r.left >= 0 && r.right <= innerWidth + 1;
-        })
-      );
-    });
-    expect(enlargedFits).toBe(true);
-    await app.screenshot(`layout-navigation-${prefix ? 'zh' : 'en'}-200-percent`);
-    await browser.locator('[data-language-switcher] summary').press('Escape');
-    await expect(browser.locator('[data-language-switcher]')).not.toHaveAttribute('open');
+    if (initialWidth < 768) {
+      await browser.setViewport({ width: 360, height: 800 });
+      await app.open(`${prefix}/`);
+      await browser.evaluate(() => {
+        document.documentElement.style.fontSize = '200%';
+        return true;
+      });
+      await browser.locator('[data-language-switcher] summary').tap();
+      const enlargedFits = await browser.evaluate(() => {
+        const header = document.querySelector('body > header')!;
+        const brand = header.querySelector(':scope > a')!.getBoundingClientRect();
+        return (
+          brand.height < 240 &&
+          [...header.querySelectorAll('a, button, summary')].every((node) => {
+            const r = node.getBoundingClientRect();
+            return r.left >= 0 && r.right <= innerWidth + 1;
+          })
+        );
+      });
+      expect(enlargedFits).toBe(true);
+      await browser.locator('[data-language-switcher] summary').press('Escape');
+      await expect(browser.locator('[data-language-switcher] nav')).toBeHidden();
+      expect(await browser.locator('[data-language-switcher]').getAttribute('open')).toBeNull();
+    }
   });
 
   test(`article first screen leaves room for reading (${prefix || 'en'})`, async ({
     app,
     browser,
   }) => {
-    await browser.setViewport({ width: 360, height: 800 });
-    for (const slug of ['freedom', 'on-rereading']) {
+    for (const slug of [defaultChinesePost.id, defaultEnglishPost.id]) {
       await app.open(`${prefix}/articles/${slug}/`);
       const content = await browser.evaluate(async () => {
         await document.fonts.ready;
@@ -102,7 +104,6 @@ for (const prefix of ['', '/zh']) {
       expect(content.fits).toBe(true);
       expect(content.descriptionFits).toBe(true);
       expect(content.separated).toBe(true);
-      await app.screenshot(`layout-article-${prefix ? 'zh' : 'en'}-${slug}`);
     }
   });
 }
