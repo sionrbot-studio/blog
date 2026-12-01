@@ -32,7 +32,7 @@ export const nav = (t: typeof en) =>
     social: [
       {
         label: 'GitHub',
-        href: 'https://github.com/sionrbot/blog',
+        href: 'https://github.com/sionrbot-studio/blog',
         icon: 'lucide:github',
       },
       // Icons are Lucide names (https://lucide.dev/icons), e.g. { label: 'Mastodon', href: '…', icon: 'lucide:at-sign' }

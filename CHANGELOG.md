@@ -13,135 +13,135 @@ Sionrbot personal blog's own releases start at 1.5.0; upstream tags and releases
 - **release:** verify the Pages artifact at both live sites ([#138](https://github.com/sionrbot-studio/blog/issues/138)) ([4772c25](https://github.com/sionrbot-studio/blog/commit/4772c25a8986d1569a80bcd867a59f22c7733dcc))
 - **search:** lock page scrolling while the dialog is open ([#137](https://github.com/sionrbot-studio/blog/issues/137)) ([991dd98](https://github.com/sionrbot-studio/blog/commit/991dd98d109c4c2ecea078e5d4317d89097dc03e))
 
-## [1.10.1](https://github.com/sionrbot/blog/compare/v1.10.0...v1.10.1) (2026-11-18)
+## [1.10.1](https://github.com/sionrbot-studio/blog/compare/v1.10.0...v1.10.1) (2026-11-18)
 
 ### Bug Fixes
 
-- **release:** migrate Workers builds to Cloudflare CLI v1 output ([#108](https://github.com/sionrbot/blog/issues/108)) ([26a2b2f](https://github.com/sionrbot/blog/commit/26a2b2fb7b799871d82a7300982f3d802428be09))
-- **search:** restore modal opener focus in Safari ([#107](https://github.com/sionrbot/blog/issues/107)) ([20a40eb](https://github.com/sionrbot/blog/commit/20a40eb6b76ad4c53891b2708c79289412d30e65))
+- **release:** migrate Workers builds to Cloudflare CLI v1 output ([#108](https://github.com/sionrbot-studio/blog/issues/108)) ([26a2b2f](https://github.com/sionrbot-studio/blog/commit/26a2b2fb7b799871d82a7300982f3d802428be09))
+- **search:** restore modal opener focus in Safari ([#107](https://github.com/sionrbot-studio/blog/issues/107)) ([20a40eb](https://github.com/sionrbot-studio/blog/commit/20a40eb6b76ad4c53891b2708c79289412d30e65))
 
-## [1.10.0](https://github.com/sionrbot/blog/compare/v1.9.1...v1.10.0) (2026-11-12)
+## [1.10.0](https://github.com/sionrbot-studio/blog/compare/v1.9.1...v1.10.0) (2026-11-12)
 
 ### Features
 
-- separate release promotion and content deployment ([#91](https://github.com/sionrbot/blog/issues/91)) ([203e1f4](https://github.com/sionrbot/blog/commit/203e1f4570d306737c1b612e5f6ae08f7d2fa007))
+- separate release promotion and content deployment ([#91](https://github.com/sionrbot-studio/blog/issues/91)) ([203e1f4](https://github.com/sionrbot-studio/blog/commit/203e1f4570d306737c1b612e5f6ae08f7d2fa007))
 
-## [1.9.1](https://github.com/sionrbot/blog/compare/v1.9.0...v1.9.1) (2026-11-12)
+## [1.9.1](https://github.com/sionrbot-studio/blog/compare/v1.9.0...v1.9.1) (2026-11-12)
 
 ### Bug Fixes
 
-- simplify localized search empty state ([#89](https://github.com/sionrbot/blog/issues/89)) ([bdac405](https://github.com/sionrbot/blog/commit/bdac405f3e804abb48be775b95bb75b9d0b8bcf1))
+- simplify localized search empty state ([#89](https://github.com/sionrbot-studio/blog/issues/89)) ([bdac405](https://github.com/sionrbot-studio/blog/commit/bdac405f3e804abb48be775b95bb75b9d0b8bcf1))
 
-## [1.9.0](https://github.com/sionrbot/blog/compare/v1.8.7...v1.9.0) (2026-11-11)
+## [1.9.0](https://github.com/sionrbot-studio/blog/compare/v1.8.7...v1.9.0) (2026-11-11)
 
 ### Features
 
-- replace search pages with a global dialog ([#76](https://github.com/sionrbot/blog/issues/76)) ([9c2a5be](https://github.com/sionrbot/blog/commit/9c2a5be58ccd8cc1d93c6813ff07e121d366f100))
+- replace search pages with a global dialog ([#76](https://github.com/sionrbot-studio/blog/issues/76)) ([9c2a5be](https://github.com/sionrbot-studio/blog/commit/9c2a5be58ccd8cc1d93c6813ff07e121d366f100))
 
-## [1.8.7](https://github.com/sionrbot/blog/compare/v1.8.6...v1.8.7) (2026-11-11)
-
-### Bug Fixes
-
-- align article index with homepage content column ([#74](https://github.com/sionrbot/blog/issues/74)) ([b5d08a5](https://github.com/sionrbot/blog/commit/b5d08a53f78706134c0a10b28cb9f07d27817cf4))
-
-## [1.8.6](https://github.com/sionrbot/blog/compare/v1.8.5...v1.8.6) (2026-11-11)
+## [1.8.7](https://github.com/sionrbot-studio/blog/compare/v1.8.6...v1.8.7) (2026-11-11)
 
 ### Bug Fixes
 
-- unify article lists and improve bilingual reading layout ([#72](https://github.com/sionrbot/blog/issues/72)) ([a8c3c6d](https://github.com/sionrbot/blog/commit/a8c3c6d73e6b77f80bedb5ae430b9521069f2825))
+- align article index with homepage content column ([#74](https://github.com/sionrbot-studio/blog/issues/74)) ([b5d08a5](https://github.com/sionrbot-studio/blog/commit/b5d08a53f78706134c0a10b28cb9f07d27817cf4))
 
-## [1.8.5](https://github.com/sionrbot/blog/compare/v1.8.4...v1.8.5) (2026-11-11)
-
-### Bug Fixes
-
-- **release:** recover retired candidates without replaying history ([#70](https://github.com/sionrbot/blog/issues/70)) ([bf4c4d1](https://github.com/sionrbot/blog/commit/bf4c4d1eb9600ab4648d16298484c45b2b3c1caa))
-
-## [1.8.4](https://github.com/sionrbot/blog/compare/v1.8.2...v1.8.4) (2026-11-11)
+## [1.8.6](https://github.com/sionrbot-studio/blog/compare/v1.8.5...v1.8.6) (2026-11-11)
 
 ### Bug Fixes
 
-- preserve merge SHA in release API responses ([#68](https://github.com/sionrbot/blog/issues/68)) ([cbb3397](https://github.com/sionrbot/blog/commit/cbb3397fab82769f597521143ab2b6da07bb2ec3))
+- unify article lists and improve bilingual reading layout ([#72](https://github.com/sionrbot-studio/blog/issues/72)) ([a8c3c6d](https://github.com/sionrbot-studio/blog/commit/a8c3c6d73e6b77f80bedb5ae430b9521069f2825))
+
+## [1.8.5](https://github.com/sionrbot-studio/blog/compare/v1.8.4...v1.8.5) (2026-11-11)
+
+### Bug Fixes
+
+- **release:** recover retired candidates without replaying history ([#70](https://github.com/sionrbot-studio/blog/issues/70)) ([bf4c4d1](https://github.com/sionrbot-studio/blog/commit/bf4c4d1eb9600ab4648d16298484c45b2b3c1caa))
+
+## [1.8.4](https://github.com/sionrbot-studio/blog/compare/v1.8.2...v1.8.4) (2026-11-11)
+
+### Bug Fixes
+
+- preserve merge SHA in release API responses ([#68](https://github.com/sionrbot-studio/blog/issues/68)) ([cbb3397](https://github.com/sionrbot-studio/blog/commit/cbb3397fab82769f597521143ab2b6da07bb2ec3))
 
 ### Refactoring
 
-- cut over CI and fixed-source release workflows ([#66](https://github.com/sionrbot/blog/issues/66)) ([b104d29](https://github.com/sionrbot/blog/commit/b104d299289c8a2d3b4a5ca7ad3214b20d6c702d))
-- prepare fixed-source release and deployment smoke ([#65](https://github.com/sionrbot/blog/issues/65)) ([1355412](https://github.com/sionrbot/blog/commit/13554126fe16341ddcdd09ebc212b43c9629ca56))
-- separate business and tooling test ownership ([#61](https://github.com/sionrbot/blog/issues/61)) ([b4d49ed](https://github.com/sionrbot/blog/commit/b4d49ed3c32b930ae5a8ff768d3bb754a3e1af08))
-- separate test contracts and consolidate SEO coverage ([#62](https://github.com/sionrbot/blog/issues/62)) ([9da08d5](https://github.com/sionrbot/blog/commit/9da08d53b349f3504eba103a5da366a819f68dee))
-- separate visual checks and connect production path journey ([#64](https://github.com/sionrbot/blog/issues/64)) ([d9bb23d](https://github.com/sionrbot/blog/commit/d9bb23d23f47b5913778f84e6707f47b972842a1))
-- simplify isolated build fixtures ([#63](https://github.com/sionrbot/blog/issues/63)) ([017dd75](https://github.com/sionrbot/blog/commit/017dd7512ad5549be61cda86b058f630ea2d0fe3))
+- cut over CI and fixed-source release workflows ([#66](https://github.com/sionrbot-studio/blog/issues/66)) ([b104d29](https://github.com/sionrbot-studio/blog/commit/b104d299289c8a2d3b4a5ca7ad3214b20d6c702d))
+- prepare fixed-source release and deployment smoke ([#65](https://github.com/sionrbot-studio/blog/issues/65)) ([1355412](https://github.com/sionrbot-studio/blog/commit/13554126fe16341ddcdd09ebc212b43c9629ca56))
+- separate business and tooling test ownership ([#61](https://github.com/sionrbot-studio/blog/issues/61)) ([b4d49ed](https://github.com/sionrbot-studio/blog/commit/b4d49ed3c32b930ae5a8ff768d3bb754a3e1af08))
+- separate test contracts and consolidate SEO coverage ([#62](https://github.com/sionrbot-studio/blog/issues/62)) ([9da08d5](https://github.com/sionrbot-studio/blog/commit/9da08d53b349f3504eba103a5da366a819f68dee))
+- separate visual checks and connect production path journey ([#64](https://github.com/sionrbot-studio/blog/issues/64)) ([d9bb23d](https://github.com/sionrbot-studio/blog/commit/d9bb23d23f47b5913778f84e6707f47b972842a1))
+- simplify isolated build fixtures ([#63](https://github.com/sionrbot-studio/blog/issues/63)) ([017dd75](https://github.com/sionrbot-studio/blog/commit/017dd7512ad5549be61cda86b058f630ea2d0fe3))
 
-## [1.8.3](https://github.com/sionrbot/blog/compare/v1.8.2...v1.8.3) (2026-11-11)
+## [1.8.3](https://github.com/sionrbot-studio/blog/compare/v1.8.2...v1.8.3) (2026-11-11)
 
 ### Refactoring
 
-- cut over CI and fixed-source release workflows ([#66](https://github.com/sionrbot/blog/issues/66)) ([b104d29](https://github.com/sionrbot/blog/commit/b104d299289c8a2d3b4a5ca7ad3214b20d6c702d))
-- prepare fixed-source release and deployment smoke ([#65](https://github.com/sionrbot/blog/issues/65)) ([1355412](https://github.com/sionrbot/blog/commit/13554126fe16341ddcdd09ebc212b43c9629ca56))
-- separate business and tooling test ownership ([#61](https://github.com/sionrbot/blog/issues/61)) ([b4d49ed](https://github.com/sionrbot/blog/commit/b4d49ed3c32b930ae5a8ff768d3bb754a3e1af08))
-- separate test contracts and consolidate SEO coverage ([#62](https://github.com/sionrbot/blog/issues/62)) ([9da08d5](https://github.com/sionrbot/blog/commit/9da08d53b349f3504eba103a5da366a819f68dee))
-- separate visual checks and connect production path journey ([#64](https://github.com/sionrbot/blog/issues/64)) ([d9bb23d](https://github.com/sionrbot/blog/commit/d9bb23d23f47b5913778f84e6707f47b972842a1))
-- simplify isolated build fixtures ([#63](https://github.com/sionrbot/blog/issues/63)) ([017dd75](https://github.com/sionrbot/blog/commit/017dd7512ad5549be61cda86b058f630ea2d0fe3))
+- cut over CI and fixed-source release workflows ([#66](https://github.com/sionrbot-studio/blog/issues/66)) ([b104d29](https://github.com/sionrbot-studio/blog/commit/b104d299289c8a2d3b4a5ca7ad3214b20d6c702d))
+- prepare fixed-source release and deployment smoke ([#65](https://github.com/sionrbot-studio/blog/issues/65)) ([1355412](https://github.com/sionrbot-studio/blog/commit/13554126fe16341ddcdd09ebc212b43c9629ca56))
+- separate business and tooling test ownership ([#61](https://github.com/sionrbot-studio/blog/issues/61)) ([b4d49ed](https://github.com/sionrbot-studio/blog/commit/b4d49ed3c32b930ae5a8ff768d3bb754a3e1af08))
+- separate test contracts and consolidate SEO coverage ([#62](https://github.com/sionrbot-studio/blog/issues/62)) ([9da08d5](https://github.com/sionrbot-studio/blog/commit/9da08d53b349f3504eba103a5da366a819f68dee))
+- separate visual checks and connect production path journey ([#64](https://github.com/sionrbot-studio/blog/issues/64)) ([d9bb23d](https://github.com/sionrbot-studio/blog/commit/d9bb23d23f47b5913778f84e6707f47b972842a1))
+- simplify isolated build fixtures ([#63](https://github.com/sionrbot-studio/blog/issues/63)) ([017dd75](https://github.com/sionrbot-studio/blog/commit/017dd7512ad5549be61cda86b058f630ea2d0fe3))
 
-## [1.8.2](https://github.com/sionrbot/blog/compare/v1.8.1...v1.8.2) (2026-11-10)
-
-### Bug Fixes
-
-- publish new release drafts by their creation identity ([#59](https://github.com/sionrbot/blog/issues/59)) ([7e0a3b8](https://github.com/sionrbot/blog/commit/7e0a3b879371f4ff118a2779aa7103f48439cb46))
-
-## [1.8.1](https://github.com/sionrbot/blog/compare/v1.8.0...v1.8.1) (2026-11-10)
+## [1.8.2](https://github.com/sionrbot-studio/blog/compare/v1.8.1...v1.8.2) (2026-11-10)
 
 ### Bug Fixes
 
-- attach deployment assets before publishing immutable releases ([#57](https://github.com/sionrbot/blog/issues/57)) ([45ac4ea](https://github.com/sionrbot/blog/commit/45ac4ea6c7d841caf4d25b7f5b0ef5e6b45cb322))
+- publish new release drafts by their creation identity ([#59](https://github.com/sionrbot-studio/blog/issues/59)) ([7e0a3b8](https://github.com/sionrbot-studio/blog/commit/7e0a3b879371f4ff118a2779aa7103f48439cb46))
 
-## [1.8.0](https://github.com/sionrbot/blog/compare/v1.7.2...v1.8.0) (2026-11-10)
+## [1.8.1](https://github.com/sionrbot-studio/blog/compare/v1.8.0...v1.8.1) (2026-11-10)
+
+### Bug Fixes
+
+- attach deployment assets before publishing immutable releases ([#57](https://github.com/sionrbot-studio/blog/issues/57)) ([45ac4ea](https://github.com/sionrbot-studio/blog/commit/45ac4ea6c7d841caf4d25b7f5b0ef5e6b45cb322))
+
+## [1.8.0](https://github.com/sionrbot-studio/blog/compare/v1.7.2...v1.8.0) (2026-11-10)
 
 ### Features
 
-- promote validated release artifacts to production ([#54](https://github.com/sionrbot/blog/issues/54)) ([62fdd17](https://github.com/sionrbot/blog/commit/62fdd1766c5ff02742821fe4275dc4c00dc4d091))
+- promote validated release artifacts to production ([#54](https://github.com/sionrbot-studio/blog/issues/54)) ([62fdd17](https://github.com/sionrbot-studio/blog/commit/62fdd1766c5ff02742821fe4275dc4c00dc4d091))
 
-## [1.7.2](https://github.com/sionrbot/blog/compare/v1.7.1...v1.7.2) (2026-11-10)
-
-### Bug Fixes
-
-- unify article routes under articles ([#52](https://github.com/sionrbot/blog/issues/52)) ([c70614a](https://github.com/sionrbot/blog/commit/c70614ab6c7327056c3d464a0ba2484297312ccd))
-
-## [1.7.1](https://github.com/sionrbot/blog/compare/v1.7.0...v1.7.1) (2026-11-09)
+## [1.7.2](https://github.com/sionrbot-studio/blog/compare/v1.7.1...v1.7.2) (2026-11-10)
 
 ### Bug Fixes
 
-- align blog branding and routes with renamed repository ([#44](https://github.com/sionrbot/blog/issues/44)) ([d6a8470](https://github.com/sionrbot/blog/commit/d6a84709d5ebe8838e353f03bcc680fa58f0e50e))
+- unify article routes under articles ([#52](https://github.com/sionrbot-studio/blog/issues/52)) ([c70614a](https://github.com/sionrbot-studio/blog/commit/c70614ab6c7327056c3d464a0ba2484297312ccd))
 
-## [1.7.0](https://github.com/sionrbot/blog/compare/v1.6.0...v1.7.0) (2026-11-09)
+## [1.7.1](https://github.com/sionrbot-studio/blog/compare/v1.7.0...v1.7.1) (2026-11-09)
+
+### Bug Fixes
+
+- align blog branding and routes with renamed repository ([#44](https://github.com/sionrbot-studio/blog/issues/44)) ([d6a8470](https://github.com/sionrbot-studio/blog/commit/d6a84709d5ebe8838e353f03bcc680fa58f0e50e))
+
+## [1.7.0](https://github.com/sionrbot-studio/blog/compare/v1.6.0...v1.7.0) (2026-11-09)
 
 ### Features
 
-- simplify home and refresh personal content ([#42](https://github.com/sionrbot/blog/issues/42)) ([1d09f4d](https://github.com/sionrbot/blog/commit/1d09f4d91a329521c1cb82d4fa7f7ff94302e460))
+- simplify home and refresh personal content ([#42](https://github.com/sionrbot-studio/blog/issues/42)) ([1d09f4d](https://github.com/sionrbot-studio/blog/commit/1d09f4d91a329521c1cb82d4fa7f7ff94302e460))
 
-## [1.6.0](https://github.com/sionrbot/blog/compare/v1.5.1...v1.6.0) (2026-11-09)
+## [1.6.0](https://github.com/sionrbot-studio/blog/compare/v1.5.1...v1.6.0) (2026-11-09)
 
 ### Features
 
-- add bilingual full-text search and freedom article ([#39](https://github.com/sionrbot/blog/issues/39)) ([0278efe](https://github.com/sionrbot/blog/commit/0278efea615851047fe210926a77ee6bd399ec83))
+- add bilingual full-text search and freedom article ([#39](https://github.com/sionrbot-studio/blog/issues/39)) ([0278efe](https://github.com/sionrbot-studio/blog/commit/0278efea615851047fe210926a77ee6bd399ec83))
 
-## [1.5.1](https://github.com/sionrbot/blog/compare/v1.5.0...v1.5.1) (2026-11-07)
+## [1.5.1](https://github.com/sionrbot-studio/blog/compare/v1.5.0...v1.5.1) (2026-11-07)
 
 ### Bug Fixes
 
-- **deps:** remediate minimatch pattern amplification ([#33](https://github.com/sionrbot/blog/issues/33)) ([5bd2ed1](https://github.com/sionrbot/blog/commit/5bd2ed1a9d7e7645fcbe131b4cff35af0f6f17e9))
+- **deps:** remediate minimatch pattern amplification ([#33](https://github.com/sionrbot-studio/blog/issues/33)) ([5bd2ed1](https://github.com/sionrbot-studio/blog/commit/5bd2ed1a9d7e7645fcbe131b4cff35af0f6f17e9))
 
 ## 1.5.0 (2026-11-05)
 
 ### Features
 
-- add English and Simplified Chinese static UI routes ([#11](https://github.com/sionrbot/blog/issues/11)) ([dfa3f2c](https://github.com/sionrbot/blog/commit/dfa3f2ccce7d6fdb8a01faa1a59221032e04c208))
-- automate version PRs and gated GitHub releases ([#19](https://github.com/sionrbot/blog/issues/19)) ([c37aa68](https://github.com/sionrbot/blog/commit/c37aa68e99d57fc9aaa7da8f15dbf042a6e27a7a))
-- deploy blog to GitHub Pages with project subpath support ([e9f6505](https://github.com/sionrbot/blog/commit/e9f6505ec8932cb4feceffcb7fcb86ee8403bd55))
-- replace language links with compact dropdown ([ddd5214](https://github.com/sionrbot/blog/commit/ddd521404df27e9e675ce592cd55a9a9d220f9eb))
+- add English and Simplified Chinese static UI routes ([#11](https://github.com/sionrbot-studio/blog/issues/11)) ([dfa3f2c](https://github.com/sionrbot-studio/blog/commit/dfa3f2ccce7d6fdb8a01faa1a59221032e04c208))
+- automate version PRs and gated GitHub releases ([#19](https://github.com/sionrbot-studio/blog/issues/19)) ([c37aa68](https://github.com/sionrbot-studio/blog/commit/c37aa68e99d57fc9aaa7da8f15dbf042a6e27a7a))
+- deploy blog to GitHub Pages with project subpath support ([e9f6505](https://github.com/sionrbot-studio/blog/commit/e9f6505ec8932cb4feceffcb7fcb86ee8403bd55))
+- replace language links with compact dropdown ([ddd5214](https://github.com/sionrbot-studio/blog/commit/ddd521404df27e9e675ce592cd55a9a9d220f9eb))
 
 ### Bug Fixes
 
-- limit Pages deployment to site inputs ([910924e](https://github.com/sionrbot/blog/commit/910924eaeb471fa7115807f4181c9110dedcc9d4))
+- limit Pages deployment to site inputs ([910924e](https://github.com/sionrbot-studio/blog/commit/910924eaeb471fa7115807f4181c9110dedcc9d4))
 
 ## [1.4.1] - 2026-10-17
 
