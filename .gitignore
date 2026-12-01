@@ -46,3 +46,6 @@ tests/test-results/
 
 # Local E2E model credentials
 .env.e2e
+
+# Local Antigravity MCP plugin
+.agents/plugins/sionrbot-blog-mcp/
