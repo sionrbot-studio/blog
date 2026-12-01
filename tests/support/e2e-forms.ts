@@ -14,11 +14,13 @@ export const contactFields = [
 ] as const;
 export type ContactField = (typeof contactFields)[number];
 
+export const contactAccessKey = 'e2e-fake-key';
+
 export const contactSubmission = {
   url: 'https://api.web3forms.com/submit',
   method: 'POST',
   fields: {
-    access_key: 'e2e-fake-key',
+    access_key: contactAccessKey,
     subject: 'New message from Sionrbot personal blog',
     name: 'Ada Reader',
     email: 'ada@example.test',

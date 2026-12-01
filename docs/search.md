@@ -46,23 +46,19 @@ browser interaction tests cover opening and closing the dialog, focus, keyboard
 navigation, Chinese input, result loading, and narrow-screen layouts. Build tests
 also verify that the removed search pages are absent from output and the sitemap.
 
-To run the browser tests against the development server and the repository base:
+To run the search browser tests against an isolated root-hosted production fixture
+with the suite's desktop and narrow targets (without touching root `dist`):
 
 ```sh
-vp run build
-SEARCH_TEST_BASE=/blog vp exec e2e run tests/e2e/deterministic/default/search.e2e.ts --target desktop
+vp run test:e2e tests/e2e/deterministic/default/search.e2e.ts
 ```
 
-The direct E2E command starts the configured development server. To exercise a
-root-hosted production build with the suite's desktop and narrow targets:
+For production subpath search verification in a real browser, run the isolated
+`production-path` variant:
 
 ```sh
-SITE_URL=https://fixture.example vp run build
-SITE_URL=https://fixture.example vp run test:e2e tests/e2e/deterministic/default/search.e2e.ts
+vp run test:e2e --variant production-path
 ```
-
-Keep `SEARCH_TEST_BASE` unset for the root-hosted run. Build again with the normal
-site configuration before using the development server at the repository base.
 
 References: [Pagefind multilingual indexing](https://pagefind.app/docs/multilingual/),
 [Node indexing API](https://pagefind.app/docs/node-api/), and

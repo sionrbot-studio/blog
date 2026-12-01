@@ -9,7 +9,8 @@ from urllib.request import Request, urlopen
 REGISTRY = "https://mcr.microsoft.com/v2/playwright"
 MANIFEST_TYPE = "application/vnd.oci.image.manifest.v1+json"
 CONFIG_TYPE = "application/vnd.oci.image.config.v1+json"
-# This linux/amd64 manifest belongs to the v1.65.1-noble image index.
+PLAYWRIGHT_VERSION = "1.65.1"
+# This linux/amd64 manifest belongs to the pinned noble image index for PLAYWRIGHT_VERSION.
 UPSTREAM = "sha256:766137e2d9caad4744187e53cdc89320ba6f2eb57cff097374020944b44dd0a9"
 # Build input used to assemble the system-dependency layer. CI installs its own locked CLI.
 CLI_ARCHIVE = "sha256:9e0eed0efbea1fa9e728dd871b007c05163dec7ef7fdab23b353652d842e347a"
@@ -92,6 +93,7 @@ http {
     }
 }"""
     return {
+        "version": PLAYWRIGHT_VERSION,
         "image": "127.0.0.1:5099/playwright@" + digest(manifest),
         "nginx": base64.b64encode(nginx.encode()).decode(),
         "bytes": sum(layers[i]["size"] for i in selected),

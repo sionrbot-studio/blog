@@ -126,25 +126,23 @@ The command prints Node and ICU versions for reproducibility.
 
 ## Run E2E tests
 
-Install browsers once, then build the current checkout:
+Install browsers once, then run any variant directly without overriding `SITE_URL`
+or modifying root `dist`:
 
 ```sh
 vp exec e2e-web install chromium webkit
-SITE_URL=https://sionrbot.github.io vp run build
-SITE_URL=https://sionrbot.github.io vp run test:e2e --target desktop,narrow,webkit
-SITE_URL=https://sionrbot.github.io vp run test:e2e --variant rendering --target desktop,narrow,webkit
-SITE_URL=https://sionrbot.github.io vp run test:e2e --variant configured-forms --target desktop,narrow,webkit
-SITE_URL=https://sionrbot.github.io vp run test:e2e --variant i18n --target desktop,narrow,webkit
+vp run test:e2e --target desktop,narrow,webkit
+vp run test:e2e --variant rendering --target desktop,narrow,webkit
+vp run test:e2e --variant configured-forms --target desktop,narrow,webkit
+vp run test:e2e --variant i18n --target desktop,narrow,webkit
 vp run test:e2e --variant production-path
-env -u SITE_URL vp run build
 ```
 
-The browser and Lighthouse baseline serves the site at the domain root;
-build it with the root `SITE_URL` above. The Pages deployment builds the configured
-production subpath, covered by build assertions and the isolated `production-path`
-preview journey. The runner checks an explicit `SITE_URL` against the existing home
-canonical and gives preview the same deployment URL. Rebuild without the override
-after root-path browser runs, including failures, before default build tests.
+Every E2E variant builds its own isolated fixture copy (`https://fixture.example/`
+for root-path suites and `https://fixture.example/blog/` for `production-path`),
+leaving root `dist` untouched. Lighthouse still samples a root-path baseline in
+root `dist` when run on demand (`SITE_URL=https://sionrbot.github.io vp run build`,
+then rebuild with `env -u SITE_URL vp run build` before default build tests).
 
 Chromium-only CI shards run directly on the Ubuntu host. Before checkout, the locked Playwright
 CLI starts installing its matching headless shell and FFmpeg. After checkout, it installs and verifies
@@ -169,16 +167,17 @@ dependency when upgrading it. CI verifies the version and browser executables
 before running tests. Targets are Chromium
 `desktop` (1280×800), Chromium `narrow` (360×800) and WebKit `webkit` (360×800).
 The default target selection is `desktop,narrow`. Deterministic suites use two
-workers with isolated browser contexts; AI suites use one worker. Both use no retries.
-`production-path` runs desktop only and rejects other targets; the four existing
-deterministic suites retain all three targets.
+workers with isolated browser contexts; AI suites use one worker. Both use no retries
+and retain traces on failure (`retain-on-failure`). The `i18n` variant sets `locale: 'zh-CN'`
+across all three targets. `production-path` runs desktop only and rejects other targets;
+the four existing deterministic suites retain all three targets.
 
-| Variant            | What to test                                                                                                                                                     |
-| ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `default`          | Article/tag navigation, active links, 404 metadata, theme persistence/system changes/storage failures, keyboard focus/skip link, narrow pages and disabled forms |
-| `rendering`        | Table/code/math scrolling stays inside content containers; page fits viewport; embedded controls remain usable; AI evaluates readability at content positions    |
-| `configured-forms` | Required/email validation, exact native POST fields, default/custom newsletter fields and hidden values, popup submission and exactly one request                |
-| `i18n`             | Language/page identity, original content, URL-selected UI, script-independent navigation and narrow layouts; deterministic only                                  |
+| Variant            | What to test                                                                                                                                                                        |
+| ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `default`          | Article/tag navigation, active links, 404 metadata, theme persistence/system changes/storage failures, keyboard focus/skip link, viewport fit/layout and disabled forms             |
+| `rendering`        | Table/code/math scrolling stays inside content containers on desktop and narrow viewports; page fits viewport; embedded controls remain usable; AI evaluates light/dark readability |
+| `configured-forms` | Required/email validation, exact native POST fields, default/custom newsletter fields and hidden values, popup submission and exactly one request                                   |
+| `i18n`             | Language/page identity, original content, URL-selected UI, script-independent navigation and narrow layouts; deterministic only                                                     |
 
 The deterministic-only `production-path` variant creates a fixed public article in
 an isolated fixture built at `https://fixture.example/blog/`. One desktop journey
@@ -215,21 +214,21 @@ report visual validation as not executed, not passed.
 
 AI runs consume model calls. Use `--no-cache` to verify a changed flow live;
 inspect replay/model-call fields rather than inferring replay from duration.
-The wrapper also accepts target, grep/tag, repeat, budget, retry and debug flags;
-unknown arguments fail.
+The wrapper also accepts target, grep/tag, repeat, budget, retry, worker, shard,
+reporter, trace, video, `--last-failed`, `--archive`, and debug flags; unknown arguments fail.
 
 ## Preview and interactive testing
 
-The runner prepares a validated `E2E_RUN_MANIFEST`. The default variant reuses
-root `dist`; each other variant builds an isolated fixture. E2E owns preview
-startup/readiness/shutdown through `app.command`. The manifest carries `siteUrl`,
-`sourceSha` and `sourceDirty`; preview uses that deployment URL. The SHA identifies
-the checked-out source, and dirty runs must not be reported as exact commit evidence. Run one invocation per root
-at a time. `--list` collects tests without starting preview. Cleanup failures
-make the invocation fail.
+The runner prepares a validated `E2E_RUN_MANIFEST` and builds an isolated fixture
+for every variant (`default` included). E2E owns preview startup/readiness/shutdown
+through `app.command`. The manifest carries `siteUrl`, `sourceSha` and `sourceDirty`;
+preview uses that deployment URL. The SHA identifies the checked-out source, and
+dirty runs must not be reported as exact commit evidence. Run one invocation per root
+at a time. `--list` collects tests without starting preview. Cleanup failures make
+the invocation fail.
 
-For interactive work, use the project E2E skill. Codex launches `vp exec e2e mcp`
-from the project root through `.codex/config.toml`. Without a manifest, `e2e.config.ts` provides a desktop dev
+For interactive work, use the project E2E skill. MCP clients launch `vp exec e2e mcp`
+from the project root (for example through `.codex/config.toml`). Without a manifest, `e2e.config.ts` provides a desktop dev
 target on an available port. Set `APP_URL` to reuse a fixed local dev URL.
 Production regression uses the wrapper commands above; an invalid supplied
 manifest must fail instead of silently falling back to development.
@@ -254,9 +253,12 @@ fixture/field and have a successful corrected control. Some early failures canno
 produce every file. Reproduce with the focused test; temporary fixture roots are
 removed after disposal.
 
-E2E reports remain in `.e2e/runs/<run-id>/<mode>/<variant>/`, including
-`manifest.json`, `preview.log`, `runner.log`, `result.json`, `report.json`,
-`junit.xml` and traces. Inspect `orchestrator.log` for setup/cleanup failures.
+E2E reports default to the stable `.e2e/runs/latest/<mode>/<variant>/` directory
+(so `timings.json` scheduling and `--last-failed` carry over across runs; pass
+`--archive` for a unique `.e2e/runs/<run-id>/<mode>/<variant>/` directory),
+including `manifest.json`, `preview.log`, `runner.log`, `result.json`,
+`report.json`, `junit.xml`, and failure traces. Inspect `orchestrator.log` for
+setup/cleanup failures.
 Generated reports are ignored by Git and formatting/lint tools. Keep run outcomes
 in these artifacts or CI, rather than adding execution history to these guides.
 
