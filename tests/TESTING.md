@@ -228,7 +228,8 @@ at a time. `--list` collects tests without starting preview. Cleanup failures ma
 the invocation fail.
 
 For interactive work, use the project E2E skill. MCP clients launch `vp exec e2e mcp`
-from the project root (for example through `.codex/config.toml`). Without a manifest, `e2e.config.ts` provides a desktop dev
+from the project root (configured locally in gitignored
+`.agents/plugins/sionrbot-blog-mcp/mcp_config.json`). Without a manifest, `e2e.config.ts` provides a desktop dev
 target on an available port. Set `APP_URL` to reuse a fixed local dev URL.
 Production regression uses the wrapper commands above; an invalid supplied
 manifest must fail instead of silently falling back to development.

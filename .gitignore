@@ -49,3 +49,9 @@ tests/test-results/
 
 # Local Antigravity MCP plugin
 .agents/plugins/sionrbot-blog-mcp/
+
+# Local Codex configuration
+.codex/
+
+# Local staged agent handoffs
+.agents/handoffs/
