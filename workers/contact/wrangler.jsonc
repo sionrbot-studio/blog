@@ -24,7 +24,7 @@
     },
   ],
   "vars": {
-    "ALLOWED_ORIGINS": "https://sionrbot.github.io,https://sionrbot-studio.github.io,https://sionrbot-blog.pgsnotfound404.workers.dev,https://sionrbot.xyz,https://www.sionrbot.xyz",
+    "ALLOWED_ORIGINS": "https://sionrbot.github.io/blog/,https://sionrbot-studio.github.io/blog/,https://sionrbot-blog.pgsnotfound404.workers.dev/,https://sionrbot.xyz/,https://www.sionrbot.xyz/",
     "SUBJECT_PREFIX": "[Contact] Sionrbot personal blog",
   },
 }
