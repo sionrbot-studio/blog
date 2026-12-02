@@ -33,13 +33,26 @@ type Matcher = { match: (path: string, partial?: boolean) => boolean; pattern: s
 type MatcherModule = {
   Minimatch: new (pattern: string, options?: MatchOptions) => Matcher;
   minimatch: (path: string, pattern: string, options?: MatchOptions) => boolean;
+  escape: (pattern: string, options?: { windowsPathsNoEscape?: boolean }) => string;
 };
 
 describe.each(consumers)('minimatch used by %s', (_name, consumerRequire) => {
-  const { Minimatch, minimatch } = consumerRequire('minimatch') as MatcherModule;
+  const { Minimatch, minimatch, escape } = consumerRequire('minimatch') as MatcherModule;
 
   it('resolves the reviewed safe version on this dependency edge', () => {
-    expect(consumerRequire('minimatch/package.json').version).toBe('11.0.5');
+    expect(consumerRequire('minimatch/package.json').version).toBe('11.0.10');
+  });
+
+  it('escapes leading negation, comments, and backslashes safely across brace expansion', () => {
+    for (const literal of ['!secret.txt', '#notes.md']) {
+      const escaped = escape(literal);
+      expect(minimatch(literal, escaped)).toBe(true);
+      expect(minimatch('other.txt', escaped)).toBe(false);
+    }
+
+    const escapedWithBraces = `${escape('x\\*')}.{js,ts}`;
+    expect(minimatch('x\\*.ts', escapedWithBraces)).toBe(true);
+    expect(minimatch('x\\other.ts', escapedWithBraces)).toBe(false);
   });
 
   it('rejects globstar-parent amplification beyond the configured limit', () => {
