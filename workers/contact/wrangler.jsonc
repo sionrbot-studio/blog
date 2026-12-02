@@ -1,0 +1,30 @@
+{
+  "$schema": "../../node_modules/wrangler/config-schema.json",
+  "name": "sionrbot-blog-contact",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-02",
+  "workers_dev": false,
+  "routes": [
+    {
+      "pattern": "contact.sionrbot.xyz",
+      "custom_domain": true,
+    },
+  ],
+  "observability": {
+    "enabled": true,
+    "traces": {
+      "enabled": true,
+    },
+  },
+  "send_email": [
+    {
+      // Store CONTACT_FROM and CONTACT_TO as Worker Secrets so personal email addresses stay out of git.
+      // On Cloudflare Email Routing, CONTACT_TO must be a verified destination address.
+      "name": "CONTACT_EMAIL",
+    },
+  ],
+  "vars": {
+    "ALLOWED_ORIGINS": "https://sionrbot.github.io,https://sionrbot-studio.github.io,https://sionrbot-blog.pgsnotfound404.workers.dev,https://sionrbot.xyz,https://www.sionrbot.xyz",
+    "SUBJECT_PREFIX": "[Contact] Sionrbot personal blog",
+  },
+}

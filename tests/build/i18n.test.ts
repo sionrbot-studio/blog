@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, expect, test } from 'vite-plus/test';
+import { forms } from '../../src/config';
 import { chinesePost, englishPost, i18nFirstPage, i18nPosts } from '../fixtures/i18n';
 import { createBuiltFixture } from '../support/build-fixture';
 import { listPostPaths, readHtml } from '../support/parse-output';
@@ -154,4 +155,15 @@ test('I18N-B5: Chinese contact forms and descriptions are static', async () => {
   expect(contact('label[for="contact-email"]').text()).toContain('邮箱');
   expect(contact('main').text()).not.toContain('Get in touch');
   expect(contact('title').text()).toContain('联系');
+  expect(contact('input[name="locale"]').attr('value')).toBe('zh-Hans');
+  expect(contact('input[name="access_key"]')).toHaveLength(0);
+  expect(contact('main form').attr('action')).toBe(forms.contact.action || undefined);
+  for (const selector of ['#contact-name', '#contact-email', '#contact-message']) {
+    const classes = (contact(selector).attr('class') ?? '').split(/\s+/);
+    expect(classes).toContain('rounded-xs');
+    expect(classes).not.toContain('rounded-lg');
+  }
+
+  const englishContact = await readHtml(fixture.dist, '/contact/');
+  expect(englishContact('input[name="locale"]').attr('value')).toBe('en');
 });

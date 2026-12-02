@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { defaultE2EPosts } from '../fixtures/e2e-default.ts';
 import { i18nPosts } from '../fixtures/i18n.ts';
 import { createFixture, type BuildFixture } from './build-fixture.ts';
-import { contactAccessKey, newsletterAction } from './e2e-forms.ts';
+import { contactAction, newsletterAction } from './e2e-forms.ts';
 import type { E2EManifest } from './e2e-targets.ts';
 
 function replaceOnce(source: string, pattern: RegExp, replacement: string, label: string): string {
@@ -14,19 +14,19 @@ function replaceOnce(source: string, pattern: RegExp, replacement: string, label
   return source.replace(pattern, replacement);
 }
 
-/** Rewrite form credentials in a fixture copy of src/config.ts without touching nav actions. */
+/** Rewrite form endpoints in a fixture copy of src/config.ts without touching nav actions. */
 export function configureFormsConfig(
   source: string,
-  values: { web3formsKey: string; newsletterAction: string } = {
-    web3formsKey: contactAccessKey,
+  values: { contactAction: string; newsletterAction: string } = {
+    contactAction,
     newsletterAction,
   },
 ): string {
   let updated = replaceOnce(
     source,
-    /(\bweb3formsKey:\s*)(['"])[^'"]*\2/g,
-    `$1'${values.web3formsKey}'`,
-    'web3formsKey',
+    /(\bcontact:\s*\{\s*action:\s*)(['"])[^'"]*\2/g,
+    `$1'${values.contactAction}'`,
+    'contact.action',
   );
   updated = replaceOnce(
     updated,
@@ -67,7 +67,7 @@ export async function prepareE2EVariant(variant: E2EManifest['variant']): Promis
       await writeFile(
         configPath,
         configureFormsConfig(await readFile(configPath, 'utf8'), {
-          web3formsKey: '',
+          contactAction: '',
           newsletterAction: '',
         }),
       );

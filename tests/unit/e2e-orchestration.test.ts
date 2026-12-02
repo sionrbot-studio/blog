@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { describe, expect, test, vi } from 'vite-plus/test';
 import e2eDefaultConfig from '../../e2e.config.ts';
 import { projectRoot } from '../support/build-fixture.ts';
-import { contactAccessKey, newsletterAction } from '../support/e2e-forms.ts';
+import { contactAction, newsletterAction } from '../support/e2e-forms.ts';
 import {
   e2eCacheDir,
   e2eConfiguration,
@@ -188,38 +188,40 @@ describe('validateE2EManifest', () => {
 });
 
 describe('configureFormsConfig', () => {
-  test('injects fake credentials into the live src/config.ts without touching nav actions', () => {
+  test('injects fake endpoints into the live src/config.ts without touching nav actions', () => {
     const liveConfig = readFileSync(join(projectRoot, 'src/config.ts'), 'utf8');
     const configured = configureFormsConfig(liveConfig);
-    expect(configured).toContain(`web3formsKey: '${contactAccessKey}'`);
+    expect(configured).toContain(`action: '${contactAction}'`);
     expect(configured).toContain(`action: '${newsletterAction}'`);
     expect(configured).toContain("action: 'search'");
   });
 
-  test('replaces non-empty form keys and newsletter actions cleanly', () => {
+  test('replaces non-empty contact and newsletter actions cleanly', () => {
     const populated = `
 export const nav = () => ({ header: [{ label: 'Search', action: 'search' }] });
 export const forms = {
-  web3formsKey: "real-production-key",
+  contact: {
+    action: "https://contact.example.com/",
+  },
   newsletter: {
     action: "https://buttondown.example/api/emails/embed-subscribe/blog",
   },
 };
 `;
     const configured = configureFormsConfig(populated);
-    expect(configured).toContain(`web3formsKey: '${contactAccessKey}'`);
+    expect(configured).toContain(`action: '${contactAction}'`);
     expect(configured).toContain(`action: '${newsletterAction}'`);
     expect(configured).toContain("action: 'search'");
 
-    const cleared = configureFormsConfig(populated, { web3formsKey: '', newsletterAction: '' });
-    expect(cleared).toContain("web3formsKey: ''");
-    expect(cleared).toContain("action: ''");
+    const cleared = configureFormsConfig(populated, { contactAction: '', newsletterAction: '' });
+    expect(cleared).toMatch(/contact:\s*\{\s*action:\s*''/);
+    expect(cleared).toMatch(/newsletter:\s*\{\s*action:\s*''/);
     expect(cleared).toContain("action: 'search'");
   });
 
   test('fails loudly when required form config anchors are missing', () => {
     expect(() => configureFormsConfig('export const forms = {};')).toThrow(
-      /Expected exactly one web3formsKey anchor/,
+      /Expected exactly one contact\.action anchor/,
     );
   });
 });
