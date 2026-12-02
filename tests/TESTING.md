@@ -214,8 +214,20 @@ report visual validation as not executed, not passed.
 
 AI runs consume model calls. Use `--no-cache` to verify a changed flow live;
 inspect replay/model-call fields rather than inferring replay from duration.
+The replay cache stores verified `agent.act()` recordings under `.e2e/cache/`
+with stable `projectId: 'sionrbot-blog'` (local default `read-write`, CI
+`read-only`). `.e2e/cache/` is committable in Git (and excluded from format/lint
+checks) while other `.e2e/*` reports and logs stay ignored; inspect or clear
+entries with `vp exec e2e cache ls|stats|clear`. To share one replay cache
+across multiple checkouts or worktrees, set `E2E_CACHE_DIR` or pass
+`--cache-dir <dir>` (which bypasses a committed `.e2e/cache/` for that run).
+CI and release browser jobs pass `--strict-cache` so stale committed recordings
+fail with `REPLAY_STALE` instead of spending model calls; to refresh a stale
+recording, run locally in `read-write` mode without `--strict-cache` and commit
+the updated entry (or remove orphaned entries for deleted tests).
 The wrapper also accepts target, grep/tag, repeat, budget, retry, worker, shard,
-reporter, trace, video, `--last-failed`, `--archive`, and debug flags; unknown arguments fail.
+reporter, trace, video, `--cache-dir`, `--strict-cache`, `--last-failed`,
+`--archive`, and debug flags; unknown arguments fail.
 
 ## Preview and interactive testing
 

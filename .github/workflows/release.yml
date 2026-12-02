@@ -180,7 +180,7 @@ jobs:
         env:
           VARIANT: ${{ matrix.variant }}
           TARGET: ${{ matrix.target }}
-        run: vp run --no-cache test:e2e --variant "$VARIANT" --target "$TARGET"
+        run: vp run --no-cache test:e2e --variant "$VARIANT" --target "$TARGET" --strict-cache
       - id: browser_diagnostics
         if: ${{ failure() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7

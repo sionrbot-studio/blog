@@ -5,6 +5,9 @@ import { web } from '@e2e-dev/web';
 import type { E2EConfig } from 'e2e';
 import { projectRoot } from './build-fixture.ts';
 
+export const e2eProjectId = 'sionrbot-blog';
+export const e2eCacheDir = '.e2e/cache';
+
 export interface E2EManifest {
   mode: 'deterministic' | 'ai';
   variant: 'default' | 'rendering' | 'configured-forms' | 'i18n' | 'production-path';
@@ -88,6 +91,7 @@ export function e2eConfiguration(): E2EConfig {
     environment: 'test' as const,
   };
   return {
+    projectId: e2eProjectId,
     tests: testsGlob,
     targets: [
       {
@@ -124,6 +128,8 @@ export function e2eConfiguration(): E2EConfig {
     retries: 0,
     timeout: 120_000,
     actionTimeout: 10_000,
+    // Keep cache.mode unset so local runs stay read-write and CI demotes to read-only.
+    cache: { dir: e2eCacheDir },
     reporters: ['list', 'junit'],
     output: relative(projectRoot, reportDir),
     trace: 'retain-on-failure',
