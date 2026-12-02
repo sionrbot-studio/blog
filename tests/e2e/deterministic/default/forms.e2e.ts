@@ -16,7 +16,11 @@ test('unconfigured contact explains disabled submission and home has no newslett
   await screen.getByLabel('Email address').fill('reader@example.test');
   await screen.getByLabel('Message').fill('A local test message.');
   await expect(screen.getByRole('button', 'Send message')).toBeDisabled();
-  await expect(browser.locator('input[name="access_key"]')).toHaveValue('');
+  await expect(browser.locator('main form')).not.toHaveAttribute('action', /.+/);
+  await expect(browser.locator('input[name="locale"]')).toHaveValue('en');
+  await expect(browser.locator('#contact-name')).toHaveAttribute('class', /\brounded-xs\b/);
+  await expect(browser.locator('#contact-email')).toHaveAttribute('class', /\brounded-xs\b/);
+  await expect(browser.locator('#contact-message')).toHaveAttribute('class', /\brounded-xs\b/);
   await browser.locator('body > header > a').tap();
   await expect(browser).toHaveURL('/');
   await expect(screen.getByRole('heading', 'Recent writing', { level: 1 })).toBeVisible();
