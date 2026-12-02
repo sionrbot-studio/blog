@@ -13,7 +13,8 @@ import {
 const baseEnv: ContactWorkerEnv = {
   CONTACT_FROM: 'contact@example.com',
   CONTACT_TO: 'owner@example.com',
-  ALLOWED_ORIGINS: 'https://sionrbot.github.io,https://sionrbot-blog.pgsnotfound404.workers.dev',
+  ALLOWED_ORIGINS:
+    'https://sionrbot.github.io/blog/,https://sionrbot-studio.github.io/blog/,https://sionrbot-blog.pgsnotfound404.workers.dev/',
   SUBJECT_PREFIX: '[Contact] Sionrbot personal blog',
 };
 
@@ -202,7 +203,7 @@ describe('handleContactRequest', () => {
     expect(sendEmail).not.toHaveBeenCalled();
   });
 
-  test('falls back back-link to validated origin when referer points elsewhere', async () => {
+  test('falls back back-link to validated origin base path when referer points elsewhere', async () => {
     const response = await handleContactRequest(
       formRequest(
         { name: 'Ada', email: 'ada@example.test', message: 'Hello' },
@@ -214,8 +215,56 @@ describe('handleContactRequest', () => {
 
     expect(response.status).toBe(200);
     const html = await response.text();
-    expect(html).toContain('href="https://sionrbot.github.io/"');
+    expect(html).toContain('href="https://sionrbot.github.io/blog/"');
     expect(html).not.toContain('evil.example');
+  });
+
+  test('uses configured base path and form locale when browser strips cross-origin referer to root', async () => {
+    const enResponse = await handleContactRequest(
+      formRequest(
+        { locale: 'en', name: 'Ada', email: 'ada@example.test', message: 'Hello' },
+        {
+          origin: 'https://sionrbot-studio.github.io',
+          referer: 'https://sionrbot-studio.github.io/',
+        },
+      ),
+      baseEnv,
+      async () => {},
+    );
+    expect(enResponse.status).toBe(200);
+    expect(await enResponse.text()).toContain('href="https://sionrbot-studio.github.io/blog/"');
+
+    const zhPagesResponse = await handleContactRequest(
+      formRequest(
+        { locale: 'zh-Hans', name: '林读者', email: 'lin@example.test', message: '你好' },
+        {
+          origin: 'https://sionrbot-studio.github.io',
+          referer: 'https://sionrbot-studio.github.io/',
+        },
+      ),
+      baseEnv,
+      async () => {},
+    );
+    expect(zhPagesResponse.status).toBe(200);
+    expect(await zhPagesResponse.text()).toContain(
+      'href="https://sionrbot-studio.github.io/blog/zh/"',
+    );
+
+    const zhWorkersResponse = await handleContactRequest(
+      formRequest(
+        { locale: 'zh-Hans', name: '林读者', email: 'lin@example.test', message: '你好' },
+        {
+          origin: 'https://sionrbot-blog.pgsnotfound404.workers.dev',
+          referer: 'https://sionrbot-blog.pgsnotfound404.workers.dev/',
+        },
+      ),
+      baseEnv,
+      async () => {},
+    );
+    expect(zhWorkersResponse.status).toBe(200);
+    expect(await zhWorkersResponse.text()).toContain(
+      'href="https://sionrbot-blog.pgsnotfound404.workers.dev/zh/"',
+    );
   });
 
   test('fails closed with 500 when required secrets or origins are missing', async () => {
