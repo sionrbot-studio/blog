@@ -53,60 +53,60 @@ Do not treat `allow.dependency-type: all` as enabling routine updates for every
 pnpm transitive dependency: GitHub's options reference does not list the `npm`
 ecosystem as supporting indirect dependencies through that option.
 
-## Temporary minimatch overrides
+## Temporary security overrides
 
 `pnpm-workspace.yaml` contains targeted overrides for
-[GHSA-g3hv-75wg-m249](https://github.com/advisories/GHSA-g3hv-75wg-m249).
-They pin `minimatch` to `11.0.5` on these dependency edges:
+[GHSA-37g9-w4hg-h9qr](https://github.com/advisories/GHSA-37g9-w4hg-h9qr).
+They pin `ws` to `8.23.1` on these dependency edges:
 
-| Parent package                       | Parent version matched by the override |
-| ------------------------------------ | -------------------------------------- |
-| `@google-automations/git-file-utils` | `3.2.1`                                |
+| Parent package | Parent version matched by the override |
+| -------------- | -------------------------------------- |
+| `miniflare`    | `5.20261123.1-beta`                    |
+| `miniflare`    | `5.20261127.0-beta`                    |
 
 These are temporary compatibility exceptions, not an automatic update mechanism.
-The exact minimatch pin does not advance when a newer release appears. Each rule
-also matches an exact parent version: upgrading that parent makes the old rule
-stop applying, even if its replacement still requires a vulnerable minimatch.
-Review these edges when updating ESLint, TypeScript/ESLint, release-please, or any
-other package that changes these consumers in the lockfile.
+The exact `ws` pin does not advance when a newer release appears. Each rule also
+matches an exact parent version: upgrading `wrangler` or `cf` makes the old rule
+stop applying, even if the new `miniflare` release still pins a vulnerable `ws`.
+Review these edges when updating `wrangler`, `cf`, or any other package that
+changes `miniflare` or `ws` consumers in the lockfile.
 
 For each affected edge, use the following maintenance procedure in the dependency
 update PR:
 
-1. Inspect the new parent's declared minimatch range and the resolved dependency
-   graph (`vp why minimatch`). Check the current advisory and any newer relevant
+1. Inspect the new parent's declared `ws` range and the resolved dependency
+   graph (`vp why ws`). Check the current advisory and any newer relevant
    advisories; do not infer safety from a parent-package version bump alone.
 2. Try removing the corresponding override and regenerate the lockfile with the
    pinned pnpm version. Remove the rule permanently only if the parent accepts a
    patched version without the override, the actual consumer resolves to a safe
-   version, and the security regression and compatibility checks below pass.
-   Remove edges independently; keep overrides still needed by other consumers.
-   If a consumer has disappeared from the dependency graph, confirm that its
+   version, and the security regression and compatibility checks pass. Remove
+   edges independently; keep overrides still needed by other consumers. If a
+   consumer has disappeared from the dependency graph, confirm that its
    replacement paths are safe before removing its obsolete rule and test entry.
 3. If the new parent still needs an override, explicitly review and update its
    version selector and patched target, then repeat compatibility validation.
    Do not leave an ineffective old selector or broaden it to a global override
    merely to make installation succeed. If no safe compatible resolution exists,
    keep the update unmerged and investigate another repair.
-4. Maintain `tests/unit/tooling/minimatch-security.test.ts` alongside the graph changes.
-   Its consumer-resolution assertions currently require exactly `11.0.5`; update
-   them to the reviewed safe resolution when appropriate, including when removing
-   an override. Preserve the amplification regression, legitimate-match controls,
-   and relevant ESLint, parser, and release-tool compatibility coverage. A version
-   assertion failure requires review, even when the new version is also patched.
+4. Maintain `tests/unit/tooling/ws-security.test.ts` (and
+   `tests/unit/tooling/minimatch-security.test.ts` for `minimatch` edges)
+   alongside the graph changes. Their consumer-resolution assertions require the
+   reviewed safe version; update them when appropriate, including when removing
+   an override. A version assertion failure requires review, even when the new
+   version is also patched.
 5. Review any related `minimumReleaseAgeExclude` entries. Remove exceptions that
    are no longer needed for the repaired graph; do not carry them forward
-   automatically. Keep
-   the advisory comment while related overrides remain, and update this section
-   to reflect the remaining rules.
+   automatically. Keep the advisory comment while related overrides remain, and
+   update this section to reflect the remaining rules.
 
 Validate a frozen-lockfile installation, run `vp run test:unit`, and run all
-project checks listed below. Review the lockfile for other vulnerable minimatch
-copies and run `vp pm audit`; the four consumer tests alone do not cover every
-possible dependency path. Require `verify` and `title` at the latest PR head before merging.
-After merging a security repair, verify that the relevant Dependabot alert is
-fixed rather than dismissed; automatic alert closure is not a substitute for
-pre-merge verification.
+project checks listed below. Review the lockfile for other vulnerable copies and
+run `vp pm audit`; consumer tests alone do not cover every possible dependency
+path. Require `verify` and `title` at the latest PR head before merging. After
+merging a security repair, verify that the relevant Dependabot alert is fixed
+rather than dismissed; automatic alert closure is not a substitute for pre-merge
+verification.
 
 ## CI credentials
 
