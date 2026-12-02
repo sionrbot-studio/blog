@@ -59,10 +59,9 @@ ecosystem as supporting indirect dependencies through that option.
 [GHSA-g3hv-75wg-m249](https://github.com/advisories/GHSA-g3hv-75wg-m249).
 They pin `minimatch` to `11.0.5` on these dependency edges:
 
-| Parent package                         | Parent version matched by the override |
-| -------------------------------------- | -------------------------------------- |
-| `@typescript-eslint/typescript-estree` | `8.72.2`                               |
-| `@google-automations/git-file-utils`   | `3.2.1`                                |
+| Parent package                       | Parent version matched by the override |
+| ------------------------------------ | -------------------------------------- |
+| `@google-automations/git-file-utils` | `3.2.1`                                |
 
 These are temporary compatibility exceptions, not an automatic update mechanism.
 The exact minimatch pin does not advance when a newer release appears. Each rule
@@ -134,7 +133,8 @@ Review bot PRs with the same `verify` and `title` requirements as other changes.
   mapper in `vite.config.ts`. Run `vp lint` and `vp check` when updating Vite+ or
   the mapper. [typescript-eslint dependency support](https://typescript-eslint.io/users/dependency-versions/#typescript)
 - When `@e2e-dev/web` changes its Playwright dependency, update the matching CI
-  container version, digest, and explicit version assertion in
+  browser layer pins in `scripts/ci-playwright-images.py`, and the container
+  version, digest, and explicit version assertion in
   `.github/workflows/ci.yml` and `.github/workflows/release.yml` together.
 - Node.js runtime pins, pnpm tool-version pins, copied font files, and CI tools
   invoked with `vp dlx` require separate review. This npm configuration does not

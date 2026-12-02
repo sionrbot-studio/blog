@@ -23,13 +23,17 @@ test('manual theme selection persists through reload and overrides system prefer
   await toggle.tap();
   await expect(toggle).toHaveAttribute('aria-pressed', 'false');
   expect(await browser.evaluate(() => localStorage.getItem('theme'))).toBe('light');
-  await expect(browser).not.toHaveClass(browser.locator('html'), /\bdark\b/);
+  expect(await browser.evaluate(() => document.documentElement.classList.contains('dark'))).toBe(
+    false,
+  );
   await browser.reload();
-  await expect(browser).not.toHaveClass(browser.locator('html'), /\bdark\b/);
   await expect(toggle).toHaveAttribute('aria-pressed', 'false');
+  expect(await browser.evaluate(() => document.documentElement.classList.contains('dark'))).toBe(
+    false,
+  );
 });
 
-test('system theme changes keep the root and initialized toggle state synchronized (H1)', async ({
+test('system theme changes keep the root and initialized toggle state synchronized', async ({
   app,
   browser,
   screen,
@@ -39,14 +43,18 @@ test('system theme changes keep the root and initialized toggle state synchroniz
   const toggle = screen.getByRole('button', 'Toggle dark mode');
   expect(await browser.evaluate(() => localStorage.getItem('theme'))).toBeNull();
   await expect(toggle).toHaveAttribute('aria-pressed', 'false');
-  await expect(browser).not.toHaveClass(browser.locator('html'), /\bdark\b/);
+  expect(await browser.evaluate(() => document.documentElement.classList.contains('dark'))).toBe(
+    false,
+  );
   await browser.emulateMedia({ colorScheme: 'dark' });
   await expect(browser).toHaveClass(browser.locator('html'), /\bdark\b/);
   await expect(toggle).toHaveAttribute('aria-pressed', 'true');
   expect(await browser.evaluate(() => localStorage.getItem('theme'))).toBeNull();
   await browser.emulateMedia({ colorScheme: 'light' });
-  await expect(browser).not.toHaveClass(browser.locator('html'), /\bdark\b/);
   await expect(toggle).toHaveAttribute('aria-pressed', 'false');
+  expect(await browser.evaluate(() => document.documentElement.classList.contains('dark'))).toBe(
+    false,
+  );
 });
 
 test('unavailable local storage does not prevent opening or toggling the theme', async ({
@@ -75,8 +83,10 @@ test('unavailable local storage does not prevent opening or toggling the theme',
   await expect(browser).toHaveClass(browser.locator('html'), /\bdark\b/);
   await expect(toggle).toHaveAttribute('aria-pressed', 'true');
   await toggle.tap();
-  await expect(browser).not.toHaveClass(browser.locator('html'), /\bdark\b/);
   await expect(toggle).toHaveAttribute('aria-pressed', 'false');
+  expect(await browser.evaluate(() => document.documentElement.classList.contains('dark'))).toBe(
+    false,
+  );
   expect(
     await browser.evaluate(
       () => (window as unknown as { e2eUncaughtErrors: string[] }).e2eUncaughtErrors,

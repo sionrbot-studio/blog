@@ -14,15 +14,27 @@ export const contactFields = [
 ] as const;
 export type ContactField = (typeof contactFields)[number];
 
+export const contactAction = 'http://127.0.0.1:54321/contact';
+
 export const contactSubmission = {
-  url: 'https://api.web3forms.com/submit',
+  url: contactAction,
   method: 'POST',
   fields: {
-    access_key: 'e2e-fake-key',
-    subject: 'New message from Sionrbot personal blog',
+    locale: 'en',
     name: 'Ada Reader',
     email: 'ada@example.test',
     message: 'A browser test message.',
+  },
+};
+
+export const zhContactSubmission = {
+  url: contactAction,
+  method: 'POST',
+  fields: {
+    locale: 'zh-Hans',
+    name: '林读者',
+    email: 'lin@example.test',
+    message: '一条浏览器端中文测试留言。',
   },
 };
 

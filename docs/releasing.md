@@ -16,17 +16,18 @@ version PR does not grant permission to merge it.
 
 ## Configure the release credential
 
-The workflow uses a user access token stored as the repository Actions secret
-`RELEASE_TOKEN`. PRs and Releases are authored by that token's account. It does not
-fall back to the default `GITHUB_TOKEN`.
+The workflow uses a user access token stored as the `RELEASE_TOKEN` secret inside the
+`release-automation` GitHub Environment (restricted to the `release` branch). PRs and
+Releases are authored by that token's account. It does not fall back to the default
+`GITHUB_TOKEN`.
 
 To reuse an existing GitHub CLI login, confirm that `gh` is logged into the intended
 account with repository write and workflow access, then stream its token directly
-to the repository secret:
+to the `release-automation` environment secret:
 
 ```sh
 gh auth status
-gh auth token | gh secret set RELEASE_TOKEN --repo sionrbot/blog
+gh auth token | gh secret set RELEASE_TOKEN --env release-automation --repo sionrbot-studio/blog
 ```
 
 Do not paste the token into chat, commit it, or print it in workflow logs. This
@@ -109,10 +110,12 @@ batch cannot independently produce a software release.
 
 ## Deploy content independently
 
-With the release branch and environment rules configured, promote an eligible content snapshot and
-record the complete `release` HEAD SHA. Run **Release fixed source** manually
-from the `release` branch, supplying that SHA as the `sha` input. Equivalently,
-when deployment is authorized:
+There are two ways to bring eligible content onto `release`:
+
+- **Direct content branch (`content/* → release`, default when `main` has unpromoted CI/dependency work)**: branch `content/<name>` from `release`, open a PR targeting `release` with a non-breaking `content: ...` title, let `verify` (including `branch_gate`) and `title` pass, squash merge it, deploy via the manual entry point below, and then back-merge `release → main` with a merge commit.
+- **Promotion (`promote/* → release`)**: when `main` has no non-content changes ahead of `release`, promote a fixed `main` snapshot with a merge commit (`chore(release): promote ...`). No synthetic back-merge is needed if `release` has no additional changes.
+
+With the release branch and environment rules configured, record the complete `release` HEAD SHA and run **Release fixed source** manually from the `release` branch, supplying that SHA as the `sha` input. Equivalently, when deployment is authorized:
 
 ```sh
 gh workflow run release.yml --ref release -f sha="$CANDIDATE_SHA"
@@ -146,24 +149,14 @@ with unrelated content after a version PR merges but before publication: the old
 candidate loses HEAD deployment eligibility and the new content has no public
 software baseline. Source repairs follow recovery below.
 
-Create a `release → main` back-merge PR after a version PR merges, and promptly
-back-merge release-line repairs. Use merge commits. For conflicts, create a branch
-from `release`, merge `main` into it, resolve, and PR that branch to `main`; do not
-merge unpromoted development into `release`. Content already inherited from
-`main` needs no synthetic back-merge when `release` has no additional changes.
+Create a `release → main` back-merge PR (`chore(release): back-merge ...`) after a version PR merges, and promptly back-merge direct `content/*` publications and release-line repairs. Always use a **merge commit** and never enqueue a back-merge PR in `main`'s squash merge queue (`PR title / title` rejects back-merge PRs in `merge_group`). For conflicts, create a `back-merge/*` branch from `release`, merge `main` into it, resolve, and PR that branch to `main`; do not merge unpromoted development into `release`. Content already inherited from `main` via `promote/*` needs no synthetic back-merge when `release` has no additional changes.
 Back-merge is independent of deployment success and includes failed candidates'
 version records. A fix on `release` ships with everything already promoted there;
 this workflow does not maintain an independent old-version hotfix line.
 
 ## Fixed candidate and validation
 
-The [release workflow](../.github/workflows/release.yml) accepts a closed, merged, same-repository version PR into
-`release`, from `release-please--branches--release--components--sionrbot-blog`. It checks
-out the event's complete merge SHA. `scripts/release-fixed.ts candidate` reads the
-version files at that SHA, requires matching stable versions, checks the live PR
-identity and existing tag, and verifies that the checkout matches. Rerunning the
-original workflow retains that event and source; moving `release` is never a build
-input. An unpublished candidate requires its `autorelease: pending` label.
+The [release workflow](../.github/workflows/release.yml) runs on `push` to `release` (pre-filtered to `chore(release): release ` commits) and checks out the event's complete `github.sha`. `scripts/release-fixed.ts candidate` resolves the unique merged, same-repository version PR associated with that exact commit (`base: release`, `head: release-please--branches--release--components--sionrbot-blog`, `merge_commit_sha === github.sha`), reads the version files at that SHA, requires matching stable versions, checks the live PR identity and existing tag, and verifies that the checkout matches. Rerunning the original workflow retains that push SHA; moving `release` is never a build input. Non-release pushes to `release` (such as promotions or direct `content/*` merges) skip all jobs without deploying. An unpublished candidate requires its `autorelease: pending` label.
 
 Source, translation, unit, timezone, build, internal-link and deterministic
 browser checks run before publication. Pages and Workers are then built for their
@@ -294,7 +287,7 @@ resumes without removing a persistent override. The PR still follows normal revi
 validation, merge, and fixed-source publication; this command only maintains a PR.
 
 For a local read-only preview of version PR changes, supply
-`GITHUB_REPOSITORY=sionrbot/blog` and a read-capable `GITHUB_TOKEN` through the
+`GITHUB_REPOSITORY=sionrbot-studio/blog` and a read-capable `GITHUB_TOKEN` through the
 environment, then run `node scripts/release.ts check`. The `pr` command maintains
 the version PR with write credentials; it does not publish a Release. Credentials
 must not be saved in tracked files. Run `vp run test:unit` for release and

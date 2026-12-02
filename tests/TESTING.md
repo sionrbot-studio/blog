@@ -92,6 +92,25 @@ use the lower-level `createFixture` from
 `tests/support/build-fixture.ts` to work in an isolated temporary copy. Always
 await `fixture.dispose()` in `finally` or `afterAll`, including failed tests.
 
+### Shared workers and cleanup
+
+Vitest reuses workers within each project and shuffles file and test order.
+Replay a reported seed with `vp test --project unit --sequence.seed=<seed>`
+or use `--project build` for a build failure.
+
+- Keep imported modules read-only. Use a fresh factory instance for mutable
+  state, and build an isolated fixture for any filesystem or app configuration changes.
+- Use `vi.stubEnv`, `vi.stubGlobal` and `vi.spyOn` for process-wide changes.
+  The shared setup restores stubs, spies, mock state, real timers, the working
+  directory, environment variables and global bindings after each file.
+  Restore state in `afterEach` if it can affect another test in the same file.
+- Dispose of fixtures, timers, listeners and child processes in `finally`,
+  `afterEach` or `afterAll`, including after failed assertions. Await asynchronous
+  cleanup before the file finishes.
+- Use project aliases for stable virtual-module substitutes. Scope other
+  module mocks to a single test and undo them before another file can import
+  the module. Avoid clearing the worker's entire module cache.
+
 For a focused run:
 
 ```sh
@@ -107,43 +126,58 @@ The command prints Node and ICU versions for reproducibility.
 
 ## Run E2E tests
 
-Install browsers once, then build the current checkout:
+Install browsers once, then run any variant directly without overriding `SITE_URL`
+or modifying root `dist`:
 
 ```sh
 vp exec e2e-web install chromium webkit
-SITE_URL=https://sionrbot.github.io vp run build
-SITE_URL=https://sionrbot.github.io vp run test:e2e --target desktop,narrow,webkit
-SITE_URL=https://sionrbot.github.io vp run test:e2e --variant rendering --target desktop,narrow,webkit
-SITE_URL=https://sionrbot.github.io vp run test:e2e --variant configured-forms --target desktop,narrow,webkit
-SITE_URL=https://sionrbot.github.io vp run test:e2e --variant i18n --target desktop,narrow,webkit
+vp run test:e2e --target desktop,narrow,webkit
+vp run test:e2e --variant rendering --target desktop,narrow,webkit
+vp run test:e2e --variant configured-forms --target desktop,narrow,webkit
+vp run test:e2e --variant i18n --target desktop,narrow,webkit
 vp run test:e2e --variant production-path
-env -u SITE_URL vp run build
 ```
 
-The browser and Lighthouse baseline serves the site at the domain root;
-build it with the root `SITE_URL` above. The Pages deployment builds the configured
-production subpath, covered by build assertions and the isolated `production-path`
-preview journey. The runner checks an explicit `SITE_URL` against the existing home
-canonical and gives preview the same deployment URL. Rebuild without the override
-after root-path browser runs, including failures, before default build tests.
+Every E2E variant builds its own isolated fixture copy (`https://fixture.example/`
+for root-path suites and `https://fixture.example/blog/` for `production-path`),
+leaving root `dist` untouched. Lighthouse still samples a root-path baseline in
+root `dist` when run on demand (`SITE_URL=https://sionrbot.github.io vp run build`,
+then rebuild with `env -u SITE_URL vp run build` before default build tests).
 
-Linux CI uses a digest-pinned Playwright container with browsers and system
-dependencies preinstalled. Keep the image and version checks in
+Chromium-only CI shards run directly on the Ubuntu host. Before checkout, the locked Playwright
+CLI starts installing its matching headless shell and FFmpeg. After checkout, it installs and verifies
+the checksum-pinned WenQuanYi font in parallel with dependency restore. The locked CLI
+launches and closes Chromium once its tools and font are ready. After dependency
+restore, the runner checks that the Playwright version used by the test driver
+matches the CLI before marking setup complete.
+Shards using WebKit pull the digest-pinned Playwright Noble amd64 image with the
+build-time Playwright CLI archive and the Chromium, Firefox and WebKit browser layers omitted. Docker fetches the layers from Microsoft via local
+OCI metadata while the host checks out the candidate and prepares dependencies.
+Each WebKit job applies the layers to a fresh Docker overlay2 store on a 4 GiB
+tmpfs. The container starts as soon as the image pull completes and shares its dedicated
+Linux runner’s network namespace. The preview server listens on loopback. Before checkout, each WebKit shard fetches the CLI identified by the
+candidate lockfile and verifies its SHA-512 digest. In parallel with checkout
+and dependency restore, the CLI installs the pinned Ubuntu WebKit and FFmpeg binaries and, for mixed targets,
+Chromium headless shell. Playwright reads these tools directly from a read-only
+mount in the container. Setup completes once the container is running and the browser
+and font checks pass.
+Keep the image and version checks in
 `.github/workflows/ci.yml` and `.github/workflows/release.yml` aligned with `@e2e-dev/web`'s `playwright-core`
 dependency when upgrading it. CI verifies the version and browser executables
 before running tests. Targets are Chromium
 `desktop` (1280×800), Chromium `narrow` (360×800) and WebKit `webkit` (360×800).
 The default target selection is `desktop,narrow`. Deterministic suites use two
-workers with isolated browser contexts; AI suites use one worker. Both use no retries.
-`production-path` runs desktop only and rejects other targets; the four existing
-deterministic suites retain all three targets.
+workers with isolated browser contexts; AI suites use one worker. Both use no retries
+and retain traces on failure (`retain-on-failure`). The `i18n` variant sets `locale: 'zh-CN'`
+across all three targets. `production-path` runs desktop only and rejects other targets;
+the four existing deterministic suites retain all three targets.
 
-| Variant            | What to test                                                                                                                                                     |
-| ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `default`          | Article/tag navigation, active links, 404 metadata, theme persistence/system changes/storage failures, keyboard focus/skip link, narrow pages and disabled forms |
-| `rendering`        | Table/code/math scrolling stays inside content containers; page fits viewport; embedded controls remain usable; AI evaluates readability at content positions    |
-| `configured-forms` | Required/email validation, exact native POST fields, default/custom newsletter fields and hidden values, popup submission and exactly one request                |
-| `i18n`             | Language/page identity, original content, URL-selected UI, script-independent navigation and narrow layouts; deterministic only                                  |
+| Variant            | What to test                                                                                                                                                                        |
+| ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `default`          | Article/tag navigation, active links, 404 metadata, theme persistence/system changes/storage failures, keyboard focus/skip link, viewport fit/layout and disabled forms             |
+| `rendering`        | Table/code/math scrolling stays inside content containers on desktop and narrow viewports; page fits viewport; embedded controls remain usable; AI evaluates light/dark readability |
+| `configured-forms` | Required/email validation, exact native POST fields, default/custom newsletter fields and hidden values, popup submission and exactly one request                                   |
+| `i18n`             | Language/page identity, original content, URL-selected UI, script-independent navigation and narrow layouts; deterministic only                                                     |
 
 The deterministic-only `production-path` variant creates a fixed public article in
 an isolated fixture built at `https://fixture.example/blog/`. One desktop journey
@@ -157,10 +191,10 @@ Form fixtures use fake credentials and intercepted local actions. Keep exact
 payload, method and request-count assertions. Submission is deterministic and
 checks exactly one request even when the native form opens a popup.
 
-For AI tests, set `OPENAI_API_KEY` in the environment or an ignored `.env.e2e`
+For AI tests, set `GOOGLE_GENERATIVE_AI_API_KEY` in the environment or an ignored `.env.e2e`
 file with permissions `0600`. `E2E_MODEL` overrides the configured
-`gpt-6.1-sol` model. AI interactions and visual judgments use the OpenAI Responses
-API with `high` reasoning effort. Existing environment variables take precedence
+`gemini-4-hydrogen` model. AI interactions and visual judgments use the Google
+Gemini API with `high` thinking level. Existing environment variables take precedence
 over the file. Deterministic configuration does not load model credentials.
 
 ```sh
@@ -180,21 +214,34 @@ report visual validation as not executed, not passed.
 
 AI runs consume model calls. Use `--no-cache` to verify a changed flow live;
 inspect replay/model-call fields rather than inferring replay from duration.
-The wrapper also accepts target, grep/tag, repeat, budget, retry and debug flags;
-unknown arguments fail.
+The replay cache stores verified `agent.act()` recordings under `.e2e/cache/`
+with stable `projectId: 'sionrbot-blog'` (local default `read-write`, CI
+`read-only`). `.e2e/cache/` is committable in Git (and excluded from format/lint
+checks) while other `.e2e/*` reports and logs stay ignored; inspect or clear
+entries with `vp exec e2e cache ls|stats|clear`. To share one replay cache
+across multiple checkouts or worktrees, set `E2E_CACHE_DIR` or pass
+`--cache-dir <dir>` (which bypasses a committed `.e2e/cache/` for that run).
+CI and release browser jobs pass `--strict-cache` so stale committed recordings
+fail with `REPLAY_STALE` instead of spending model calls; to refresh a stale
+recording, run locally in `read-write` mode without `--strict-cache` and commit
+the updated entry (or remove orphaned entries for deleted tests).
+The wrapper also accepts target, grep/tag, repeat, budget, retry, worker, shard,
+reporter, trace, video, `--cache-dir`, `--strict-cache`, `--last-failed`,
+`--archive`, and debug flags; unknown arguments fail.
 
 ## Preview and interactive testing
 
-The runner prepares a validated `E2E_RUN_MANIFEST`. The default variant reuses
-root `dist`; each other variant builds an isolated fixture. E2E owns preview
-startup/readiness/shutdown through `app.command`. The manifest carries `siteUrl`,
-`sourceSha` and `sourceDirty`; preview uses that deployment URL. The SHA identifies
-the checked-out source, and dirty runs must not be reported as exact commit evidence. Run one invocation per root
-at a time. `--list` collects tests without starting preview. Cleanup failures
-make the invocation fail.
+The runner prepares a validated `E2E_RUN_MANIFEST` and builds an isolated fixture
+for every variant (`default` included). E2E owns preview startup/readiness/shutdown
+through `app.command`. The manifest carries `siteUrl`, `sourceSha` and `sourceDirty`;
+preview uses that deployment URL. The SHA identifies the checked-out source, and
+dirty runs must not be reported as exact commit evidence. Run one invocation per root
+at a time. `--list` collects tests without starting preview. Cleanup failures make
+the invocation fail.
 
-For interactive work, use the project E2E skill. Codex launches `vp exec e2e mcp`
-from the project root through `.codex/config.toml`. Without a manifest, `e2e.config.ts` provides a desktop dev
+For interactive work, use the project E2E skill. MCP clients launch `vp exec e2e mcp`
+from the project root (configured locally in gitignored
+`.agents/plugins/sionrbot-blog-mcp/mcp_config.json`). Without a manifest, `e2e.config.ts` provides a desktop dev
 target on an available port. Set `APP_URL` to reuse a fixed local dev URL.
 Production regression uses the wrapper commands above; an invalid supplied
 manifest must fail instead of silently falling back to development.
@@ -219,22 +266,42 @@ fixture/field and have a successful corrected control. Some early failures canno
 produce every file. Reproduce with the focused test; temporary fixture roots are
 removed after disposal.
 
-E2E reports remain in `.e2e/runs/<run-id>/<mode>/<variant>/`, including
-`manifest.json`, `preview.log`, `runner.log`, `result.json`, `report.json`,
-`junit.xml` and traces. Inspect `orchestrator.log` for setup/cleanup failures.
+E2E reports default to the stable `.e2e/runs/latest/<mode>/<variant>/` directory
+(so `timings.json` scheduling and `--last-failed` carry over across runs; pass
+`--archive` for a unique `.e2e/runs/<run-id>/<mode>/<variant>/` directory),
+including `manifest.json`, `preview.log`, `runner.log`, `result.json`,
+`report.json`, `junit.xml`, and failure traces. Inspect `orchestrator.log` for
+setup/cleanup failures.
 Generated reports are ignored by Git and formatting/lint tools. Keep run outcomes
 in these artifacts or CI, rather than adding execution history to these guides.
 
 ## CI and coverage boundaries
 
-[CI](../.github/workflows/ci.yml) runs one `verify` job on pull requests and manual
-dispatch. It executes static checks, i18n, unit/timezone tests, a root-hosted
-baseline build, build tests and internal links in order. Four explicit browser
-steps run `default`, `i18n`, `configured-forms` and `rendering`, each on
-`desktop,narrow,webkit`; a fifth runs `production-path` on desktop. Required
-steps use command exit codes; an ordinary failure stops later verification.
-The root build stays in the job's workspace and fixture suites build their own
-isolated output. Diagnostics uploads preserve reports without changing test results.
+[CI](../.github/workflows/ci.yml) checks documentation formatting on documentation-only
+PRs. A PR confined to `tests/unit/**/*.test.ts` runs formatting, lint, types,
+translation checks and both complete unit and timezone suites. A same-repository
+Release Please version PR into `release` that changes only `package.json#version`,
+`.release-please-manifest.json`, and `CHANGELOG.md` selects `release-meta` and runs
+branch gate, formatting, lint, types, translation checks and unit/timezone suites
+(full build and browser regression still run on the fixed merge SHA in `release.yml`).
+A PR confined to `tests/build/**/*.test.ts` runs formatting, lint, types and both contract shards.
+Changes confined to `.e2e.ts` files in one known deterministic browser variant
+run formatting, lint, types and every browser target configured for that variant.
+Before selecting a reduced scope, CI independently compares the merge tree with
+its base, excluding only paths allowed by that scope. Mixed, shared and unknown
+changes use the full suite. If the independent comparison finds a path omitted
+by the selector, the scope job names it and fails.
+
+Full verification runs formatting, lint, types, unit/timezone tests, builds,
+link checks, build contract shards and browser variants in parallel. Manual runs and merge groups targeting `main`
+use the full suite. Queue candidates always execute unit and timezone tests uncached. Each shard builds the root baseline it consumes. The default
+browser variant runs on separate desktop, narrow and WebKit jobs. Other variants
+retain their target sets. The required `verify` job checks every dependency's
+conclusion against the selected scope.
+
+Use the GitHub Actions job and step timings to inspect CI performance. The types worker
+runs Astro sync and native TypeScript. After Astro sync, the lint worker runs
+`vp check` and Astro ESLint concurrently and requires both commands to succeed.
 
 The [release workflow](../.github/workflows/release.yml) repeats core validation
 at the fixed merged version SHA before building and checking both production
@@ -263,6 +330,8 @@ Search dialog checks cover pointer and keyboard opening, native focus restoratio
 and the inability to focus background controls while the modal is open. Tab may
 move focus to browser chrome; this is permitted by native modal behavior.
 On desktop Chromium, narrow Chromium and WebKit, the backdrop scroll test sends
-wheel input while search is open and after it closes. It checks that the page
+wheel input while search is open and after it closes. It checks that the open
+dialog’s backdrop computes to `overscroll-behavior: contain` and that the
+dialog remains visible after wheel input. It also checks that the page
 holds its position through dismissal, focus returns to the opener, and the page
 responds to the next wheel input.

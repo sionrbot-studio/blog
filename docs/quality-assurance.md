@@ -48,43 +48,45 @@ vp run test:build
 
 ## 3. 交互变更后：在浏览器里检查用户行为
 
-**事实：**生产回归通过 `test:e2e` 与 `test:e2e:ai` 包装器运行 Astro preview。默认变体读取根 `dist`，其他变体建立独立 fixture；运行器验证 manifest，默认选择 Chromium 的 desktop（1280×800）与 narrow（360×800），可另选 WebKit（360×800）；`production-path` 仅使用 desktop。确定性回归使用两个 worker，AI 检查使用单 worker；均为零重试并启用 trace。[命令入口](../package.json)、[运行器](../tests/support/run-e2e.ts)、[目标配置](../tests/support/e2e-targets.ts)、[fixture 变体](../tests/support/e2e-variants.ts)
+**事实：**生产回归通过 `test:e2e` 与 `test:e2e:ai` 包装器运行 Astro preview。每个变体（包括 `default`）均建立独立临时 fixture 并自行构建，不读取也不覆盖根 `dist`；运行器验证 manifest，默认选择 Chromium 的 desktop（1280×800）与 narrow（360×800），可另选 WebKit（360×800）；`production-path` 仅使用 desktop，`i18n` 三目标统一使用 `zh-CN` 浏览器语言。确定性回归使用两个 worker，AI 检查使用单 worker；均为零重试并在失败时保留 trace（`retain-on-failure`）。[命令入口](../package.json)、[运行器](../tests/support/run-e2e.ts)、[目标配置](../tests/support/e2e-targets.ts)、[fixture 变体](../tests/support/e2e-variants.ts)
 
-| 变体             | 确定性浏览器契约（事实）                                                                                                                                                                    | AI 补充（事实）                                                                                        |
-| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
-| default          | 文章/标签导航、404、主题持久化与系统变化、存储失败、键盘跳转与焦点、360px 布局、禁用表单、搜索弹窗的焦点/滚动/状态恢复、空结果/竞态/不可用索引。[源码](../tests/e2e/deterministic/default/) | 无 AI 变体；行为由确定性测试验证。                                                                     |
-| rendering        | 宽表格、代码、公式局部滚动，页面不横向溢出，嵌入控件可用。[源码](../tests/e2e/deterministic/rendering/reading.e2e.ts)                                                                       | 将内容定位到视口后，以截图判断文字对比、遮挡和可读性。[源码](../tests/e2e/ai/rendering/reading.e2e.ts) |
-| configured-forms | 原生必填/email 验证、POST 字段、隐藏字段、弹窗和单次提交。[源码](../tests/e2e/deterministic/configured-forms/submission.e2e.ts)                                                             | 无 AI 变体；提交由确定性测试验证。                                                                     |
-| i18n             | 双向切换、页面/锚点身份、URL 优先、刷新、阻止脚本时导航、下拉菜单与 360px 布局。[源码](../tests/e2e/deterministic/i18n/navigation.e2e.ts)                                                   | 不提供 AI 变体，运行器显式拒绝该组合。[源码](../tests/support/run-e2e.ts)                              |
+| 变体             | 确定性浏览器契约（事实）                                                                                                                                                                  | AI 补充（事实）                                                                                                          |
+| ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| default          | 文章/标签导航、404、主题持久化与系统变化、存储失败、键盘跳转与焦点、视口适配、禁用表单、搜索弹窗的焦点/滚动/状态恢复、空结果/竞态/不可用索引。[源码](../tests/e2e/deterministic/default/) | 无 AI 变体；行为由确定性测试验证。                                                                                       |
+| rendering        | 宽表格、代码、公式在桌面与窄屏均局部滚动，页面不横向溢出，嵌入控件可用。[源码](../tests/e2e/deterministic/rendering/reading.e2e.ts)                                                       | 将内容定位到视口后，在浅色与深色模式下以截图判断文字对比、遮挡和可读性。[源码](../tests/e2e/ai/rendering/reading.e2e.ts) |
+| configured-forms | 原生必填/email 验证、POST 字段、隐藏字段、弹窗和单次提交。[源码](../tests/e2e/deterministic/configured-forms/submission.e2e.ts)                                                           | 无 AI 变体；提交由确定性测试验证。                                                                                       |
+| i18n             | 双向切换、页面/锚点身份、URL 优先、刷新、阻止脚本时导航、下拉菜单与 360px 布局。[源码](../tests/e2e/deterministic/i18n/navigation.e2e.ts)                                                 | 不提供 AI 变体，运行器显式拒绝该组合。[源码](../tests/support/run-e2e.ts)                                                |
 
 **事实：**表单 fixture 使用假凭据，提交请求被拦截；断言检查方法、payload 与请求数量。因此这层验证表单客户端契约，并不验证第三方服务实际投递。[表单 fixture](../tests/support/e2e-variants.ts)、[拦截与断言](../tests/support/e2e-forms.ts)
 
-**事实：**浏览器基线使用站点根路径，运行前按指南安装浏览器并以相同 SITE_URL 构建。生产子路径由构建测试与隔离的 `production-path` 真实 preview 贯通验证。runner 将构建使用的 `siteUrl` 传给 preview，并记录源码 SHA 与工作区是否有修改。[测试指南](../tests/TESTING.md)、[CI 根路径配置](../.github/workflows/ci.yml)、[子路径断言](../tests/build/base-path.test.ts)
+**事实：**全部浏览器变体均在独立 fixture 内构建与预览（根路径变体使用 `https://fixture.example/`，`production-path` 使用 `https://fixture.example/blog/`），无需覆盖 `SITE_URL` 或先构建根 `dist`。runner 将构建使用的 `siteUrl` 传给 preview，并记录源码 SHA 与工作区是否有修改。[测试指南](../tests/TESTING.md)、[子路径断言](../tests/build/base-path.test.ts)
 
 ```sh
 vp exec e2e-web install chromium webkit
-SITE_URL=https://sionrbot.github.io vp run build
-SITE_URL=https://sionrbot.github.io vp run test:e2e --target desktop,narrow,webkit
-SITE_URL=https://sionrbot.github.io vp run test:e2e --variant rendering --target desktop,narrow,webkit
-SITE_URL=https://sionrbot.github.io vp run test:e2e --variant configured-forms --target desktop,narrow,webkit
-SITE_URL=https://sionrbot.github.io vp run test:e2e --variant i18n --target desktop,narrow,webkit
+vp run test:e2e --target desktop,narrow,webkit
+vp run test:e2e --variant rendering --target desktop,narrow,webkit
+vp run test:e2e --variant configured-forms --target desktop,narrow,webkit
+vp run test:e2e --variant i18n --target desktop,narrow,webkit
 vp run test:e2e --variant production-path
-env -u SITE_URL vp run build
 ```
 
 **事实：**`production-path` 在独立 `/blog/` fixture 中串起首页、固定文章、真实 Pagefind 唯一词搜索、中文切换及同篇原文；搜索不改变文章 URL，切换语言后重新打开搜索时输入为空；精确验证路径、结果数量和原文身份，不覆盖根 `dist`。专项 `test:e2e:visual` 只运行 rendering 截图可读性检查；AI 入口默认 rendering 并拒绝其他变体；生产路径桌面贯通与四套三目标确定性测试均进入 CI `verify`。[生产路径测试](../tests/e2e/deterministic/production-path/navigation.e2e.ts)、[运行器](../tests/support/run-e2e.ts)
 
-**事实：**AI 配置从环境或 `.env.e2e` 获取凭据，默认模型为 `gpt-6.1-sol`，可由 `E2E_MODEL` 覆盖，限制步骤与模型调用数。交互式 E2E 未提供 manifest 时可启动桌面 dev target，固定 `APP_URL` 可复用本地 dev；生产回归应使用上述包装器。[AI 配置](../e2e.ai.config.ts)、[交互配置](../e2e.config.ts)、[使用说明](../tests/TESTING.md)
+**事实：**AI 配置从环境或 `.env.e2e` 获取凭据，默认模型为 `gemini-4-hydrogen`（`high` 思考强度），可由 `E2E_MODEL` 覆盖，限制步骤与模型调用数。E2E 回放缓存固定使用 `projectId: 'sionrbot-blog'` 与 `.e2e/cache/`（本地默认 `read-write`，CI 自动降级为 `read-only`）；该目录已从 `.gitignore` 中放行以允许提交回放缓存，多检出目录可通过 `E2E_CACHE_DIR` 或 `--cache-dir` 共享缓存。CI 与发布工作流的浏览器套件均传入 `--strict-cache`，当已提交缓存失效时直接以 `REPLAY_STALE` 失败，避免静默消耗模型调用。交互式 E2E 未提供 manifest 时可启动桌面 dev target，固定 `APP_URL` 可复用本地 dev；生产回归应使用上述包装器。[AI 配置](../e2e.ai.config.ts)、[交互配置](../e2e.config.ts)、[目标配置](../tests/support/e2e-targets.ts)、[使用说明](../tests/TESTING.md)
 
-## 4. 提交 PR 后：一个 verify job 执行检查
+## 4. 提交 PR 后：并行 worker 与 `verify` 门禁执行检查
 
-**事实：**[CI](../.github/workflows/ci.yml) 监听 PR 和手动触发，完整验证路径在单一 `verify` job 内依次安装环境、执行 Astro/Vite+/lint/翻译检查、单元与时区测试、根路径构建、构建测试与内部链接检查，再运行浏览器回归。四套确定性变体分别保留 `desktop,narrow,webkit`，`production-path` 运行 desktop。测试直接依赖命令退出码；普通失败终止后续步骤。根 `dist` 只在当前 job 工作区使用，诊断上传不承担验收。
+**事实：**[CI](../.github/workflows/ci.yml) 监听 `pull_request`、`main` 分支的 `merge_group` 与手动 `workflow_dispatch`。先由 `scope` job 计算本次验证范围和浏览器矩阵，再并行运行所需 worker（`branch_gate`、`format`、`lint`、`types`、`unit`、`build`、`contracts` 两分片及 `browser` 矩阵），最后由无条件执行的 `verify` job（`if: always()`）逐项核对每个依赖 job 的结论与所选范围完全一致。`default` 浏览器变体按 `desktop`、`narrow`、`webkit` 拆分为独立 job，其余变体保持各自目标集；每个浏览器 shard 在隔离 fixture 内自行构建，`build` 与 `contracts` 各自构建根 `dist`，诊断产物仅在失败时上传且不承担验收。
 
-纯开发文档 PR 在同一 `verify` job 中安装依赖后只运行 `vp fmt --check`，跳过类型、lint、翻译、测试、构建和浏览器步骤。白名单为 `docs/**/*.md` 及根目录的 `README.md`、`AGENTS.md`、`GLOSSARY.md`、`THIRD-PARTY-NOTICES.md`；`src/content/**`、`CHANGELOG.md` 和其他路径均执行完整验证。格式检查覆盖当前工作区，不仅检查变更文件。
+[分类脚本](../scripts/ci-scope.ts) 在 `fetch-depth: 0`（`filter: blob:none`）检出上核对 PR 事件的 base/head SHA 与合并提交的两个父提交，禁用重命名检测比较整个合并结果。除完整验证（`full`）外，仅当全部变更严格属于下列单一缩窄范围并通过独立 `git diff-tree` 校验时才会缩窄检查：
 
-[分类脚本](../scripts/ci-scope.ts) 使用深度为 2 的检出，核对 PR 事件的 base/head SHA 与当前合并提交的两个父提交，再比较目标分支父提交与合并结果。比较覆盖整个合并结果，禁用重命名检测，确保跨白名单重命名同时检查原路径和新路径。只有非空且全部属于白名单的变更才选择文档分支。手动触发、空差异、提交关系不匹配、历史不足或识别异常均执行完整验证；分类输出无法写入时 job 失败。分类不调用 GitHub API，不增加 token 权限。
+- `docs`：仅改开发文档白名单（`docs/**/*.md` 及根目录 `README.md`、`AGENTS.md`、`GLOSSARY.md`、`THIRD-PARTY-NOTICES.md`），仅运行 `format`；
+- `unit`：仅改 `tests/unit/**/*.test.ts`，运行 `format`、`lint`、`types`、`unit`；
+- `release-meta`：同仓库进入 `release` 的 Release Please 版本 PR 且仅改 `package.json#version`、`.release-please-manifest.json`、`CHANGELOG.md`，运行 `branch_gate`、`format`、`lint`、`types`、`unit`；
+- `contracts`：仅改 `tests/build/**/*.test.ts`，运行 `format`、`lint`、`types`、`contracts`；
+- 单个确定性浏览器变体：仅改 `tests/e2e/deterministic/<variant>/**/*.e2e.ts`，运行 `format`、`lint`、`types` 及该变体对应的 `browser` 矩阵。
 
-workflow 不设置 `paths` / `paths-ignore`，`verify` 始终产生检查结果；步骤失败仍使 job 失败。发布流程始终完整验证。分类边界通过 `vp test --project unit tests/unit/ci-scope.test.ts` 验证。
+`merge_group`、`workflow_dispatch`、混合改动、共享支持文件改动或识别异常均执行 `full`。workflow 不设置 `paths` / `paths-ignore`，`verify` 始终产生检查结果。分类边界与门禁逻辑由 `tests/unit/ci-scope.test.ts` 与 `tests/unit/ci-workflow.test.ts` 验证。
 
 **事实：**[PR title](../.github/workflows/pr-title.yml) 独立验证 Conventional Commit 标题并响应标题编辑。分支规则应要求 `verify` 与 `title`；远端当前配置需要另行读取，不能从仓库文件推断已启用。[发布设置](releasing.md)
 
@@ -106,7 +108,7 @@ workflow 不设置 `paths` / `paths-ignore`，`verify` 始终产生检查结果�
 
 ## 6. 失败诊断与覆盖边界
 
-**事实：**构建 fixture 将 manifest、构建日志、退出结果和解析后的配置放入 `tests/test-results/build/`；E2E 包装器把 manifest、runner/result、编排错误和 preview 日志放入 `.e2e/runs/`，并配置 JUnit 和 trace。CI 在相关失败/非取消条件下上传诊断。排障应优先读取失败断言、退出状态和对应日志，而不是仅凭 workflow 已结束判断成功。[fixture](../tests/support/build-fixture.ts)、[E2E runner](../tests/support/run-e2e.ts)、[报告配置](../tests/support/e2e-targets.ts)、[CI](../.github/workflows/ci.yml)
+**事实：**构建 fixture 将 manifest、构建日志、退出结果和解析后的配置放入 `tests/test-results/build/`；E2E 包装器默认将 manifest、runner/result、编排错误、preview 日志、JUnit 与失败 trace 写入稳定的 `.e2e/runs/latest/<mode>/<variant>/`（以复用 `timings.json` 调度与 `--last-failed`；传 `--archive` 可写入带时间戳的独立目录）。CI 在失败时上传诊断产物。排障应优先读取失败断言、退出状态和对应日志，而不是仅凭 workflow 已结束判断成功。[fixture](../tests/support/build-fixture.ts)、[E2E runner](../tests/support/run-e2e.ts)、[报告配置](../tests/support/e2e-targets.ts)、[CI](../.github/workflows/ci.yml)
 
 以下边界必须在解释测试结果时保留：
 

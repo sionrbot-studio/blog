@@ -38,6 +38,12 @@ catalog in `pnpm-workspace.yaml`. Its lint and format settings live in
 - `vp run dev`, `vp run build`, and `vp run preview` invoke the project's Astro scripts.
   The built-in `vp dev`, `vp build`, and `vp preview` commands run plain Vite.
 
+`vp install` registers the Vite+ pre-push hook. From a clean checkout of the commit
+you are pushing, Git checks formatting and lint for changed files.
+It checks project types with tsrs and native TypeScript so changes to shared
+code are also checked against their consumers. On an existing checkout,
+run `vp hooks enable` to install the dispatcher and `vp hooks status` to verify it.
+
 ## Configure
 
 Edit `src/config.ts`. Everything site-specific lives there: name, URL, navigation, social links, SEO defaults.
@@ -59,9 +65,10 @@ GitHub Release and deploys each target with its own GET smoke check. Content-onl
 deployment uses an explicit dispatch for the full current `release` SHA and retains
 the existing software version. Ordinary feature and promotion merges do not deploy.
 
-PR CI uses one `verify` job, with a formatting-only path for development-document
-changes and full verification for other changes. Release preparation always runs
-full verification.
+PR CI runs parallel verification jobs gated by `verify`, narrowing scope for changes
+confined to development documents, unit tests, build contracts, or a single
+deterministic browser variant, and running full verification for all other changes and
+`main` merge groups. Release preparation always runs full verification.
 See [docs/releasing.md](docs/releasing.md) for setup, commit conventions, and retries.
 
 ## Test

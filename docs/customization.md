@@ -124,7 +124,7 @@ Blog posts and authored About text remain in their original language. Shared pag
 
 `src/config.ts`, `forms` object:
 
-- `forms.web3formsKey` — access key from [web3forms.com](https://web3forms.com), used by `/contact`.
+- `forms.contact.action` — endpoint URL used by `/contact` (for example, the standalone Cloudflare Worker in [workers/contact/README.md](../workers/contact/README.md) backed by Cloudflare Email Routing). The form submits native `POST` fields (`name`, `email`, `message`, `locale`, and the `botcheck` honeypot).
 - `forms.newsletter.action` — your newsletter service's subscribe URL. The form posts a single `email` field to it and opens the result in a new tab.
 - Until these are filled in, the forms render but do not submit.
 

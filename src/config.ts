@@ -32,7 +32,7 @@ export const nav = (t: typeof en) =>
     social: [
       {
         label: 'GitHub',
-        href: 'https://github.com/sionrbot/blog',
+        href: 'https://github.com/sionrbot-studio/blog',
         icon: 'lucide:github',
       },
       // Icons are Lucide names (https://lucide.dev/icons), e.g. { label: 'Mastodon', href: '…', icon: 'lucide:at-sign' }
@@ -54,9 +54,11 @@ export const features = {
   darkMode: true,
 };
 
-// Forms post to static-friendly services. With an empty value the form still renders but won't submit.
+// Forms post to static-friendly endpoints. With an empty action the form still renders but won't submit.
 export const forms = {
-  web3formsKey: '', // /contact — access key from https://web3forms.com
+  contact: {
+    action: 'https://contact.sionrbot.xyz/', // /contact — Cloudflare Worker endpoint URL (see workers/contact/)
+  },
   newsletter: {
     action: '', // subscribe URL that accepts a single `email` field
   },

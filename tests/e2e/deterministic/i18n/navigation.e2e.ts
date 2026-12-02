@@ -1,5 +1,10 @@
 import { test } from '@e2e-dev/web';
 import { expect } from 'e2e';
+import {
+  expectActiveFocusOutline,
+  expectNoHorizontalOverflow,
+  nextControlKey,
+} from '../../../support/e2e-dom.ts';
 
 test('article UI switches both ways while original content and anchors survive', async ({
   app,
@@ -23,6 +28,15 @@ test('article UI switches both ways while original content and anchors survive',
   await screen.getByRole('link', 'English', { exact: true }).tap();
   await expect(browser).toHaveURL('/articles/original-english/#original-section');
   await expect(browser.locator('html')).toHaveAttribute('lang', 'en');
+  // In-page hash changes also update the language switcher's links.
+  await app.open('/articles/original-english/');
+  await browser.evaluate(() => {
+    window.location.hash = '#original-section';
+    return true;
+  });
+  await browser.locator('[data-language-switcher] summary').tap();
+  await screen.getByRole('link', '简体中文', { exact: true }).tap();
+  await expect(browser).toHaveURL('/zh/articles/original-english/#original-section');
   await app.open('/articles/original-chinese/');
   await expect(browser.locator('[data-post-content]')).toContainText('这段中文正文保持不变。');
   await expect(browser.locator('[data-post-content]')).toHaveAttribute('lang', 'zh-Hans');
@@ -96,7 +110,7 @@ test('static language navigation works when all page scripts are blocked', async
   browser,
   screen,
 }) => {
-  // e2e 0.22 has no javaScriptEnabled context option. CSP blocks inline/module/external
+  // @e2e-dev/web has no javaScriptEnabled context option. CSP blocks inline/module/external
   // scripts in every document while keeping the runner's browser instrumentation available.
   await browser.route('**/', async (route) => {
     const response = await route.fetch();
@@ -121,17 +135,13 @@ test('static language navigation works when all page scripts are blocked', async
   await expect(browser).toHaveURL('/articles/');
 });
 
-test('language links have visible keyboard focus and both UIs fit 360px', async ({
+test('language links have visible keyboard focus and both UIs fit the viewport', async ({
   app,
   browser,
   screen,
 }) => {
-  await browser.setViewport({ width: 360, height: 800 });
   await app.open('/articles/');
-  const macWebKit = await browser.evaluate(
-    () => /Macintosh/.test(navigator.userAgent) && /Version\/.*Safari\//.test(navigator.userAgent),
-  );
-  const tab = macWebKit ? 'Alt+Tab' : 'Tab';
+  const tab = await nextControlKey(browser);
   for (let step = 0; step < 12; step++) {
     await browser.keyboard.press(tab);
     if (
@@ -148,12 +158,7 @@ test('language links have visible keyboard focus and both UIs fit 360px', async 
   await expect(screen.getByRole('link', 'English', { exact: true })).toBeFocused();
   await browser.keyboard.press(tab);
   await expect(screen.getByRole('link', '简体中文', { exact: true })).toBeFocused();
-  expect(
-    await browser.evaluate(() => {
-      const style = getComputedStyle(document.activeElement!);
-      return style.outlineStyle !== 'none' && Number.parseFloat(style.outlineWidth) > 0;
-    }),
-  ).toBe(true);
+  await expectActiveFocusOutline(browser);
   await browser.keyboard.press('Enter');
   await expect(browser).toHaveURL('/zh/articles/');
   await browser.locator('[data-language-switcher] summary').tap();
@@ -167,17 +172,12 @@ test('language links have visible keyboard focus and both UIs fit 360px', async 
       await expect(screen.getByRole('heading', { level: 1 })).toBeVisible();
       await browser.locator('[data-language-switcher] summary').tap();
       await expect(screen.getByRole('link', '简体中文', { exact: true })).toBeVisible();
-      const size = await browser.evaluate(async () => {
-        await document.fonts.ready;
-        return { width: document.documentElement.scrollWidth, viewport: innerWidth };
-      });
-      expect(size.viewport).toBe(360);
-      expect(size.width).toBeLessThanOrEqual(size.viewport + 1);
+      await expectNoHorizontalOverflow(browser);
     }
   }
 });
 
-test('language dropdown starts closed and dismisses with Escape or an outside click', async ({
+test('language dropdown starts closed, dismisses on Escape/focusout/outside click, and switches 404 UIs', async ({
   app,
   browser,
   screen,
@@ -200,6 +200,10 @@ test('language dropdown starts closed and dismisses with Escape or an outside cl
   await expect(trigger).toBeFocused();
   await browser.keyboard.press('Space');
   await expect(menu).toBeVisible();
+  await browser.locator('[data-theme-toggle]').focus();
+  await expect(menu).toBeHidden();
+  await trigger.tap();
+  await expect(menu).toBeVisible();
   await browser.locator('[data-theme-toggle]').tap();
   await expect(menu).toBeHidden();
   await trigger.tap();
@@ -214,4 +218,15 @@ test('language dropdown starts closed and dismisses with Escape or an outside cl
   );
   await trigger.tap();
   await expect(menu).toBeHidden();
+  // 404 pages switch between the localized error routes rather than keeping the missing path.
+  await app.open('/definitely-missing/');
+  await expect(browser.locator('html')).toHaveAttribute('lang', 'en');
+  await trigger.tap();
+  await screen.getByRole('link', '简体中文', { exact: true }).tap();
+  await expect(browser).toHaveURL('/zh/404/');
+  await expect(browser.locator('html')).toHaveAttribute('lang', 'zh-Hans');
+  await trigger.tap();
+  await screen.getByRole('link', 'English', { exact: true }).tap();
+  await expect(browser).toHaveURL('/404.html');
+  await expect(browser.locator('html')).toHaveAttribute('lang', 'en');
 });

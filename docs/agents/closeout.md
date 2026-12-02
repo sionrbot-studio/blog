@@ -1,50 +1,24 @@
 # Delivery closeout
 
-Use this process for PR delivery, repository synchronization, and task branch
-cleanup. A clean working tree, a merged PR, a published release, and a synchronized
-local branch are separate conditions.
+Use this process for PR delivery, local branch synchronization, and task branch cleanup.
+A clean working tree, a merged PR, a published release, and a synchronized local branch are separate conditions.
 
-## Verify the delivered change
+## 1. Verify delivery and authorized release state
 
-1. Record the PR number, repository, target branch, and latest head SHA. Confirm
-   review and required checks cover that SHA before merging. If the head changes,
-   repeat the review and checks affected by the change. Merge only within the
-   user's authorization and use an expected-head check when supported.
-2. Record the actual merge SHA and final PR head SHA. Inspect the PR-triggered
-   CI `verify` and PR title `title` checks for that head. CI does not run again on
-   ordinary `main` pushes; its absence on the merge commit is expected. Check
-   failures, cancellations, and missing required jobs instead of treating workflow
-   completion as success.
-3. Follow [Releasing Sionrbot blog](../releasing.md). Classify the change as
-   awaiting promotion, awaiting a software version PR, a fixed software candidate,
-   or an approved content candidate. For a software version PR into `release`,
-   record its head and merge SHAs separately and verify its tag resolves to that
-   merge SHA. For content dispatch, record its full input SHA, execution ref,
-   software tag baseline, run ID and attempt; a software Release is not created.
-4. Inspect preparation, software publication when applicable, Pages deployment/smoke,
-   personal mirror eligibility, push and target-SHA verification, and Workers
-   deployment/smoke separately. Require validation and both builds
-   from the deployment's current attempt. Verify the fixed candidate against live
-   `release` HEAD. Report superseded candidates as skipped, and report each target
-   separately when only one deployed. Back-merge completion does not certify deployment.
-5. Wait for authorized publication/deployment work to reach its endpoint, then
-   synchronize locally. An open version PR or a merged promotion does not authorize
-   production deployment. Report pending cutover, approval, recovery or back-merge
-   work separately; ordinary feature and promotion merges do not deploy.
+1. **Before merging**: record PR number, repository, target branch, and latest head SHA. Confirm review and required checks (`verify`, `title`) cover that exact SHA; if head moves, repeat affected checks. Merge only within user authorization, using an expected-head check when supported.
+2. **After merging**: record both final PR head SHA and actual merge SHA. Inspect PR-triggered `verify` and `title` runs for failures, cancellations, or missing required jobs (workflow completion alone is not success). Ordinary pushes to `main` do not re-trigger CI.
+3. **Classify release state** per [Releasing Sionrbot blog](../releasing.md): awaiting promotion, awaiting software version PR, fixed software candidate, or approved content candidate.
+   - **Software version PR (`release`)**: record head and merge SHAs separately; confirm the release tag resolves to the merge SHA.
+   - **Content dispatch (`release`)**: record full input SHA, execution ref, software tag baseline, run ID, and attempt (no new software Release is created).
+4. **Inspect delivery targets independently**: verify `prepare` (validation + both builds from the current attempt), software publication (when applicable), Pages deploy/smoke, personal mirror eligibility/push/target-SHA, and Workers deploy/smoke as separate results. Verify fixed candidates against live `release` HEAD, mark superseded candidates skipped, and report single-target deployments separately. Back-merge completion does not certify deployment.
+5. **Respect authorization boundaries**: ordinary feature/promotion merges and open version PRs do not authorize production deployment. Wait for authorized work to reach its endpoint before syncing; report pending cutover, approval, recovery, or back-merge work separately.
 
-Proceed to final synchronization after the relevant release and deployment work
-has reached its authorized endpoint. If checks fail or authorized work remains
-pending, report that state rather than claiming delivery complete.
+**Done when**: every authorized merge, check, publication, and deployment step has reached its endpoint and its exact SHAs/outcomes are recorded. If anything fails or remains pending, stop and report that state instead of claiming delivery complete.
 
-## Synchronize and clean task branches
+## 2. Synchronize local branch and clean task branches
 
-1. Inspect `git status --short --branch`, `git branch -vv`, and
-   `git worktree list --porcelain`. Preserve unrelated changes and branches.
-   Perform branch switching and synchronization with a clean working tree; if
-   changes or divergence block the operation, preserve them and report the
-   blocker. Do not reset, discard, or automatically stash user work.
-2. Fetch the intended remote, inspect newly arrived commits, switch to the target
-   branch, and fast-forward only. For the usual `origin` / `main` pair:
+1. Inspect `git status --short --branch`, `git branch -vv`, and `git worktree list --porcelain`. Preserve unrelated changes and branches. Require a clean working tree before switching or syncing; if local changes or divergence block syncing, preserve them and report the blocker (never reset, discard, or auto-stash user work).
+2. Fetch, review incoming commits, and fast-forward the target branch (default `origin`/`main`):
 
    ```sh
    git fetch origin
@@ -53,68 +27,31 @@ pending, report that state rather than claiming delivery complete.
    git merge --ff-only origin/main
    ```
 
-3. For each task branch selected for cleanup, verify the PR is merged into the
-   intended repository and target branch, and that its merge commit is included
-   in the synchronized target. Record the PR head SHA and compare it to the
-   branch's current tip. Preserve branches containing later or otherwise
-   unverified commits. A closed, unmerged PR is not cleanup evidence.
-4. Delete only verified task branches that are unused by other worktrees. Normal
-   ancestry checks may reject a squash-merged branch; local force deletion is
-   acceptable only after the PR merge, matching branch tip, and target inclusion
-   checks above establish that its work was delivered. Before remote deletion,
-   verify the live remote tip still matches the recorded head SHA and use a
-   lease tied to that SHA so concurrent changes cannot be deleted. If the remote
-   branch is already absent, remove its stale tracking reference. Leave unrelated
-   and unmerged historical branches intact.
+3. **Clean only proven task branches**: before deleting a branch, confirm (a) its PR is `MERGED` into the intended repo and target branch (a closed unmerged PR is not evidence), (b) the merge commit is in the synchronized target, (c) the branch tip matches the recorded PR head SHA, and (d) no worktree uses it. Preserve branches with unverified or newer commits.
+   - **Local delete**: `git branch -D` is permitted for squash-merged branches only after (a)–(d) pass.
+   - **Remote delete**: verify the live remote tip still matches the recorded head SHA and delete with a lease tied to that SHA; if the remote branch is already gone, prune its stale tracking ref.
 
-## Final verification
+**Done when**: the local target branch is fast-forwarded to the remote tip and only proven task branches have been removed.
 
-Run the read-only snapshot from the repository root:
+## 3. Final read-only verification and report
+
+Run from the repository root (requires Git, authenticated `gh`, and remote read access):
 
 ```sh
-node scripts/check-closeout.ts --pr 39
+node scripts/check-closeout.ts --pr <PR_NUMBER>               # add --base release for software version PRs
+node scripts/check-closeout.ts --run <RUN_ID> --base release  # for content deployment runs
 ```
 
-For a software version PR, use its number with `--base release`. For an explicitly
-selected content deployment run, use:
+- `--pr` and `--run` are mutually exclusive. Optional flags: `--remote <name>` (default `origin`), `--base <branch>` (default `main`), `--expect-ancestor <40-char SHA>` (e.g., published tag commit during back-merge).
+- The script is strictly read-only and emits JSON covering repository state, `main`/`release` divergence, live remote state, PR metadata, and workflow/job snapshots (`prepare`, `pages`, `mirror`, `workers`).
 
-```sh
-node scripts/check-closeout.ts --run RUN_ID --base release
-```
+| Exit | Meaning                                                                                      |
+| ---- | -------------------------------------------------------------------------------------------- |
+| `0`  | Working tree clean/synced and candidate is in base history (PR mode also requires `MERGED`). |
+| `1`  | One or more of those repository/PR conditions is incomplete.                                 |
+| `2`  | Check could not run (invalid args, auth, or network failure).                                |
 
-Replace the examples with the delivered PR or workflow run ID. Optional `--remote` and
-`--base` arguments select a remote and target branch; defaults are `origin` and
-`main`. Git, an authenticated GitHub CLI, and remote read access are required.
+- Exit `0` is **not** branch-deletion approval and does **not** certify CI, browser tests, release publication, deployment, or smoke checks—evaluate those independently from the recorded SHAs and jobs.
+- Compare the local target SHA against the **live remote** SHA (not just a cached tracking ref). If the remote advanced during closeout, inspect the new commits and repeat affected sync/verification steps; unrelated commits do not authorize new merges or publication.
 
-The script emits JSON containing repository state, live remote state, PR metadata,
-and separate workflow snapshots for the PR head, merge commit, and current remote
-base. The run form reports the selected candidate separately from the workflow execution
-SHA, and includes current-attempt target jobs and steps. `--pr` and `--run` are
-mutually exclusive.
-Use the software version PR number with `--base release` for software delivery.
-It does not fetch, change branches, edit files,
-delete refs, merge PRs, or publish releases. Exit codes describe the snapshot:
-
-| Code | Meaning                                                                                                       |
-| ---- | ------------------------------------------------------------------------------------------------------------- |
-| `0`  | The repository is clean/synchronized and the candidate is in base history; PR mode also requires a merged PR. |
-| `1`  | One or more of those conditions is incomplete.                                                                |
-| `2`  | The check could not complete, such as an authentication or network error.                                     |
-
-A successful exit is not approval to delete a branch and does not certify CI,
-browser tests, deployment, smoke, or release completion. Assess those independently
-using the recorded PR head when applicable, fixed candidate SHA, software tag
-baseline, and workflow jobs. For content, inspect dispatch identity and both target
-results rather than looking for a new software Release.
-
-Compare the local target SHA with the live remote branch SHA, not only a cached
-tracking ref. If the remote advanced during closeout, inspect the new commits and
-repeat the affected synchronization and verification steps. An unrelated new task
-does not authorize additional merges or publication.
-
-Report the final observation time, local and live remote SHAs, and separate
-outcomes for the PR merge when applicable, candidate checks, software publication
-when applicable, both deployments/smoke checks, back-merge, synchronization, and branch
-cleanup. Name branches deliberately preserved and any pending work or blocker.
-The synchronization claim applies at the recorded observation time; later remote
-activity can advance the branch again.
+**Done when**: exit `0` is verified against the live remote SHA and the final report states observation time, local and live remote SHAs, separate outcomes for PR merge, candidate checks, software publication, both deployments/smoke, back-merge, synchronization, branch cleanup, preserved branches, and any pending work or blockers. (Synchronization holds as of the recorded observation time.)

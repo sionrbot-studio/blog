@@ -48,7 +48,7 @@ it('renders first-release notes without comparing against the inherited theme ta
       },
     ],
     {
-      owner: 'sionrbot',
+      owner: 'sionrbot-studio',
       repository: 'blog',
       targetBranch: 'release',
       version: manifest.repositoryConfig['.'].releaseAs!,
@@ -58,7 +58,7 @@ it('renders first-release notes without comparing against the inherited theme ta
   );
   expect(notes).toContain('1.5.0');
   expect(notes).toContain('add bilingual blog routes');
-  expect(notes).toContain(`https://github.com/sionrbot/blog/commit/${sha}`);
+  expect(notes).toContain(`https://github.com/sionrbot-studio/blog/commit/${sha}`);
   expect(notes).not.toContain('/compare/');
   expect(notes).not.toContain('v1.4.1');
 });
