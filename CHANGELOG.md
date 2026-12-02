@@ -6,6 +6,16 @@ Versions 1.0.0–1.4.1 below describe the upstream
 [Pilcrow theme](https://github.com/ondelva/astro-theme-pilcrow/releases).
 Sionrbot personal blog's own releases start at 1.5.0; upstream tags and releases are not republished here.
 
+## [1.11.0](https://github.com/sionrbot-studio/blog/compare/v1.10.2...v1.11.0) (2026-12-02)
+
+### Features
+
+- **contact:** switch contact form to Cloudflare Worker with Email Routing ([#192](https://github.com/sionrbot-studio/blog/issues/192)) ([413c78c](https://github.com/sionrbot-studio/blog/commit/413c78cccb1a4d5bcf9fc20a0d208ae9c6f2ff6b))
+
+### Bug Fixes
+
+- **deps:** update cross-spawn to 7.1.2 for GHSA-ghv9-86vm-4v8m ([#189](https://github.com/sionrbot-studio/blog/issues/189)) ([5ab0a9e](https://github.com/sionrbot-studio/blog/commit/5ab0a9efb454d52375ce4e211f24b6d35d003558))
+
 ## [1.10.2](https://github.com/sionrbot-studio/blog/compare/v1.10.1...v1.10.2) (2026-11-19)
 
 ### Bug Fixes
