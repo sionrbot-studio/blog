@@ -1,9 +1,18 @@
-import { readFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { describe, expect, test } from 'vite-plus/test';
+import { describe, expect, test, vi } from 'vite-plus/test';
+import e2eDefaultConfig from '../../e2e.config.ts';
 import { projectRoot } from '../support/build-fixture.ts';
 import { contactAccessKey, newsletterAction } from '../support/e2e-forms.ts';
-import { validateE2EManifest, type E2EManifest } from '../support/e2e-targets.ts';
+import {
+  e2eCacheDir,
+  e2eConfiguration,
+  e2eProjectId,
+  validateE2EManifest,
+  type E2EManifest,
+} from '../support/e2e-targets.ts';
 import { configureFormsConfig } from '../support/e2e-variants.ts';
 import { parseE2EArgs } from '../support/run-e2e.ts';
 
@@ -73,6 +82,9 @@ describe('parseE2EArgs', () => {
         '4',
         '--trace',
         'on',
+        '--cache-dir',
+        '~/.cache/sionrbot-blog/e2e',
+        '--strict-cache',
         '--last-failed',
         '--archive',
         '--list',
@@ -90,6 +102,9 @@ describe('parseE2EArgs', () => {
         '4',
         '--trace',
         'on',
+        '--cache-dir',
+        '~/.cache/sionrbot-blog/e2e',
+        '--strict-cache',
         '--last-failed',
         'tests/e2e/deterministic/i18n/navigation.e2e.ts:12',
       ],
@@ -105,6 +120,10 @@ describe('parseE2EArgs', () => {
     ).toThrow(/only the desktop target/);
     expect(() => parseE2EArgs(['deterministic', '--variant', 'bogus'])).toThrow(/Unknown variant/);
     expect(() => parseE2EArgs(['deterministic', '--workers'])).toThrow(/Missing value/);
+    expect(() => parseE2EArgs(['deterministic', '--cache-dir'])).toThrow(/Missing value/);
+    expect(() => parseE2EArgs(['deterministic', '--cache-dir', '--strict-cache'])).toThrow(
+      /Missing value/,
+    );
     expect(() => parseE2EArgs(['deterministic', '--workers', '--last-failed'])).toThrow(
       /Missing value/,
     );
@@ -202,5 +221,47 @@ export const forms = {
     expect(() => configureFormsConfig('export const forms = {};')).toThrow(
       /Expected exactly one web3formsKey anchor/,
     );
+  });
+});
+
+describe('E2E replay cache configuration', () => {
+  test('uses a stable projectId and default-mode file cache across direct and manifest configs', () => {
+    expect(e2eDefaultConfig.projectId).toBe(e2eProjectId);
+    expect(e2eDefaultConfig.cache).toEqual({ dir: e2eCacheDir });
+
+    const dir = mkdtempSync(join(tmpdir(), 'e2e-manifest-'));
+    try {
+      const manifestPath = join(dir, 'manifest.json');
+      writeFileSync(manifestPath, JSON.stringify(validManifest()));
+      vi.stubEnv('E2E_RUN_MANIFEST', manifestPath);
+      const config = e2eConfiguration();
+      expect(config.projectId).toBe(e2eProjectId);
+      // Leave mode and strict unset so local runs stay read-write and CI uses read-only + --strict-cache.
+      expect(config.cache).toEqual({ dir: e2eCacheDir });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test('ignores ephemeral .e2e artifacts while keeping .e2e/cache committable', () => {
+    const ignored = spawnSync(
+      'git',
+      ['check-ignore', '.e2e/runs/latest/report.json', '.e2e/logs/dev.log', '.e2e/report.json'],
+      { cwd: projectRoot, encoding: 'utf8' },
+    );
+    expect(ignored.status, ignored.stderr).toBe(0);
+    expect(ignored.stdout.trim().split('\n')).toEqual([
+      '.e2e/runs/latest/report.json',
+      '.e2e/logs/dev.log',
+      '.e2e/report.json',
+    ]);
+
+    const committable = spawnSync(
+      'git',
+      ['check-ignore', '.e2e/cache/', '.e2e/cache/sample-entry.json'],
+      { cwd: projectRoot, encoding: 'utf8' },
+    );
+    expect(committable.status).toBe(1);
+    expect(committable.stdout.trim()).toBe('');
   });
 });

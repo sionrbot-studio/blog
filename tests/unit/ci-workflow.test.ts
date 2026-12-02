@@ -174,6 +174,13 @@ test('both unit suites run without the Vite+ task cache', () => {
   );
 });
 
+test('browser shards enforce --strict-cache against committed E2E replay entries', () => {
+  const browserJob = workflow.split('\n  browser:\n')[1].split('\n  verify:\n')[0];
+  expect(browserJob).toContain(
+    '"${runner[@]}" vp run --no-cache test:e2e --variant "$VARIANT" --target "$TARGET" --strict-cache',
+  );
+});
+
 test('unknown scope cannot satisfy the gate', () => expect(verify('')).toBe(1));
 
 test('all worker jobs feed the unconditional required gate', () => {

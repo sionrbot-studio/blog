@@ -340,7 +340,7 @@ jobs:
         run: |
           runner=()
           if [[ ",$TARGET," == *,webkit,* ]]; then runner=(docker exec ci-browser); fi
-          "${runner[@]}" vp run --no-cache test:e2e --variant "$VARIANT" --target "$TARGET"
+          "${runner[@]}" vp run --no-cache test:e2e --variant "$VARIANT" --target "$TARGET" --strict-cache
       - name: Preserve diagnostic reports
         if: ${{ failure() }}
         continue-on-error: true

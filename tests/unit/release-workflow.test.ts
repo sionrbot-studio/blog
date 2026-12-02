@@ -312,6 +312,9 @@ describe('fixed-source release wiring', () => {
       expect(browser).toContain(`- variant: ${variant}\n            target: desktop,narrow,webkit`);
     }
     expect(browser).toContain('- variant: production-path\n            target: desktop');
+    expect(steps.find((step) => step.id === 'browser_suite')?.body).toContain(
+      'run: vp run --no-cache test:e2e --variant "$VARIANT" --target "$TARGET" --strict-cache',
+    );
     for (const id of [
       'verify_checks',
       'verify_build',

@@ -38,6 +38,7 @@ const valueFlags = new Set([
   '--trace',
   '--video',
   '--agent',
+  '--cache-dir',
 ]);
 const switches = new Set([
   '--no-cache',
