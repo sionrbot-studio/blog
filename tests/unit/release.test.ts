@@ -1,4 +1,4 @@
-import { expect, it, vi } from 'vite-plus/test';
+import { expect, test, vi } from 'vite-plus/test';
 import { DefaultChangelogNotes } from 'release-please/build/src/changelog-notes/default.js';
 import { Changelog } from 'release-please/build/src/updaters/changelog.js';
 import { PackageJson } from 'release-please/build/src/updaters/node/package-json.js';
@@ -11,7 +11,7 @@ import {
 
 const sha = 'a'.repeat(40);
 
-it('only overrides the first version while the recorded version is 1.4.1', () => {
+test('only overrides the first version while the recorded version is 1.4.1', () => {
   for (const version of ['1.4.1', '1.5.0']) {
     const manifest = {
       releasedVersions: { '.': { toString: () => version } },
@@ -27,7 +27,7 @@ it('only overrides the first version while the recorded version is 1.4.1', () =>
   }
 });
 
-it('renders first-release notes without comparing against the inherited theme tag', async () => {
+test('renders first-release notes without comparing against the inherited theme tag', async () => {
   const manifest = {
     releasedVersions: { '.': { toString: () => '1.4.1' } },
     repositoryConfig: { '.': {} as { releaseAs?: string } },
@@ -63,7 +63,7 @@ it('renders first-release notes without comparing against the inherited theme ta
   expect(notes).not.toContain('v1.4.1');
 });
 
-it('formats real release-please updates before creating the release PR', async () => {
+test('formats real release-please updates before creating the release PR', async () => {
   const version = Version.parse('1.5.0');
   const updates = [
     {
@@ -89,7 +89,7 @@ it('formats real release-please updates before creating the release PR', async (
   expect(scan).toHaveBeenCalledTimes(1);
 });
 
-it('limits promotion previews to read-only check mode and safe promotion branch names', () => {
+test('limits promotion previews to read-only check mode and safe promotion branch names', () => {
   expect(parseReleaseOptions(['check', '--preview-branch', 'promote/2026-11-12'])).toMatchObject({
     mode: 'check',
     targetBranch: 'promote/2026-11-12',

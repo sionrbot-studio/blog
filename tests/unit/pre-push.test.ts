@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, describe, expect, it } from 'vite-plus/test';
+import { afterEach, describe, expect, test } from 'vite-plus/test';
 import { baseForNewBranch } from '../../scripts/pre-push';
 
 const directories: string[] = [];
@@ -37,7 +37,7 @@ function createRepo() {
 }
 
 describe('pre-push new-branch base selection', () => {
-  it('picks origin/main for a branch created from an ahead main', () => {
+  test('picks origin/main for a branch created from an ahead main', () => {
     const repo = createRepo();
     const mainHead = repo.commit('README.md', '# Main ahead\n', 'ci: update main');
     repo.git('update-ref', 'refs/remotes/origin/main', mainHead);
@@ -47,7 +47,7 @@ describe('pre-push new-branch base selection', () => {
     expect(baseForNewBranch('origin', topicHead, repo.cwd)).toBe(mainHead);
   });
 
-  it('picks origin/release for a branch created from an ahead release', () => {
+  test('picks origin/release for a branch created from an ahead release', () => {
     const repo = createRepo();
     const mainHead = repo.commit('README.md', '# Main ahead\n', 'ci: update main');
     repo.git('update-ref', 'refs/remotes/origin/main', mainHead);
@@ -62,7 +62,7 @@ describe('pre-push new-branch base selection', () => {
     expect(baseForNewBranch('origin', hotfixHead, repo.cwd)).toBe(releaseHead);
   });
 
-  it('falls back to the empty tree when neither remote tracking branch exists', () => {
+  test('falls back to the empty tree when neither remote tracking branch exists', () => {
     const repo = createRepo();
     const head = repo.commit('orphan.txt', 'data\n', 'chore: local');
     const emptyTree = repo.git('hash-object', '-t', 'tree', '--stdin');

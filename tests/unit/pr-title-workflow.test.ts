@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
-import { describe, expect, it, vi } from 'vite-plus/test';
+import { describe, expect, test, vi } from 'vite-plus/test';
 
 const workflow = readFileSync(
   new URL('../../.github/workflows/pr-title.yml', import.meta.url),
@@ -65,11 +65,11 @@ async function runTitleScript(options: {
     context,
     core,
   }) as Promise<void>);
-  return { failures };
+  return { failures, info: core.info, graphql: github.graphql };
 }
 
 describe('PR title and Merge Queue policy', () => {
-  it('blocks back-merge PRs from entering the main squash merge queue', async () => {
+  test('blocks back-merge PRs from entering the main squash merge queue', async () => {
     for (const queued of [
       {
         headSha: sha,
@@ -90,17 +90,25 @@ describe('PR title and Merge Queue policy', () => {
         headRefName: 'chore/sync',
       },
     ]) {
-      const { failures } = await runTitleScript({
+      const { failures, info, graphql } = await runTitleScript({
         eventName: 'merge_group',
         queuedPrs: [queued],
       });
       expect(failures).toHaveLength(1);
       expect(failures[0]).toContain('squash merge queue');
+      expect(graphql).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('mergeQueue'), {
+        owner: 'owner',
+        repo: 'blog',
+        after: null,
+      });
+      expect(info).toHaveBeenCalledExactlyOnceWith(
+        `Checking title of PR #${queued.number} for queue SHA ${sha}.`,
+      );
     }
   });
 
-  it('allows normal Conventional Commit PRs in the main merge queue', async () => {
-    const { failures } = await runTitleScript({
+  test('allows normal Conventional Commit PRs in the main merge queue', async () => {
+    const { failures, info, graphql } = await runTitleScript({
       eventName: 'merge_group',
       queuedPrs: [
         {
@@ -112,9 +120,11 @@ describe('PR title and Merge Queue policy', () => {
       ],
     });
     expect(failures).toEqual([]);
+    expect(graphql).toHaveBeenCalledTimes(1);
+    expect(info).toHaveBeenCalledExactlyOnceWith(`Checking title of PR #150 for queue SHA ${sha}.`);
   });
 
-  it('enforces standardized titles for promote/*, content/*, version, and back-merge PRs', async () => {
+  test('enforces standardized titles for promote/*, content/*, version, and back-merge PRs', async () => {
     const valid = [
       {
         title: 'chore(release): promote search fix',
@@ -133,9 +143,13 @@ describe('PR title and Merge Queue policy', () => {
       },
     ];
     for (const pullRequest of valid) {
-      expect((await runTitleScript({ eventName: 'pull_request', pullRequest })).failures).toEqual(
-        [],
-      );
+      const { failures, info, graphql } = await runTitleScript({
+        eventName: 'pull_request',
+        pullRequest,
+      });
+      expect(failures).toEqual([]);
+      expect(graphql).not.toHaveBeenCalled();
+      expect(info).not.toHaveBeenCalled();
     }
 
     const invalid = [
@@ -148,9 +162,13 @@ describe('PR title and Merge Queue policy', () => {
       { title: 'chore: back-merge v1.11.0', baseRef: 'main', headRef: 'back-merge/v1.11.0' },
     ];
     for (const pullRequest of invalid) {
-      expect(
-        (await runTitleScript({ eventName: 'pull_request', pullRequest })).failures.length,
-      ).toBeGreaterThan(0);
+      const { failures, info, graphql } = await runTitleScript({
+        eventName: 'pull_request',
+        pullRequest,
+      });
+      expect(failures.length).toBeGreaterThan(0);
+      expect(graphql).not.toHaveBeenCalled();
+      expect(info).not.toHaveBeenCalled();
     }
   });
 });

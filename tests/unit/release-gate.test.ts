@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { afterEach, describe, expect, it, vi } from 'vite-plus/test';
+import { afterEach, describe, expect, test, vi } from 'vite-plus/test';
 import {
   classifyReleaseHeadBranch,
   evaluateBranchGate,
@@ -73,7 +73,7 @@ function createRepo(version = '1.10.2') {
 }
 
 describe('branch name and commit classification', () => {
-  it('classifies allowed release head branches and rejects unsafe or unrelated names', () => {
+  test('classifies allowed release head branches and rejects unsafe or unrelated names', () => {
     expect(classifyReleaseHeadBranch(releaseVersionBranch)).toBe('version');
     expect(classifyReleaseHeadBranch('promote/2026-11-23')).toBe('promote');
     expect(classifyReleaseHeadBranch('content/new-post')).toBe('content');
@@ -94,7 +94,7 @@ describe('branch name and commit classification', () => {
     expect(isBackMergeHeadBranch('chore/back-merge')).toBe(false);
   });
 
-  it('recognizes commits that trigger a software release version bump', () => {
+  test('recognizes commits that trigger a software release version bump', () => {
     expect(isReleasableCommitMessage('feat: add article search')).toBe(true);
     expect(isReleasableCommitMessage('fix(search): lock backdrop scroll')).toBe(true);
     expect(isReleasableCommitMessage('perf: cache pagefind index')).toBe(true);
@@ -111,7 +111,7 @@ describe('branch name and commit classification', () => {
 });
 
 describe('release branch gate', () => {
-  it('accepts direct content/* PRs on release even while main holds unrelated ci/chore commits', async () => {
+  test('accepts direct content/* PRs on release even while main holds unrelated ci/chore commits', async () => {
     const repo = createRepo();
     repo.put('src/config.ts', 'export const site = { ci: true };\n');
     repo.commit('ci: update workflow on main');
@@ -136,7 +136,7 @@ describe('release branch gate', () => {
     });
   });
 
-  it('rejects content/* PRs that touch files outside the content allowlist', async () => {
+  test('rejects content/* PRs that touch files outside the content allowlist', async () => {
     const repo = createRepo();
     repo.git('checkout', '-b', 'content/sneaky', 'release');
     repo.put('src/content/blog/hello.mdx', '# Hello\n');
@@ -154,7 +154,7 @@ describe('release branch gate', () => {
     ).rejects.toThrow('src/config.ts');
   });
 
-  it('rejects engineering-only promote/* batches without any releasable commit (preventing #113)', async () => {
+  test('rejects engineering-only promote/* batches without any releasable commit (preventing #113)', async () => {
     const repo = createRepo();
     repo.put('src/config.ts', 'export const site = { tooling: 1 };\n');
     repo.commit('chore(tooling): upgrade vite-plus');
@@ -171,7 +171,7 @@ describe('release branch gate', () => {
     ).rejects.toThrow('without any releasable commit');
   });
 
-  it('accepts promote/* batches with a releasable software commit or pure content changes', async () => {
+  test('accepts promote/* batches with a releasable software commit or pure content changes', async () => {
     const softwareRepo = createRepo();
     softwareRepo.put('src/config.ts', 'export const site = { fixed: true };\n');
     softwareRepo.commit('fix(search): restore focus');
@@ -201,7 +201,7 @@ describe('release branch gate', () => {
     ).resolves.toMatchObject({ kind: 'promote', mode: 'content', version: '1.10.2' });
   });
 
-  it('rejects promote/* when release has un-back-merged commits', async () => {
+  test('rejects promote/* when release has un-back-merged commits', async () => {
     const repo = createRepo();
     repo.git('checkout', 'release');
     repo.put('src/content/blog/on-release.mdx', '# Direct\n');
@@ -223,7 +223,7 @@ describe('release branch gate', () => {
     ).rejects.toThrow('back-merge release into main before promoting');
   });
 
-  it('blocks non-version PRs into release while an autorelease: pending PR remains', async () => {
+  test('blocks non-version PRs into release while an autorelease: pending PR remains', async () => {
     const repo = createRepo();
     repo.git('checkout', '-b', 'content/during-pending', 'release');
     repo.put('src/content/blog/p.mdx', '# Pending\n');
@@ -240,7 +240,7 @@ describe('release branch gate', () => {
     ).rejects.toThrow('autorelease: pending');
   });
 
-  it('allows hotfix/* during retired-candidate recovery when manifest exceeds latest public release', async () => {
+  test('allows hotfix/* during retired-candidate recovery when manifest exceeds latest public release', async () => {
     const repo = createRepo('1.10.2');
     repo.git('checkout', 'release');
     repo.put('package.json', JSON.stringify({ name: 'blog', version: '1.10.3' }) + '\n');
@@ -267,7 +267,7 @@ describe('release branch gate', () => {
     });
   });
 
-  it('validates version PRs and rejects arbitrary branches targeting release', async () => {
+  test('validates version PRs and rejects arbitrary branches targeting release', async () => {
     const repo = createRepo();
     repo.git('checkout', '-b', releaseVersionBranch, 'release');
     repo.put('package.json', JSON.stringify({ name: 'blog', version: '1.10.3' }) + '\n');
@@ -298,7 +298,7 @@ describe('release branch gate', () => {
     ).rejects.toThrow('cannot target release');
   });
 
-  it('verifies back-merge PRs into main include live release HEAD', async () => {
+  test('verifies back-merge PRs into main include live release HEAD', async () => {
     const repo = createRepo();
     repo.git('checkout', 'release');
     repo.put('src/content/blog/direct.mdx', '# Direct\n');
@@ -330,7 +330,7 @@ describe('release branch gate', () => {
 });
 
 describe('release gate GitHub API client', () => {
-  it('only flags merged release PRs with autorelease: pending', async () => {
+  test('only flags merged release PRs with autorelease: pending', async () => {
     const fetcher = vi.fn(async (input: string | URL | Request) => {
       const url = new URL(input instanceof Request ? input.url : input);
       if (url.pathname.endsWith('/issues')) {
@@ -357,5 +357,13 @@ describe('release gate GitHub API client', () => {
     });
     const client = releaseGateApi('owner/blog', 'token', fetcher);
     await expect(client.hasPendingReleasePr()).resolves.toBe(true);
+    const requestedUrls = fetcher.mock.calls.map(([input]) =>
+      input instanceof Request ? input.url : String(input),
+    );
+    expect(requestedUrls).toEqual([
+      'https://api.github.com/repos/owner/blog/issues?state=closed&labels=autorelease%3A%20pending&per_page=100',
+      'https://api.github.com/repos/owner/blog/pulls/1',
+      'https://api.github.com/repos/owner/blog/pulls/2',
+    ]);
   });
 });

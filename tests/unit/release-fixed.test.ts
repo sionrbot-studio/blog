@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vite-plus/test';
+import { describe, expect, test, vi } from 'vite-plus/test';
 import {
   contentCandidate,
   fixedCandidate,
@@ -56,7 +56,7 @@ function api(overrides: Partial<FixedReleaseApi> = {}): FixedReleaseApi {
 const pushEvent = { ref: 'refs/heads/release', after: sha };
 
 describe('fixed release candidate', () => {
-  it('rejects checkout drift even when the release API reports a valid candidate', () => {
+  test('rejects checkout drift even when the release API reports a valid candidate', () => {
     expect(() => validateCandidateCheckout(candidate, 'b'.repeat(40), '2.0.0', '2.0.0')).toThrow(
       'Checkout',
     );
@@ -64,7 +64,7 @@ describe('fixed release candidate', () => {
     expect(() => validateCandidateCheckout(candidate, sha, '2.0.0', undefined)).toThrow('Checkout');
     expect(() => validateCandidateCheckout(candidate, sha, '2.0.0', '2.0.0')).not.toThrow();
   });
-  it('reads versions only at the original push commit SHA on every retry', async () => {
+  test('reads versions only at the original push commit SHA on every retry', async () => {
     const source = api();
     const file = vi.spyOn(source, 'file');
     expect(
@@ -80,7 +80,7 @@ describe('fixed release candidate', () => {
       ['.release-please-manifest.json', sha],
     ]);
   });
-  it.each([
+  test.each([
     [{ ref: 'refs/heads/main', after: sha }, 'refs/heads/release', sha],
     [pushEvent, 'refs/heads/main', sha],
     [{ ref: 'refs/heads/release', after: 'release' }, 'refs/heads/release', sha],
@@ -90,7 +90,7 @@ describe('fixed release candidate', () => {
       'push event',
     );
   });
-  it.each([
+  test.each([
     { ...pr, merged: false },
     { ...pr, base: { ...pr.base, ref: 'other' } },
     { ...pr, head: { ...pr.head, repo: { full_name: 'fork/blog' } } },
@@ -110,7 +110,7 @@ describe('fixed release candidate', () => {
       ),
     ).rejects.toThrow('matching this release commit');
   });
-  it('rejects ambiguous Release PRs and inconsistent versions', async () => {
+  test('rejects ambiguous Release PRs and inconsistent versions', async () => {
     await expect(
       fixedCandidate(
         api({
@@ -133,7 +133,7 @@ describe('fixed release candidate', () => {
       ),
     ).rejects.toThrow('version files');
   });
-  it('blocks retired unpublished candidates, while published retries preserve history', async () => {
+  test('blocks retired unpublished candidates, while published retries preserve history', async () => {
     const retired = api({ pullRequest: async () => ({ ...pr, labels: [] }) });
     await expect(
       fixedCandidate(retired, 'owner/blog', pushEvent, 'refs/heads/release', sha),
@@ -148,7 +148,7 @@ describe('fixed release candidate', () => {
       ),
     ).resolves.toEqual(candidate);
   });
-  it('blocks conflicting tags and drafts without deleting them', async () => {
+  test('blocks conflicting tags and drafts without deleting them', async () => {
     await expect(
       fixedCandidate(
         api({ tagCommit: async () => 'b'.repeat(40) }),
@@ -171,7 +171,7 @@ describe('fixed release candidate', () => {
 });
 
 describe('publication and deployment', () => {
-  it('publishes fixed notes and SHA once, then retries only label completion', async () => {
+  test('publishes fixed notes and SHA once, then retries only label completion', async () => {
     let exists = false;
     const create = vi.fn(async () => {
       exists = true;
@@ -188,7 +188,7 @@ describe('publication and deployment', () => {
     expect(create).toHaveBeenCalledExactlyOnceWith(candidate, 'Fixed search.');
     expect(markPublished).toHaveBeenCalledTimes(2);
   });
-  it('reuses a matching existing tag and blocks conflicting tags before writes', async () => {
+  test('reuses a matching existing tag and blocks conflicting tags before writes', async () => {
     let exists = false;
     const create = vi.fn(async () => {
       exists = true;
@@ -206,7 +206,7 @@ describe('publication and deployment', () => {
     ).rejects.toThrow('Conflicting');
     expect(create).not.toHaveBeenCalled();
   });
-  it('does not publish an explicitly retired candidate or rewrite a draft', async () => {
+  test('does not publish an explicitly retired candidate or rewrite a draft', async () => {
     const create = vi.fn();
     await expect(
       publishFixed(api({ create, pullRequest: async () => ({ ...pr, labels: [] }) }), candidate),
@@ -219,7 +219,7 @@ describe('publication and deployment', () => {
     ).rejects.toThrow('consistent');
     expect(create).not.toHaveBeenCalled();
   });
-  it('allows only the latest stable published tag to deploy', async () => {
+  test('allows only the latest stable published tag to deploy', async () => {
     const source = api({
       tagCommit: async () => sha,
       release: async () => published,
@@ -241,7 +241,7 @@ describe('publication and deployment', () => {
       false,
     );
   });
-  it('retains the published version if label completion fails', async () => {
+  test('retains the published version if label completion fails', async () => {
     const create = vi.fn();
     await expect(
       publishFixed(
@@ -258,10 +258,10 @@ describe('publication and deployment', () => {
     ).rejects.toThrow('network');
     expect(create).not.toHaveBeenCalled();
   });
-  it('requires version-specific changelog notes', () => {
+  test('requires version-specific changelog notes', () => {
     expect(() => releaseNotes('## 1.0.0\nOld.', '2.0.0')).toThrow('Missing');
   });
-  it('uses explicit latest semantics and fixed target in native GitHub publication', async () => {
+  test('uses explicit latest semantics and fixed target in native GitHub publication', async () => {
     const fetcher = vi.fn(async () => new Response('{}', { status: 201 }));
     await fixedReleaseApi('owner/blog', 'test-token', fetcher).create(candidate, 'Notes');
     expect(fetcher.mock.calls[0]).toEqual([
@@ -292,7 +292,7 @@ describe('content candidate', () => {
       release: async () => published,
       latest: async () => published,
     });
-  it('keeps the published software identity for successive content sources without writes', async () => {
+  test('keeps the published software identity for successive content sources without writes', async () => {
     const client = source();
     const create = vi.spyOn(client, 'create');
     const mark = vi.spyOn(client, 'markPublished');
@@ -320,7 +320,7 @@ describe('content candidate', () => {
     expect(create).not.toHaveBeenCalled();
     expect(mark).not.toHaveBeenCalled();
   });
-  it.each([
+  test.each([
     [{ inputs: { sha: 'release' } }, 'refs/heads/release'],
     [dispatch, 'refs/heads/main'],
     [{}, 'refs/heads/release'],
@@ -329,7 +329,7 @@ describe('content candidate', () => {
       'Content dispatch',
     );
   });
-  it('rejects missing, unpublished, stale or inconsistent software baselines', async () => {
+  test('rejects missing, unpublished, stale or inconsistent software baselines', async () => {
     const overrides: Partial<FixedReleaseApi>[] = [
       { tagCommit: async () => null },
       { release: async () => null },
@@ -350,7 +350,7 @@ describe('content candidate', () => {
       ).rejects.toThrow();
     }
   });
-  it('pins the prepared tag through deployment, but reports HEAD movement as superseded', async () => {
+  test('pins the prepared tag through deployment, but reports HEAD movement as superseded', async () => {
     await expect(
       contentCandidate(source(), 'owner/blog', dispatch, 'refs/heads/release', {
         expectedTagSha: 'c'.repeat(40),
@@ -364,7 +364,7 @@ describe('content candidate', () => {
     });
     expect(await mayDeploy(client, fixed)).toBe(false);
   });
-  it('records each target decision when release advances between deployments', async () => {
+  test('records each target decision when release advances between deployments', async () => {
     const client = source();
     const fixed = await contentCandidate(client, 'owner/blog', dispatch, 'refs/heads/release');
     expect(await mayDeploy(client, fixed)).toBe(true);
@@ -374,7 +374,7 @@ describe('content candidate', () => {
 });
 
 describe('native release API boundaries', () => {
-  it('reads an exact live release branch reference and rejects malformed objects', async () => {
+  test('reads an exact live release branch reference and rejects malformed objects', async () => {
     const fetcher = vi.fn(async () => Response.json({ object: { type: 'commit', sha } }));
     expect(await fixedReleaseApi('owner/blog', 'test-token', fetcher).branchHead()).toBe(sha);
     expect(fetcher).toHaveBeenCalledWith(
@@ -387,7 +387,7 @@ describe('native release API boundaries', () => {
       ).branchHead(),
     ).rejects.toThrow('branch head');
   });
-  it('retrieves the live merge SHA using an API contract that includes it', async () => {
+  test('retrieves the live merge SHA using an API contract that includes it', async () => {
     const fetcher = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
       const url = new URL(input instanceof Request ? input.url : input);
       const path = url.pathname;
@@ -423,9 +423,17 @@ describe('native release API boundaries', () => {
         sha,
       ),
     ).resolves.toEqual(candidate);
+    expect(fetcher).toHaveBeenCalledTimes(6);
+    expect(fetcher).toHaveBeenCalledWith(
+      'https://api.github.com/repos/owner/blog/pulls/10',
+      expect.objectContaining({
+        method: 'GET',
+        headers: expect.objectContaining({ 'X-GitHub-Api-Version': '2022-11-28' }),
+      }),
+    );
   });
 
-  it('resolves annotated tags to the underlying commit before identity checks', async () => {
+  test('resolves annotated tags to the underlying commit before identity checks', async () => {
     const objectSha = 'c'.repeat(40);
     const fetcher = vi.fn(async (input: string | URL | Request) => {
       const path = new URL(input instanceof Request ? input.url : input).pathname;
@@ -443,7 +451,7 @@ describe('native release API boundaries', () => {
     expect(fetcher).toHaveBeenCalledTimes(2);
   });
 
-  it('distinguishes missing tags from authorization or service failures', async () => {
+  test('distinguishes missing tags from authorization or service failures', async () => {
     const missing = fixedReleaseApi(
       'owner/blog',
       'test-token',

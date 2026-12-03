@@ -241,6 +241,7 @@ describe('E2E replay cache configuration', () => {
       // Leave mode and strict unset so local runs stay read-write and CI uses read-only + --strict-cache.
       expect(config.cache).toEqual({ dir: e2eCacheDir });
     } finally {
+      vi.unstubAllEnvs();
       rmSync(dir, { recursive: true, force: true });
     }
   });

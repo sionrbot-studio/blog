@@ -1,5 +1,5 @@
 import { createRequire } from 'node:module';
-import { describe, expect, it } from 'vite-plus/test';
+import { describe, expect, test } from 'vite-plus/test';
 
 const rootRequire = createRequire(import.meta.url);
 const wranglerRequire = createRequire(rootRequire.resolve('wrangler/package.json'));
@@ -23,11 +23,11 @@ type WsModule = {
 describe.each(consumers)('ws used by %s', (_name, consumerRequire) => {
   const { WebSocketServer } = consumerRequire('ws') as WsModule;
 
-  it('resolves the reviewed safe version on this dependency edge', () => {
+  test('resolves the reviewed safe version on this dependency edge', () => {
     expect(consumerRequire('ws/package.json').version).toBe('8.23.1');
   });
 
-  it('bounds automatic pong responses by default (GHSA-37g9-w4hg-h9qr)', () => {
+  test('bounds automatic pong responses by default (GHSA-37g9-w4hg-h9qr)', () => {
     const server = new WebSocketServer({ noServer: true });
     try {
       expect(server.options.autoPong).toBe(true);
