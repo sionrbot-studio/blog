@@ -6,6 +6,9 @@ process.env.TSRS_LINT_RUN_EXTERNAL_CODE = '1';
 
 const sharedWorkers = {
   isolate: false,
+  restoreMocks: true,
+  unstubEnvs: true,
+  unstubGlobals: true,
   setupFiles: ['tests/support/reset-test-state.ts'],
   sequence: { shuffle: { tests: true } },
 };
@@ -78,6 +81,37 @@ export default defineConfig({
     ],
     rules: {
       'no-array-constructor': 'error',
+      'no-restricted-globals': [
+        'error',
+        { name: 'it', message: 'Use test instead of it to define tests.' },
+      ],
+      'no-restricted-imports': [
+        'error',
+        {
+          paths: [
+            {
+              name: 'vite-plus/test',
+              importNames: ['it'],
+              message: 'Use test instead of it to define tests.',
+            },
+            {
+              name: 'vitest',
+              importNames: ['it'],
+              message: 'Use test instead of it to define tests.',
+            },
+            {
+              name: '@e2e-dev/web',
+              importNames: ['it'],
+              message: 'Use test instead of it to define tests.',
+            },
+            {
+              name: 'node:test',
+              importNames: ['it'],
+              message: 'Use test instead of it to define tests.',
+            },
+          ],
+        },
+      ],
       'no-unused-expressions': 'error',
       'no-unused-vars': [
         'error',

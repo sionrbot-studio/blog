@@ -1,6 +1,6 @@
 import { createServer, type ServerResponse } from 'node:http';
 import { once } from 'node:events';
-import { afterEach, describe, expect, it } from 'vite-plus/test';
+import { afterEach, describe, expect, test } from 'vite-plus/test';
 import { smokeSite } from '../../scripts/smoke-site.ts';
 
 const servers: ReturnType<typeof createServer>[] = [];
@@ -45,7 +45,7 @@ const quick = { timeoutMs: 120, requestTimeoutMs: 40, retryDelayMs: 10 };
 const successful = { timeoutMs: 2_000, requestTimeoutMs: 2_000, retryDelayMs: 10 };
 
 describe('deployment GET smoke', () => {
-  it.each(['/', '/blog/'])(
+  test.each(['/', '/blog/'])(
     'checks pages, search JS and a missing path under %s using only GET',
     async (base) => {
       const requests: string[] = [];
@@ -66,7 +66,7 @@ describe('deployment GET smoke', () => {
     },
   );
 
-  it('retries propagation failures and succeeds within the shared deadline', async () => {
+  test('retries propagation failures and succeeds within the shared deadline', async () => {
     let attempts = 0;
     const url = await serve((path, response) => {
       if (path === '/' && ++attempts === 1) response.writeHead(503).end('not ready');
@@ -76,7 +76,7 @@ describe('deployment GET smoke', () => {
     expect(attempts).toBe(2);
   });
 
-  it.each([
+  test.each([
     ['HTML content type', 'text/html', '<!doctype html><html>fallback</html>'],
     ['HTML body mislabeled as JS', 'application/javascript', '<html>fallback</html>'],
     ['empty JS', 'text/javascript', ''],
@@ -88,7 +88,7 @@ describe('deployment GET smoke', () => {
     await expect(smokeSite(url, quick)).rejects.toThrow('pagefind/pagefind.js');
   });
 
-  it.each([200, 302])('rejects a missing route returning %s', async (status) => {
+  test.each([200, 302])('rejects a missing route returning %s', async (status) => {
     const url = await serve((path, response) => {
       if (path.includes('__release-smoke-missing-'))
         response.writeHead(status, { Location: '/' }).end('fallback');
@@ -97,7 +97,7 @@ describe('deployment GET smoke', () => {
     await expect(smokeSite(url, quick)).rejects.toThrow(`expected 404, got ${status}`);
   });
 
-  it('bounds stalled response bodies and all retries by one deadline', async () => {
+  test('bounds stalled response bodies and all retries by one deadline', async () => {
     let requests = 0;
     const url = await serve((_path, response) => {
       requests++;
@@ -110,7 +110,7 @@ describe('deployment GET smoke', () => {
     expect(requests).toBeGreaterThan(5);
   });
 
-  it('rejects a failed key page even when other resources work', async () => {
+  test('rejects a failed key page even when other resources work', async () => {
     const url = await serve((path, response) => {
       if (path === '/zh/') response.writeHead(500).end('broken');
       else healthy(path, response);

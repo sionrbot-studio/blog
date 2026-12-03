@@ -101,9 +101,11 @@ or use `--project build` for a build failure.
 - Keep imported modules read-only. Use a fresh factory instance for mutable
   state, and build an isolated fixture for any filesystem or app configuration changes.
 - Use `vi.stubEnv`, `vi.stubGlobal` and `vi.spyOn` for process-wide changes.
-  The shared setup restores stubs, spies, mock state, real timers, the working
-  directory, environment variables and global bindings after each file.
-  Restore state in `afterEach` if it can affect another test in the same file.
+  Vitest resets spies, env stubs and global stubs between tests (`restoreMocks`,
+  `unstubEnvs`, `unstubGlobals`), and the shared setup restores mock state, real
+  timers, the working directory, environment variables and global bindings after
+  each file. Still restore process-wide state explicitly in `finally` or
+  `afterEach` when a test ties it to local cleanup (such as temporary directories).
 - Dispose of fixtures, timers, listeners and child processes in `finally`,
   `afterEach` or `afterAll`, including after failed assertions. Await asynchronous
   cleanup before the file finishes.
