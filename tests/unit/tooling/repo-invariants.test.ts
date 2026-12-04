@@ -172,6 +172,86 @@ describe('repository structural invariants', () => {
       }
     }
   });
+
+  function extractRelativeMarkdownLinks(markdown: string): string[] {
+    const withoutCode = markdown
+      .replace(/^(`{3,}|~{3,})[^\n]*\n[\s\S]*?^\1[ \t]*$/gmu, '')
+      .replace(/`[^`\n]+`/g, '');
+    const rawTargets = [
+      ...[
+        ...withoutCode.matchAll(
+          /!?\[[^\]]*\]\(\s*(<[^>\n]+>|[^)\s]+)(?:\s+["'][^"']*["'])?\s*\)/gu,
+        ),
+      ].map((match) => match[1]!),
+      ...[...withoutCode.matchAll(/^\[[^\]]+\]:\s*(<[^>\n]+>|\S+)/gmu)].map((match) => match[1]!),
+    ];
+    const relativeTargets: string[] = [];
+    for (const raw of rawTargets) {
+      const unwrapped = raw.startsWith('<') && raw.endsWith('>') ? raw.slice(1, -1) : raw;
+      const target = unwrapped.split('#')[0]!.split('?')[0]!;
+      if (!target || /^(?:[a-z][a-z0-9+.-]*:|\/\/|\/)/iu.test(target)) continue;
+      relativeTargets.push(target);
+    }
+    return relativeTargets;
+  }
+
+  test('relative markdown links in surviving docs resolve to existing files in the repo', () => {
+    const ignoredDirs = new Set([
+      '.git',
+      'node_modules',
+      'dist',
+      '.astro',
+      '.cloudflare',
+      '.vitest',
+      '.e2e',
+      '.agents',
+    ]);
+    const walkMarkdown = (dir: string, base = dir): string[] => {
+      const files: string[] = [];
+      for (const entry of readdirSync(dir, { withFileTypes: true })) {
+        if (entry.isDirectory()) {
+          if (ignoredDirs.has(entry.name)) continue;
+          const relDir = relative(base, join(dir, entry.name)).replace(/\\/g, '/');
+          if (relDir === 'tests/test-results') continue;
+          files.push(...walkMarkdown(join(dir, entry.name), base));
+        } else if (entry.isFile() && entry.name.endsWith('.md')) {
+          const rel = relative(base, join(dir, entry.name)).replace(/\\/g, '/');
+          if (rel !== 'CHANGELOG.md') files.push(rel);
+        }
+      }
+      return files.toSorted();
+    };
+
+    const markdownFiles = walkMarkdown(projectRoot);
+    expect(markdownFiles).toContain('AGENTS.md');
+    expect(markdownFiles).toContain('README.md');
+    expect(markdownFiles).toContain('THIRD-PARTY-NOTICES.md');
+
+    const rootPrefix = `${resolve(projectRoot)}/`;
+    const broken: string[] = [];
+    for (const file of markdownFiles) {
+      const fullPath = join(projectRoot, file);
+      const content = readFileSync(fullPath, 'utf8');
+      for (const target of extractRelativeMarkdownLinks(content)) {
+        const resolved = resolve(dirname(fullPath), decodeURIComponent(target));
+        if (!resolved.startsWith(rootPrefix) || !existsSync(resolved)) {
+          broken.push(`${file} -> ${target}`);
+        }
+      }
+    }
+    expect(broken).toEqual([]);
+
+    // Regression probe: catches broken relative targets while ignoring code blocks and external URLs.
+    expect(
+      extractRelativeMarkdownLinks(`
+See [MIT](LICENSE), [ADR](docs/adr/001.md#L10), [Web](https://example.com), [Top](#top), and \`[Code](missing.md)\`.
+\`\`\`md
+[Fenced](also-ignored.md)
+\`\`\`
+[ref]: ./missing-ref.md "Title"
+`),
+    ).toEqual(['LICENSE', 'docs/adr/001.md', './missing-ref.md']);
+  });
 });
 
 describe('design system, typography, and self-hosted asset invariants', () => {
