@@ -100,8 +100,8 @@ importers:
         specifier: ^1.6.0
         version: 1.6.0
       release-please:
-        specifier: 17.11.2
-        version: 17.11.2(supports-color@10.2.2)
+        specifier: 17.12.0
+        version: 17.12.0(supports-color@10.2.2)
       typescript:
         specifier: npm:@typescript/typescript6@6.0.2
         version: '@typescript/typescript6@6.0.2'
@@ -4204,8 +4204,8 @@ packages:
   regex@6.1.0:
     resolution: {integrity: sha512-6VwtthbV4o/7+OaAF9I5L5V3llLEsoPyq9P1JVXkedTP33c7MfCG0/5NOPcSJn0TzXcG9YUrR0gQSWioew3LDg==}
 
-  release-please@17.11.2:
-    resolution: {integrity: sha512-we0+NgyHjvczxrilD6aujnRNuASd65Jem0dY5evevxSZvz8BnKnB/QRN3UzGA229fcV09lKCYbqeE9HgkXzGmA==}
+  release-please@17.12.0:
+    resolution: {integrity: sha512-bvBgcueTiWuReTp/NInVJtL+g0Yi89Mwfm9rZFBjJp1ZcDbS7EFt8fY2NEViVKFhNxEEtMs+fuVY96dEnKrumw==}
     engines: {node: '>=22.0.0'}
     hasBin: true
 
@@ -8464,7 +8464,7 @@ snapshots:
     dependencies:
       regex-utilities: 2.3.0
 
-  release-please@17.11.2(supports-color@10.2.2):
+  release-please@17.12.0(supports-color@10.2.2):
     dependencies:
       '@conventional-commits/parser': 0.4.1
       '@google-automations/git-file-utils': 3.2.2
