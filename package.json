@@ -46,6 +46,7 @@
   "devDependencies": {
     "@ai-sdk/google": "4.0.133",
     "@astrojs/ts-content-mapper": "0.2.0",
+    "@e2e-dev/decision": "^0.3.4",
     "@e2e-dev/web": "0.17.2",
     "@typescript-eslint/parser": "^8.74.0",
     "@typescript/native": "npm:typescript@7.1.0-beta",

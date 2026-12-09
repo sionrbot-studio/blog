@@ -39,14 +39,18 @@ const valueFlags = new Set([
   '--video',
   '--agent',
   '--cache-dir',
+  '--changed-since',
+  '--timings',
 ]);
 const switches = new Set([
   '--no-cache',
   '--strict-cache',
+  '--fully-parallel',
   '--headed',
   '--debug',
   '--ai-trace',
   '--last-failed',
+  '--step',
   '--update-snapshots',
   '-u',
   '--watch',
