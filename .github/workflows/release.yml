@@ -180,6 +180,7 @@ jobs:
         env:
           VARIANT: ${{ matrix.variant }}
           TARGET: ${{ matrix.target }}
+          E2E_TELEMETRY_DISABLED: '1'
         run: vp run --no-cache test:e2e --variant "$VARIANT" --target "$TARGET" --strict-cache
       - id: browser_diagnostics
         if: ${{ failure() }}

@@ -1,12 +1,64 @@
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
+import { availableParallelism } from 'node:os';
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { web } from '@e2e-dev/web';
 import type { E2EConfig } from 'e2e';
 import { projectRoot } from './build-fixture.ts';
+import { e2eFilters } from './e2e-filters.ts';
 
 export const e2eProjectId = 'sionrbot-blog';
 export const e2eCacheDir = '.e2e/cache';
+
+export function deterministicWorkers(): number {
+  return Math.max(2, Math.min(4, availableParallelism()));
+}
+
+/** Direct CLI, MCP, doctor, and explore config when no isolated fixture manifest is active. */
+export function directE2EConfig(
+  overrides: {
+    readonly tests?: string;
+    readonly workers?: number;
+    readonly fullyParallel?: boolean;
+  } = {},
+): E2EConfig {
+  // Share one dev server across desktop and narrow targets (Astro allows one per project).
+  const url = new URL(process.env.APP_URL ?? 'http://127.0.0.1:4321');
+  const app = {
+    url: url.href,
+    command: {
+      executable: 'vp',
+      args: ['run', 'dev', '--host', url.hostname, '--port', '{port}'],
+      inheritEnv: ['SITE_URL'],
+      ...(url.port === '0' ? {} : { reuseExisting: true }),
+      log: '.e2e/logs/dev.log',
+    },
+    identity: 'sionrbot-e2e:dev',
+    environment: 'test' as const,
+  };
+  return {
+    projectId: e2eProjectId,
+    tests: overrides.tests ?? 'tests/e2e/deterministic/default/**/*.e2e.ts',
+    targets: [
+      {
+        name: 'desktop',
+        engine: web({ viewport: { width: 1280, height: 800 }, colorScheme: 'light' }),
+        app,
+      },
+      {
+        name: 'narrow',
+        engine: web({ viewport: { width: 360, height: 800 }, colorScheme: 'light' }),
+        app,
+      },
+    ],
+    workers: overrides.workers ?? deterministicWorkers(),
+    fullyParallel: overrides.fullyParallel ?? true,
+    retries: 0,
+    cache: { dir: e2eCacheDir },
+    filters: e2eFilters(),
+    reporters: ['list', 'markdown'],
+  };
+}
 
 export interface E2EManifest {
   mode: 'deterministic' | 'ai';
@@ -123,14 +175,17 @@ export function e2eConfiguration(): E2EConfig {
         app,
       },
     ].filter((target) => variant !== 'production-path' || target.name === 'desktop'),
-    // Deterministic tests own a browser context; AI checks stay serial.
-    workers: mode === 'deterministic' ? 2 : 1,
+    // Static preview serves read-only dist; deterministic tests parallelize across contexts,
+    // and AI visual checks run desktop and narrow targets concurrently.
+    workers: mode === 'deterministic' ? deterministicWorkers() : 2,
+    fullyParallel: mode === 'deterministic',
     retries: 0,
     timeout: 120_000,
     actionTimeout: 10_000,
     // Keep cache.mode unset so local runs stay read-write and CI demotes to read-only.
     cache: { dir: e2eCacheDir },
-    reporters: ['list', 'junit'],
+    filters: e2eFilters(),
+    reporters: ['list', 'junit', 'markdown'],
     output: relative(projectRoot, reportDir),
     trace: 'retain-on-failure',
   };

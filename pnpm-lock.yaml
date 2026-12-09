@@ -62,6 +62,9 @@ importers:
       '@astrojs/ts-content-mapper':
         specifier: 0.2.0
         version: 0.2.0
+      '@e2e-dev/decision':
+        specifier: ^0.3.4
+        version: 0.3.4(ai@7.1.1(zod@4.6.7))(e2e@0.26.1(@ai-sdk/google@4.0.133(zod@4.6.7))(@ai-sdk/openai@4.0.122(zod@4.6.7))(ai@7.1.1(zod@4.6.7)))
       '@e2e-dev/web':
         specifier: 0.17.2
         version: 0.17.2(@e2e-dev/core@0.26.1(ai@7.1.1(zod@4.6.7)))(e2e@0.26.1(@ai-sdk/google@4.0.133(zod@4.6.7))(@ai-sdk/openai@4.0.122(zod@4.6.7))(ai@7.1.1(zod@4.6.7)))
@@ -575,6 +578,13 @@ packages:
     peerDependenciesMeta:
       ai:
         optional: true
+
+  '@e2e-dev/decision@0.3.4':
+    resolution: {integrity: sha512-7jJgXk6rUaf0CsHrqi8HDp7HHopbsrwWxfK/4wlbGPyD3RPjRum1caxh32W5LrLQW597oBOiL9yvLXzcXvBpEg==}
+    engines: {node: ^22.22.3 || >=24.8.0}
+    peerDependencies:
+      ai: ^7.0.134
+      e2e: '>=0.23.1 <1'
 
   '@e2e-dev/web@0.17.2':
     resolution: {integrity: sha512-GmEQ1sSdRbSgmEDvtEVvbVTK3fNouQmPgmRUnBUOLSF0I2uRtzweBPEauzKUiLBGzeg0vQrU2ZBRML659/odNA==}
@@ -5478,6 +5488,13 @@ snapshots:
       zod: 4.6.7
     optionalDependencies:
       ai: 7.1.1(zod@4.6.7)
+
+  '@e2e-dev/decision@0.3.4(ai@7.1.1(zod@4.6.7))(e2e@0.26.1(@ai-sdk/google@4.0.133(zod@4.6.7))(@ai-sdk/openai@4.0.122(zod@4.6.7))(ai@7.1.1(zod@4.6.7)))':
+    dependencies:
+      '@napi-rs/image': 1.16.0
+      ai: 7.1.1(zod@4.6.7)
+      e2e: 0.26.1(@ai-sdk/google@4.0.133(zod@4.6.7))(@ai-sdk/openai@4.0.122(zod@4.6.7))(ai@7.1.1(zod@4.6.7))
+      zod: 4.6.7
 
   '@e2e-dev/web@0.17.2(@e2e-dev/core@0.26.1(ai@7.1.1(zod@4.6.7)))(e2e@0.26.1(@ai-sdk/google@4.0.133(zod@4.6.7))(@ai-sdk/openai@4.0.122(zod@4.6.7))(ai@7.1.1(zod@4.6.7)))':
     dependencies:

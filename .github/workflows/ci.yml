@@ -190,6 +190,7 @@ jobs:
     runs-on: ubuntu-24.04
     env:
       IMAGE_PROFILE: ${{ needs.scope.outputs.browser-image }}
+      E2E_TELEMETRY_DISABLED: '1'
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.scope.outputs.browser_matrix) }}
@@ -337,10 +338,32 @@ jobs:
         env:
           VARIANT: ${{ matrix.variant }}
           TARGET: ${{ matrix.target }}
+          GOOGLE_GENERATIVE_AI_API_KEY: ${{ secrets.GOOGLE_GENERATIVE_AI_API_KEY }}
+          CHANGED_SINCE: ${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || '' }}
         run: |
           runner=()
-          if [[ ",$TARGET," == *,webkit,* ]]; then runner=(docker exec ci-browser); fi
-          "${runner[@]}" vp run --no-cache test:e2e --variant "$VARIANT" --target "$TARGET" --strict-cache
+          if [[ ",$TARGET," == *,webkit,* ]]; then
+            runner=(docker exec -e E2E_TELEMETRY_DISABLED -e GOOGLE_GENERATIVE_AI_API_KEY ci-browser)
+          fi
+          extra=()
+          if [[ -n "$CHANGED_SINCE" ]]; then
+            extra+=(--changed-since "$CHANGED_SINCE")
+          fi
+          "${runner[@]}" vp run --no-cache test:e2e --variant "$VARIANT" --target "$TARGET" --strict-cache "${extra[@]}"
+      - name: Publish browser summary
+        if: ${{ !cancelled() }}
+        env:
+          VARIANT: ${{ matrix.variant }}
+          TARGET: ${{ matrix.target }}
+        run: |
+          summary=".e2e/runs/latest/deterministic/$VARIANT/summary.md"
+          if [[ -f "$summary" ]]; then
+            {
+              echo "### Browser E2E: \`$VARIANT\` (\`$TARGET\`)"
+              echo ""
+              cat "$summary"
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
       - name: Preserve diagnostic reports
         if: ${{ failure() }}
         continue-on-error: true

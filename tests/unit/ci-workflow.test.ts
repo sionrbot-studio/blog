@@ -179,6 +179,17 @@ test('browser shards enforce --strict-cache against committed E2E replay entries
   expect(browserJob).toContain(
     '"${runner[@]}" vp run --no-cache test:e2e --variant "$VARIANT" --target "$TARGET" --strict-cache',
   );
+  expect(browserJob).toContain("E2E_TELEMETRY_DISABLED: '1'");
+  expect(browserJob).toContain(
+    "CHANGED_SINCE: ${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || '' }}",
+  );
+  expect(browserJob).toContain(
+    'runner=(docker exec -e E2E_TELEMETRY_DISABLED -e GOOGLE_GENERATIVE_AI_API_KEY ci-browser)',
+  );
+  expect(browserJob).toContain('>> "$GITHUB_STEP_SUMMARY"');
+  // Never pass GOOGLE_GENERATIVE_AI_API_KEY into the long-lived docker run container environment.
+  const dockerRunBlock = browserJob.split('docker run ')[1].split('sleep infinity')[0];
+  expect(dockerRunBlock).not.toContain('GOOGLE_GENERATIVE_AI_API_KEY');
 });
 
 test('unknown scope cannot satisfy the gate', () => expect(verify('')).toBe(1));
