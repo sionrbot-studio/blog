@@ -10,6 +10,17 @@ import { e2eFilters } from './e2e-filters.ts';
 export const e2eProjectId = 'sionrbot-blog';
 export const e2eCacheDir = '.e2e/cache';
 
+export type E2ETargetName = 'desktop' | 'narrow' | 'webkit';
+export const e2eRoutingTags = ['desktop-only', 'narrow-only', 'desktop-or-webkit'] as const;
+export type E2ERoutingTag = (typeof e2eRoutingTags)[number];
+
+/** Canonical target-to-tag exclusion rules so viewport/engine routing never relies on runtime sniffing. */
+export const targetExcludeTags: Record<E2ETargetName, readonly E2ERoutingTag[]> = {
+  desktop: ['narrow-only'],
+  narrow: ['desktop-only', 'desktop-or-webkit'],
+  webkit: ['desktop-only'],
+};
+
 export function deterministicWorkers(): number {
   return Math.max(2, Math.min(4, availableParallelism()));
 }

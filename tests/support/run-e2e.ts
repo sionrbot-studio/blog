@@ -1,7 +1,7 @@
 import { execFileSync, spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { realpathSync } from 'node:fs';
-import { access, appendFile, mkdir, rm, writeFile } from 'node:fs/promises';
+import { existsSync, realpathSync } from 'node:fs';
+import { access, appendFile, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { createServer } from 'node:net';
 import { once } from 'node:events';
@@ -9,7 +9,7 @@ import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { projectRoot, type BuildFixture } from './build-fixture.ts';
 import { prepareE2EVariant } from './e2e-variants.ts';
-import type { E2EManifest } from './e2e-targets.ts';
+import { targetExcludeTags, type E2EManifest, type E2ETargetName } from './e2e-targets.ts';
 
 export interface ParsedE2EArgs {
   mode: E2EManifest['mode'];
@@ -17,6 +17,13 @@ export interface ParsedE2EArgs {
   list: boolean;
   archive: boolean;
   forwarded: string[];
+}
+
+export interface PlannedTargetRun {
+  key: string;
+  targets: string[];
+  excludeTags: readonly string[];
+  args: string[];
 }
 
 const valueFlags = new Set([
@@ -110,8 +117,94 @@ export function parseE2EArgs(argv: readonly string[]): ParsedE2EArgs {
   return { mode, variant, list, archive, forwarded };
 }
 
+function isKnownTarget(value: string): value is E2ETargetName {
+  return Object.hasOwn(targetExcludeTags, value);
+}
+
+/**
+ * Split multi-target deterministic runs by distinct tag-exclusion rules so every target
+ * enforces `targetExcludeTags` consistently across local and CI invocations.
+ */
+export function planTargetRuns(
+  mode: E2EManifest['mode'],
+  forwarded: readonly string[],
+  options: { readonly list?: boolean } = {},
+): PlannedTargetRun[] {
+  if (mode !== 'deterministic') {
+    return [{ key: 'all', targets: [], excludeTags: [], args: [...forwarded] }];
+  }
+  const targets: string[] = [];
+  const baseArgs: string[] = [];
+  for (let i = 0; i < forwarded.length; i++) {
+    const arg = forwarded[i]!;
+    if (arg === '--target') {
+      const value = forwarded[++i] ?? '';
+      for (const name of value
+        .split(',')
+        .map((part) => part.trim())
+        .filter(Boolean)) {
+        if (!targets.includes(name)) targets.push(name);
+      }
+    } else if (valueFlags.has(arg)) {
+      baseArgs.push(arg, forwarded[++i]!);
+    } else {
+      baseArgs.push(arg);
+    }
+  }
+  if (targets.length === 0) {
+    return [{ key: 'all', targets: [], excludeTags: [], args: [...forwarded] }];
+  }
+  const grouped = new Map<string, { targets: string[]; excludeTags: readonly string[] }>();
+  for (const target of targets) {
+    const excludeTags = isKnownTarget(target) ? targetExcludeTags[target] : [];
+    const signature = excludeTags.join(',');
+    const existing = grouped.get(signature);
+    if (existing) existing.targets.push(target);
+    else grouped.set(signature, { targets: [target], excludeTags });
+  }
+  const groups = [...grouped.values()];
+  const autoPassWithNoTests =
+    groups.length > 1 && !options.list && !baseArgs.includes('--pass-with-no-tests');
+  return groups.map(({ targets: groupTargets, excludeTags }) => {
+    const args = [...baseArgs, '--target', groupTargets.join(',')];
+    if (excludeTags.length > 0) args.push('--exclude-tag', excludeTags.join(','));
+    if (autoPassWithNoTests) args.push('--pass-with-no-tests');
+    return {
+      key: groupTargets.join('-'),
+      targets: groupTargets,
+      excludeTags,
+      args,
+    };
+  });
+}
+
+async function reserveFreePort(): Promise<number> {
+  const reservation = createServer();
+  reservation.listen(0, '127.0.0.1');
+  await once(reservation, 'listening');
+  const port = (reservation.address() as { port: number }).port;
+  await new Promise<void>((resolve, reject) =>
+    reservation.close((error) => (error ? reject(error) : resolve())),
+  );
+  return port;
+}
+
+async function readSelectedCount(reportDir: string): Promise<number> {
+  const reportPath = join(reportDir, 'report.json');
+  if (!existsSync(reportPath)) return 0;
+  try {
+    const parsed = JSON.parse(await readFile(reportPath, 'utf8')) as {
+      run?: { summary?: { selected?: unknown } };
+    };
+    return typeof parsed.run?.summary?.selected === 'number' ? parsed.run.summary.selected : 0;
+  } catch {
+    return 0;
+  }
+}
+
 async function main() {
   const { mode, variant, list, archive, forwarded } = parseE2EArgs(process.argv.slice(2));
+  const plannedRuns = planTargetRuns(mode, forwarded, { list });
   // Container checkout ownership may differ; trust only this invocation's project root.
   // Git 2.43 compares this literally, so resolve symlinks and the URL's trailing slash.
   const gitArgs = ['-c', `safe.directory=${realpathSync(projectRoot)}`];
@@ -150,62 +243,91 @@ async function main() {
     const siteUrl = fixture.env.SITE_URL;
     if (!siteUrl) throw new Error('The E2E fixture must declare its deployment URL');
     if (shuttingDown) throw new Error('E2E invocation interrupted');
-    // All browser targets share one Astro preview (Astro allows one per project).
-    const reservation = createServer();
-    reservation.listen(0, '127.0.0.1');
-    await once(reservation, 'listening');
-    const port = (reservation.address() as { port: number }).port;
-    await new Promise<void>((resolve, reject) =>
-      reservation.close((error) => (error ? reject(error) : resolve())),
-    );
-    const manifest: E2EManifest = {
-      port,
-      mode,
-      variant,
-      siteUrl,
-      sourceSha,
-      sourceDirty,
-      root,
-      dist: join(root, 'dist'),
-      reportDir,
-      testsGlob: `tests/e2e/${mode}/${variant}/**/*.e2e.ts`,
-    };
-    const manifestPath = join(reportDir, 'manifest.json');
-    await writeFile(manifestPath, JSON.stringify(manifest, null, 2));
     const require = createRequire(import.meta.url);
     const cli = join(dirname(require.resolve('e2e')), 'cli/bin.js');
-    const command = [
-      cli,
-      list ? 'list' : 'run',
-      '--config',
-      mode === 'ai' ? 'e2e.ai.config.ts' : 'e2e.config.ts',
-      ...forwarded,
-    ];
-    if (shuttingDown) throw new Error('E2E invocation interrupted');
-    runner = spawn(process.execPath, command, {
-      cwd: projectRoot,
-      env: { ...process.env, E2E_RUN_MANIFEST: manifestPath },
-      stdio: ['ignore', 'pipe', 'pipe'],
-    });
-    let output = '';
-    for (const [stream, destination] of [
-      [runner.stdout!, process.stdout],
-      [runner.stderr!, process.stderr],
-    ] as const) {
-      stream.setEncoding('utf8').on('data', (chunk: string) => {
-        output += chunk;
-        destination.write(chunk);
+    const multiPass = plannedRuns.length > 1;
+    let combinedOutput = '';
+    const summaries: string[] = [];
+    let totalSelected = 0;
+    let overallCode = 0;
+
+    for (const planned of plannedRuns) {
+      if (shuttingDown) throw new Error('E2E invocation interrupted');
+      const passReportDir = multiPass ? join(reportDir, planned.key) : reportDir;
+      await mkdir(passReportDir, { recursive: true });
+      const port = await reserveFreePort();
+      const manifest: E2EManifest = {
+        port,
+        mode,
+        variant,
+        siteUrl,
+        sourceSha,
+        sourceDirty,
+        root,
+        dist: join(root, 'dist'),
+        reportDir: passReportDir,
+        testsGlob: `tests/e2e/${mode}/${variant}/**/*.e2e.ts`,
+      };
+      const manifestPath = join(passReportDir, 'manifest.json');
+      await writeFile(manifestPath, JSON.stringify(manifest, null, 2));
+      const command = [
+        cli,
+        list ? 'list' : 'run',
+        '--config',
+        mode === 'ai' ? 'e2e.ai.config.ts' : 'e2e.config.ts',
+        ...planned.args,
+      ];
+      runner = spawn(process.execPath, command, {
+        cwd: projectRoot,
+        env: { ...process.env, E2E_RUN_MANIFEST: manifestPath },
+        stdio: ['ignore', 'pipe', 'pipe'],
       });
+      let passOutput = '';
+      for (const [stream, destination] of [
+        [runner.stdout!, process.stdout],
+        [runner.stderr!, process.stderr],
+      ] as const) {
+        stream.setEncoding('utf8').on('data', (chunk: string) => {
+          passOutput += chunk;
+          combinedOutput += chunk;
+          destination.write(chunk);
+        });
+      }
+      runnerDone = new Promise<number>((resolve, reject) => {
+        runner!.once('error', reject);
+        runner!.once('close', (code, signal) => resolve(code ?? (signal ? 130 : 3)));
+      });
+      const passCode = await runnerDone;
+      if (multiPass) await writeFile(join(passReportDir, 'runner.log'), passOutput);
+      if (passCode !== 0 && overallCode === 0) overallCode = passCode;
+      if (!list) {
+        totalSelected += await readSelectedCount(passReportDir);
+        const summaryPath = join(passReportDir, 'summary.md');
+        if (multiPass && existsSync(summaryPath)) {
+          summaries.push(
+            `#### Target: \`${planned.targets.join(',')}\`\n\n${(await readFile(summaryPath, 'utf8')).trim()}`,
+          );
+        }
+      }
     }
-    runnerDone = new Promise<number>((resolve, reject) => {
-      runner!.once('error', reject);
-      runner!.once('close', (code, signal) => resolve(code ?? (signal ? 130 : 3)));
-    });
-    try {
-      process.exitCode = await runnerDone;
-    } finally {
-      await writeFile(join(reportDir, 'runner.log'), output);
+
+    await writeFile(join(reportDir, 'runner.log'), combinedOutput);
+    if (multiPass && summaries.length > 0) {
+      await writeFile(join(reportDir, 'summary.md'), `${summaries.join('\n\n')}\n`);
     }
+    if (
+      multiPass &&
+      !list &&
+      overallCode === 0 &&
+      totalSelected === 0 &&
+      !forwarded.includes('--pass-with-no-tests')
+    ) {
+      const message = `No tests selected across targets (${plannedRuns.map((run) => run.targets.join(',')).join(' | ')})`;
+      await appendFile(join(reportDir, 'orchestrator.log'), `${message}\n`);
+      console.error(message);
+      overallCode = 1;
+    }
+    process.exitCode = overallCode;
   } catch (error) {
     await appendFile(join(reportDir, 'orchestrator.log'), `${String(error)}\n`);
     console.error(error);
