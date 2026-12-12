@@ -1,7 +1,7 @@
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, relative } from 'node:path';
 import { describe, expect, test, vi } from 'vite-plus/test';
 import e2eAiConfig from '../../e2e.ai.config.ts';
 import e2eDefaultConfig from '../../e2e.config.ts';
@@ -13,6 +13,7 @@ import {
   e2eCacheDir,
   e2eConfiguration,
   e2eProjectId,
+  e2eRoutingTags,
   targetExcludeTags,
   validateE2EManifest,
   type E2EManifest,
@@ -417,7 +418,17 @@ describe('E2E direct configs, parallelism, and test filters', () => {
   });
 });
 
-describe('deterministic target tag routing', () => {
+function listDeterministicSpecs(dir: string): string[] {
+  const files: string[] = [];
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const full = join(dir, entry.name);
+    if (entry.isDirectory()) files.push(...listDeterministicSpecs(full));
+    else if (entry.isFile() && entry.name.endsWith('.e2e.ts')) files.push(full);
+  }
+  return files.toSorted();
+}
+
+describe('deterministic target tag routing and spec guardrails', () => {
   test('planTargetRuns attaches target exclude tags without splitting single-target runs', () => {
     expect(planTargetRuns('deterministic', ['--target', 'desktop', '--strict-cache'])).toEqual([
       {
@@ -492,5 +503,31 @@ describe('deterministic target tag routing', () => {
         args: ['--target', 'desktop,narrow'],
       },
     ]);
+  });
+
+  test('every deterministic E2E spec declares a top-level describe and avoids sniffing or raw fetch', () => {
+    const specs = listDeterministicSpecs(join(projectRoot, 'tests/e2e/deterministic'));
+    expect(specs.length).toBeGreaterThanOrEqual(12);
+    const knownRouting = new Set<string>(e2eRoutingTags);
+
+    for (const file of specs) {
+      const rel = relative(projectRoot, file);
+      const source = readFileSync(file, 'utf8');
+      expect(source, `${rel} must wrap tests in a top-level describe`).toMatch(/^describe\(/m);
+      expect(source, `${rel} must not use legacy SEARCH_TEST_BASE`).not.toContain(
+        'SEARCH_TEST_BASE',
+      );
+      expect(source, `${rel} must not sniff viewportWidth`).not.toMatch(/\bviewportWidth\s*\(/);
+      expect(source, `${rel} must not sniff navigator.userAgent`).not.toContain(
+        'navigator.userAgent',
+      );
+      expect(source, `${rel} must use the request fixture instead of raw fetch`).not.toMatch(
+        /(?<!\.)\bfetch\s*\(/,
+      );
+
+      for (const [, tag] of source.matchAll(/['"]([\w-]+-only|desktop-or-webkit)['"]/g)) {
+        expect(knownRouting.has(tag!), `${rel} uses unknown routing tag: ${tag}`).toBe(true);
+      }
+    }
   });
 });
