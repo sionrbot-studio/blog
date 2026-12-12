@@ -37,7 +37,3 @@ export async function expectNoHorizontalOverflow(browser: Browser) {
     )
     .toBe(true);
 }
-
-export async function viewportWidth(browser: Browser): Promise<number> {
-  return browser.evaluate(() => window.innerWidth);
-}

@@ -16,7 +16,7 @@ export type ContactField = (typeof contactFields)[number];
 
 export const contactAction = 'http://127.0.0.1:54321/contact';
 
-export const contactSubmission = {
+export const contactSubmission: FormRequest = {
   url: contactAction,
   method: 'POST',
   fields: {
@@ -27,7 +27,7 @@ export const contactSubmission = {
   },
 };
 
-export const zhContactSubmission = {
+export const zhContactSubmission: FormRequest = {
   url: contactAction,
   method: 'POST',
   fields: {
@@ -65,79 +65,21 @@ export async function fillValidContact(screen: Screen) {
   for (const field of contactFields) await screen.getByLabel(field.label).fill(field.value);
 }
 
-/** Shared contract used by normal tests and browser-only required-attribute mutations. */
-export async function assertRequiredContactField(browser: Browser, field: ContactField) {
-  const state = await browser.evaluate((id) => {
-    const input = document.getElementById(id) as HTMLInputElement | HTMLTextAreaElement;
-    return { valueMissing: input.validity.valueMissing, formValid: input.form!.checkValidity() };
-  }, field.id);
-  expect(state, `required contact field: ${field.label}`).toEqual({
-    valueMissing: true,
-    formValid: false,
-  });
+export async function readFieldValidity(browser: Browser, id: string) {
+  return browser.evaluate((fieldId) => {
+    const input = document.getElementById(fieldId) as HTMLInputElement | HTMLTextAreaElement;
+    return {
+      valueMissing: input.validity.valueMissing,
+      typeMismatch: input.validity.typeMismatch,
+      formValid: input.form!.checkValidity(),
+    };
+  }, id);
 }
 
-export async function assertContactConstraints(
-  browser: Browser,
-  screen: Screen,
-  requests: FormRequest[],
+export async function expectFormSubmission(
+  requests: readonly FormRequest[],
+  expected: FormRequest,
 ) {
-  const submit = screen.getByRole('button', 'Send message');
-  await expect(submit).toBeEnabled();
-  await fillValidContact(screen);
-  for (const field of contactFields) {
-    await screen.getByLabel(field.label).clear();
-    await assertRequiredContactField(browser, field);
-    await submit.tap();
-    expect(requests).toHaveLength(0);
-    await screen.getByLabel(field.label).fill(field.value);
-  }
-  await screen.getByLabel('Email address').fill('invalid-address');
-  expect(
-    await browser.evaluate(
-      () => document.querySelector<HTMLInputElement>('#contact-email')!.validity.typeMismatch,
-    ),
-  ).toBe(true);
-  await submit.tap();
-  expect(requests).toHaveLength(0);
-  await screen.getByLabel('Email address').fill('ada@example.test');
-  await assertFormValid(browser);
-}
-
-export async function assertNewsletterConstraints(
-  browser: Browser,
-  screen: Screen,
-  requests: FormRequest[],
-) {
-  const submit = screen.getByRole('button', 'Subscribe');
-  await expect(submit).toBeEnabled();
-  await expect(browser.locator('form:has(#newsletter-email)')).toHaveAttribute('target', '_blank');
-  await submit.tap();
-  expect(
-    await browser.evaluate(
-      () => document.querySelector<HTMLInputElement>('#newsletter-email')!.validity.valueMissing,
-    ),
-  ).toBe(true);
-  expect(requests).toHaveLength(0);
-  await screen.getByLabel('Email address').fill('invalid-address');
-  expect(
-    await browser.evaluate(
-      () => document.querySelector<HTMLInputElement>('#newsletter-email')!.validity.typeMismatch,
-    ),
-  ).toBe(true);
-  await submit.tap();
-  expect(requests).toHaveLength(0);
-}
-
-export async function assertFormValid(browser: Browser) {
-  expect(
-    await browser.evaluate(() =>
-      document.querySelector<HTMLFormElement>('main form')!.checkValidity(),
-    ),
-  ).toBe(true);
-}
-
-export async function assertSubmission(requests: FormRequest[], expected: FormRequest) {
   await expect.poll(() => requests.length).toBe(1);
   expect(requests[0]).toEqual(expected);
 }
