@@ -183,6 +183,7 @@ test('browser shards enforce --strict-cache against committed E2E replay entries
   expect(browserJob).toContain(
     "CHANGED_SINCE: ${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || '' }}",
   );
+  expect(browserJob).toContain('extra+=(--changed-since "$CHANGED_SINCE" --pass-with-no-tests)');
   expect(browserJob).toContain(
     'runner=(docker exec -e E2E_TELEMETRY_DISABLED -e GOOGLE_GENERATIVE_AI_API_KEY ci-browser)',
   );

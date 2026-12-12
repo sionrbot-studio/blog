@@ -347,7 +347,7 @@ jobs:
           fi
           extra=()
           if [[ -n "$CHANGED_SINCE" ]]; then
-            extra+=(--changed-since "$CHANGED_SINCE")
+            extra+=(--changed-since "$CHANGED_SINCE" --pass-with-no-tests)
           fi
           "${runner[@]}" vp run --no-cache test:e2e --variant "$VARIANT" --target "$TARGET" --strict-cache "${extra[@]}"
       - name: Publish browser summary

@@ -13,11 +13,12 @@ import {
   e2eCacheDir,
   e2eConfiguration,
   e2eProjectId,
+  targetExcludeTags,
   validateE2EManifest,
   type E2EManifest,
 } from '../support/e2e-targets.ts';
 import { configureFormsConfig } from '../support/e2e-variants.ts';
-import { parseE2EArgs } from '../support/run-e2e.ts';
+import { parseE2EArgs, planTargetRuns } from '../support/run-e2e.ts';
 
 function validManifest(overrides: Partial<E2EManifest> = {}): E2EManifest {
   const mode = overrides.mode ?? 'deterministic';
@@ -413,5 +414,83 @@ describe('E2E direct configs, parallelism, and test filters', () => {
     } finally {
       vi.unstubAllEnvs();
     }
+  });
+});
+
+describe('deterministic target tag routing', () => {
+  test('planTargetRuns attaches target exclude tags without splitting single-target runs', () => {
+    expect(planTargetRuns('deterministic', ['--target', 'desktop', '--strict-cache'])).toEqual([
+      {
+        key: 'desktop',
+        targets: ['desktop'],
+        excludeTags: targetExcludeTags.desktop,
+        args: ['--strict-cache', '--target', 'desktop', '--exclude-tag', 'narrow-only'],
+      },
+    ]);
+    expect(planTargetRuns('deterministic', ['--target', 'narrow'])).toEqual([
+      {
+        key: 'narrow',
+        targets: ['narrow'],
+        excludeTags: targetExcludeTags.narrow,
+        args: ['--target', 'narrow', '--exclude-tag', 'desktop-only,desktop-or-webkit'],
+      },
+    ]);
+    expect(planTargetRuns('deterministic', ['--target', 'webkit'])).toEqual([
+      {
+        key: 'webkit',
+        targets: ['webkit'],
+        excludeTags: targetExcludeTags.webkit,
+        args: ['--target', 'webkit', '--exclude-tag', 'desktop-only'],
+      },
+    ]);
+  });
+
+  test('planTargetRuns splits multi-target deterministic runs with auto --pass-with-no-tests except in list or ai modes', () => {
+    expect(
+      planTargetRuns('deterministic', ['--target', 'desktop,narrow', '--retries', '0']),
+    ).toEqual([
+      {
+        key: 'desktop',
+        targets: ['desktop'],
+        excludeTags: targetExcludeTags.desktop,
+        args: [
+          '--retries',
+          '0',
+          '--target',
+          'desktop',
+          '--exclude-tag',
+          'narrow-only',
+          '--pass-with-no-tests',
+        ],
+      },
+      {
+        key: 'narrow',
+        targets: ['narrow'],
+        excludeTags: targetExcludeTags.narrow,
+        args: [
+          '--retries',
+          '0',
+          '--target',
+          'narrow',
+          '--exclude-tag',
+          'desktop-only,desktop-or-webkit',
+          '--pass-with-no-tests',
+        ],
+      },
+    ]);
+
+    const listPlan = planTargetRuns('deterministic', ['--target', 'desktop,narrow'], {
+      list: true,
+    });
+    expect(listPlan.every((run) => !run.args.includes('--pass-with-no-tests'))).toBe(true);
+
+    expect(planTargetRuns('ai', ['--target', 'desktop,narrow'])).toEqual([
+      {
+        key: 'all',
+        targets: [],
+        excludeTags: [],
+        args: ['--target', 'desktop,narrow'],
+      },
+    ]);
   });
 });

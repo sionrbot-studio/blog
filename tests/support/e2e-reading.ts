@@ -1,5 +1,6 @@
 import type { Browser } from '@e2e-dev/web';
 import { expect } from 'e2e';
+import { waitForFonts } from './e2e-dom.ts';
 
 export const readingCheckpoints = [
   {
@@ -23,8 +24,8 @@ export const readingCheckpoints = [
 export async function positionReadingContent(browser: Browser, selector: string) {
   const content = browser.locator(selector);
   await expect(content).toHaveCount(1);
-  const bounds = await browser.evaluate(async (query) => {
-    await document.fonts.ready;
+  await waitForFonts(browser);
+  const bounds = await browser.evaluate((query) => {
     const node = document.querySelector<HTMLElement>(query)!;
     node.scrollIntoView({ block: 'center', behavior: 'instant' });
     const rect = node.getBoundingClientRect();

@@ -15,7 +15,7 @@ vp run check && vp check && vp run lint && vp run i18n:check && vp run test:unit
 
 ## 2. Deterministic browser verification (`e2e`)
 
-All variants build an isolated static preview fixture and run in parallel (`desktop` `1280x800` and `narrow` `360x800` by default):
+All variants build an isolated static preview fixture and run in parallel (`desktop` `1280x800` and `narrow` `360x800` by default). Viewport/engine-specific tests route by tags (`desktop-only`, `narrow-only`, `desktop-or-webkit`) automatically via `tests/support/run-e2e.ts` rather than runtime sniffing:
 
 ```bash
 # Inner loop: run only tests affected since origin/main (deterministic area filter + Google gemini-decision-1 when GOOGLE_GENERATIVE_AI_API_KEY is set)
