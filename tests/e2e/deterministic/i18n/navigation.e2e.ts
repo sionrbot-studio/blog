@@ -15,6 +15,8 @@ import {
 } from '../../../support/e2e-ui.ts';
 
 describe('i18n navigation', { tags: ['i18n'] }, () => {
+  const switchLanguageGoal = 'Switch the interface language to {language}';
+
   const storagePrecedenceCases = [
     { path: '/articles/', stored: 'zh-Hans', expectedLang: 'en' },
     { path: '/zh/articles/', stored: 'en', expectedLang: 'zh-Hans' },
@@ -34,13 +36,14 @@ describe('i18n navigation', { tags: ['i18n'] }, () => {
   ] as const;
 
   test('switches an English article to Chinese UI while keeping original content and hash', async ({
+    agent,
     app,
     browser,
     screen,
   }) => {
     await app.open('/articles/original-english/#original-section');
 
-    await switchLanguage(browser, screen, 'en', '简体中文');
+    await agent.act(switchLanguageGoal, { params: { language: '简体中文' } });
 
     await expect(browser).toHaveURL('/zh/articles/original-english/#original-section');
     await expect(browser.locator('html')).toHaveAttribute('lang', 'zh-Hans');
@@ -54,13 +57,13 @@ describe('i18n navigation', { tags: ['i18n'] }, () => {
   });
 
   test('switches a Chinese-UI article back to English while keeping the hash', async ({
+    agent,
     app,
     browser,
-    screen,
   }) => {
     await app.open('/zh/articles/original-english/#original-section');
 
-    await switchLanguage(browser, screen, 'zh-Hans', 'English');
+    await agent.act(switchLanguageGoal, { params: { language: 'English' } });
 
     await expect(browser).toHaveURL('/articles/original-english/#original-section');
     await expect(browser.locator('html')).toHaveAttribute('lang', 'en');
@@ -68,9 +71,9 @@ describe('i18n navigation', { tags: ['i18n'] }, () => {
   });
 
   test('updates language switcher links after an in-page hashchange', async ({
+    agent,
     app,
     browser,
-    screen,
   }) => {
     await app.open('/articles/original-english/');
     await browser.evaluate(() => {
@@ -78,19 +81,20 @@ describe('i18n navigation', { tags: ['i18n'] }, () => {
       return true;
     });
 
-    await switchLanguage(browser, screen, 'en', '简体中文');
+    await agent.act(switchLanguageGoal, { params: { language: '简体中文' } });
 
     await expect(browser).toHaveURL('/zh/articles/original-english/#original-section');
   });
 
   test('keeps Chinese article prose intact when switching from English to Chinese UI', async ({
+    agent,
     app,
     browser,
     screen,
   }) => {
     await app.open('/articles/original-chinese/');
 
-    await switchLanguage(browser, screen, 'en', '简体中文');
+    await agent.act(switchLanguageGoal, { params: { language: '简体中文' } });
 
     await expect(browser).toHaveURL('/zh/articles/original-chinese/');
     await expect(screen.getByRole('heading', '一篇中文原文', { level: 1 })).toBeVisible();
@@ -102,28 +106,29 @@ describe('i18n navigation', { tags: ['i18n'] }, () => {
   });
 
   test('retains Chinese UI when following an article and its tag from the Chinese blog list', async ({
+    agent,
     app,
     browser,
     screen,
   }) => {
     await app.open('/zh/articles/');
-    await screen.getByRole('link', 'An English original', { exact: true }).tap();
+    await agent.act('Open the article {title}', { params: { title: 'An English original' } });
     await screen.getByRole('heading', 'An English original', { level: 1 }).waitFor();
 
-    await screen.getByRole('article').getByRole('link', '#shared', { exact: true }).tap();
+    await agent.act('Open the {tag} tag link in the article', { params: { tag: '#shared' } });
 
     await expect(browser).toHaveURL('/zh/articles/tag/shared/');
     await expect(browser.locator('html')).toHaveAttribute('lang', 'zh-Hans');
   });
 
   test('preserves tag archive identity across language switch and reload', async ({
+    agent,
     app,
     browser,
-    screen,
   }) => {
     await app.open('/articles/tag/shared/');
 
-    await switchLanguage(browser, screen, 'en', '简体中文');
+    await agent.act(switchLanguageGoal, { params: { language: '简体中文' } });
     await browser.locator('html[lang="zh-Hans"]').waitFor();
     await browser.reload();
 
@@ -132,13 +137,14 @@ describe('i18n navigation', { tags: ['i18n'] }, () => {
   });
 
   test('preserves paginated archive identity across language switch and reload', async ({
+    agent,
     app,
     browser,
     screen,
   }) => {
     await app.open('/articles/2/');
 
-    await switchLanguage(browser, screen, 'en', '简体中文');
+    await agent.act(switchLanguageGoal, { params: { language: '简体中文' } });
     await browser.locator('html[lang="zh-Hans"]').waitFor();
     await browser.reload();
 
@@ -261,26 +267,26 @@ describe('i18n navigation', { tags: ['i18n'] }, () => {
   });
 
   test('switches from an unknown English route to the localized Chinese 404 page', async ({
+    agent,
     app,
     browser,
-    screen,
   }) => {
     await app.open('/definitely-missing/');
 
-    await switchLanguage(browser, screen, 'en', '简体中文');
+    await agent.act(switchLanguageGoal, { params: { language: '简体中文' } });
 
     await expect(browser).toHaveURL('/zh/404/');
     await expect(browser.locator('html')).toHaveAttribute('lang', 'zh-Hans');
   });
 
   test('switches from the Chinese 404 page back to the English 404 page', async ({
+    agent,
     app,
     browser,
-    screen,
   }) => {
     await app.open('/zh/404/');
 
-    await switchLanguage(browser, screen, 'zh-Hans', 'English');
+    await agent.act(switchLanguageGoal, { params: { language: 'English' } });
 
     await expect(browser).toHaveURL('/404.html');
     await expect(browser.locator('html')).toHaveAttribute('lang', 'en');

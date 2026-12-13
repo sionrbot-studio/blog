@@ -1,0 +1,97 @@
+{
+  "schemaVersion": "trace-1",
+  "createdAt": "2026-12-13T08:07:21.123Z",
+  "payload": {
+    "actions": [
+      {
+        "name": "tap",
+        "summary": "tap link \"#typography\"",
+        "target": {
+          "role": "link",
+          "name": "#typography"
+        }
+      }
+    ],
+    "executor": {
+      "name": "e2e-default-agent",
+      "version": "2"
+    },
+    "recordedFor": {
+      "testId": "tests/e2e/deterministic/default/navigation.e2e.ts::navigation::opens%20a%20tag%20archive%20from%20an%20article%20tag%20link",
+      "targetId": "webkit",
+      "instructionDigest": "dacc876e793983b45b0ce8733bfd4aef8ca72c2327ff6cd32ac761e16e344362",
+      "paramsDigest": "f8fc866069dfa6fbfda5eb7b02a1d96e5224d300eb547f072e3f5f769734c9aa",
+      "callIndex": 0,
+      "agent": "default"
+    },
+    "recordedBy": {
+      "provider": "google.generative-ai",
+      "model": "gemini-4-hydrogen"
+    },
+    "summary": "Tapped the #typography tag link in the article. The page navigated to /articles/tag/typography/ showing heading \"#typography\" and the tagged article \"A Typography Specimen\".",
+    "startPath": "/articles/typography-specimen/",
+    "endPath": "/articles/tag/typography/",
+    "endAnchors": [
+      {
+        "role": "link",
+        "name": "All posts"
+      },
+      {
+        "role": "heading",
+        "name": "#typography"
+      },
+      {
+        "role": "link",
+        "name": "A Typography Specimen"
+      },
+      {
+        "role": "document",
+        "name": "Tagged: typography · Sionrbot personal blog"
+      },
+      {
+        "text": "All posts / Tagged"
+      }
+    ],
+    "goneAnchors": [
+      {
+        "text": "Typography rewards patience and clear hierarchy across headings, paragraphs, tables, and code snippets so that technical notes remain easy to read on every viewport width."
+      },
+      {
+        "role": "columnheader",
+        "name": "Property"
+      },
+      {
+        "role": "columnheader",
+        "name": "Value"
+      },
+      {
+        "role": "cell",
+        "name": "Measure"
+      },
+      {
+        "role": "cell",
+        "name": "Balanced reading width with local table scrolling when needed"
+      },
+      {
+        "text": "export"
+      },
+      {
+        "text": "const"
+      },
+      {
+        "text": "measure"
+      }
+    ],
+    "endWaitMs": 11876,
+    "keyedBy": {
+      "cacheSchema": "trace-1",
+      "policyVersion": "conservative/6",
+      "project": "ffd78b4d9e8924e36f542f16a61b1f96552e6e78ca448383684b4b51e5022f68",
+      "platform": "web",
+      "engineName": "web",
+      "engineSpiVersion": 1,
+      "appIdentity": "65de010eaeea5c4463c8639f3eae2e72cf8eeb575754c16391494ab03d72db7e",
+      "agentContextDigest": "4b9f95f3ab8b5236ac336c6b982470a23fedcb708ee6a50ccbdc3dde99dab6c5"
+    }
+  }
+}

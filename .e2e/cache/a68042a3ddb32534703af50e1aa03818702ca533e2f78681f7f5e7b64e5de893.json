@@ -1,0 +1,109 @@
+{
+  "schemaVersion": "trace-1",
+  "createdAt": "2026-12-13T08:07:20.869Z",
+  "payload": {
+    "actions": [
+      {
+        "name": "tap",
+        "summary": "tap button \"Close search\" in \"Search titles, tags, and full article t…\"",
+        "target": {
+          "role": "button",
+          "name": "Close search",
+          "within": "Search titles, tags, and full article text."
+        }
+      }
+    ],
+    "executor": {
+      "name": "e2e-default-agent",
+      "version": "2"
+    },
+    "recordedFor": {
+      "testId": "tests/e2e/deterministic/default/search.e2e.ts::search::dialog%20behavior::dismisses%20from%20the%20Close%20button%20and%20restores%20focus%20to%20the%20Search%20button",
+      "targetId": "webkit",
+      "instructionDigest": "99ab319dbf4956e57c9c11246a7d258a758e793427381fd325b1a462391614d1",
+      "paramsDigest": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+      "callIndex": 0,
+      "agent": "default"
+    },
+    "recordedBy": {
+      "provider": "google.generative-ai",
+      "model": "gemini-4-hydrogen"
+    },
+    "summary": "Tapped the \"Close search\" button (#n3007). The search dialog dismissed, returning to the article page with focus restored on the \"Search\" button (#n18).",
+    "startPath": "/articles/zh-reading-essay/",
+    "endPath": "/articles/zh-reading-essay/",
+    "endAnchors": [
+      {
+        "role": "link",
+        "name": "Skip to content"
+      },
+      {
+        "text": "Sionrbot personal blog"
+      },
+      {
+        "role": "button",
+        "name": "Toggle dark mode"
+      },
+      {
+        "name": "Language"
+      },
+      {
+        "role": "link",
+        "name": "Blog"
+      },
+      {
+        "role": "link",
+        "name": "About"
+      },
+      {
+        "role": "link",
+        "name": "Contact"
+      },
+      {
+        "role": "button",
+        "name": "Search"
+      }
+    ],
+    "goneAnchors": [
+      {
+        "text": "Search titles, tags, and full article text."
+      },
+      {
+        "text": "Search articles"
+      },
+      {
+        "role": "searchbox",
+        "name": "Search articles",
+        "placeholder": "Enter a word or phrase to search all articles"
+      },
+      {
+        "role": "button",
+        "name": "Close search"
+      },
+      {
+        "text": "Esc to close"
+      },
+      {
+        "text": "↑ ↓ to navigate"
+      },
+      {
+        "text": "Enter to open"
+      },
+      {
+        "role": "dialog",
+        "name": "Search"
+      }
+    ],
+    "endWaitMs": 11975,
+    "keyedBy": {
+      "cacheSchema": "trace-1",
+      "policyVersion": "conservative/6",
+      "project": "ffd78b4d9e8924e36f542f16a61b1f96552e6e78ca448383684b4b51e5022f68",
+      "platform": "web",
+      "engineName": "web",
+      "engineSpiVersion": 1,
+      "appIdentity": "65de010eaeea5c4463c8639f3eae2e72cf8eeb575754c16391494ab03d72db7e",
+      "agentContextDigest": "4b9f95f3ab8b5236ac336c6b982470a23fedcb708ee6a50ccbdc3dde99dab6c5"
+    }
+  }
+}

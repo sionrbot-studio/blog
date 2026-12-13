@@ -4,6 +4,7 @@ import { themeToggle } from '../../../support/e2e-ui.ts';
 
 describe('theme', { tags: ['theme'] }, () => {
   test('switches from light to dark mode when clicking the theme toggle', async ({
+    agent,
     app,
     browser,
     screen,
@@ -13,17 +14,17 @@ describe('theme', { tags: ['theme'] }, () => {
     const toggle = themeToggle(screen);
     await toggle.waitFor();
 
-    await toggle.tap();
+    await agent.act('Switch to dark mode');
 
     await expect(browser).toHaveClass(browser.locator('html'), /\bdark\b/);
     await expect(toggle).toHaveAttribute('aria-pressed', 'true');
   });
 
-  test('persists manual dark mode across page reload', async ({ app, browser, screen }) => {
+  test('persists manual dark mode across page reload', async ({ agent, app, browser, screen }) => {
     await browser.emulateMedia({ colorScheme: 'light' });
     await app.open('/');
     const toggle = themeToggle(screen);
-    await toggle.tap();
+    await agent.act('Switch to dark mode');
     await browser.locator('html.dark').waitFor();
 
     await browser.reload();
@@ -33,6 +34,7 @@ describe('theme', { tags: ['theme'] }, () => {
   });
 
   test('keeps manual dark mode when system color scheme changes', async ({
+    agent,
     app,
     browser,
     screen,
@@ -40,7 +42,7 @@ describe('theme', { tags: ['theme'] }, () => {
     await browser.emulateMedia({ colorScheme: 'light' });
     await app.open('/');
     const toggle = themeToggle(screen);
-    await toggle.tap();
+    await agent.act('Switch to dark mode');
     await browser.locator('html.dark').waitFor();
 
     await browser.emulateMedia({ colorScheme: 'dark' });
@@ -51,6 +53,7 @@ describe('theme', { tags: ['theme'] }, () => {
   });
 
   test('switches from manual dark mode back to light mode and persists across reload', async ({
+    agent,
     app,
     browser,
     screen,
@@ -60,7 +63,7 @@ describe('theme', { tags: ['theme'] }, () => {
     const toggle = themeToggle(screen);
     await browser.locator('html.dark').waitFor();
 
-    await toggle.tap();
+    await agent.act('Switch back to light mode');
     await browser.locator('html:not(.dark)').waitFor();
     await browser.reload();
 

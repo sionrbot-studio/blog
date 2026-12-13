@@ -1,0 +1,122 @@
+{
+  "schemaVersion": "trace-1",
+  "createdAt": "2026-12-13T08:02:35.985Z",
+  "payload": {
+    "actions": [
+      {
+        "name": "tap",
+        "summary": "tap button \"Search\"",
+        "target": {
+          "role": "button",
+          "name": "Search"
+        }
+      },
+      {
+        "name": "type",
+        "summary": "type \"pathconnectiontoken\" into searchbox \"Search articles\" in \"Search titles, tags, and full article t…\"",
+        "target": {
+          "role": "searchbox",
+          "name": "Search articles",
+          "placeholder": "Enter a word or phrase to search all articles",
+          "within": "Search titles, tags, and full article text."
+        },
+        "value": "pathconnectiontoken"
+      }
+    ],
+    "executor": {
+      "name": "e2e-default-agent",
+      "version": "2"
+    },
+    "recordedFor": {
+      "testId": "tests/e2e/deterministic/production-path/navigation.e2e.ts::production%20subpath::finds%20the%20subpath%20article%20through%20real%20Pagefind%20search%20in%20English%20UI",
+      "targetId": "desktop",
+      "instructionDigest": "d8b8157d87d946f54c20bb2e453603fd0eac9237a18a6cc1fc618c324b2df3d3",
+      "paramsDigest": "10d75aea5f97f6ebf2c36e1cb71f7d0fae09470225239b784ee260935ad5c90c",
+      "callIndex": 0,
+      "agent": "default"
+    },
+    "recordedBy": {
+      "provider": "google.generative-ai",
+      "model": "gemini-4-hydrogen"
+    },
+    "summary": "Opened Search and typed \"pathconnectiontoken\". The dialog shows \"Results: 1\" with the link \"Production path article\" (/blog/articles/production-path/).",
+    "startPath": "/blog/articles/production-path/",
+    "endPath": "/blog/articles/production-path/",
+    "endAnchors": [
+      {
+        "role": "status",
+        "name": "Results: 1"
+      },
+      {
+        "text": "Search titles, tags, and full article text."
+      },
+      {
+        "text": "Search articles"
+      },
+      {
+        "role": "searchbox",
+        "name": "Search articles",
+        "placeholder": "Enter a word or phrase to search all articles",
+        "value": "pathconnectiontoken"
+      },
+      {
+        "role": "button",
+        "name": "Clear"
+      },
+      {
+        "role": "button",
+        "name": "Close search"
+      },
+      {
+        "role": "link",
+        "name": "Production path article"
+      },
+      {
+        "text": "Production path article. About production-path. The original article contains pathconnectiontoken."
+      }
+    ],
+    "goneAnchors": [
+      {
+        "role": "link",
+        "name": "Skip to content"
+      },
+      {
+        "text": "Sionrbot personal blog"
+      },
+      {
+        "role": "button",
+        "name": "Toggle dark mode"
+      },
+      {
+        "name": "Language"
+      },
+      {
+        "role": "link",
+        "name": "Blog"
+      },
+      {
+        "role": "link",
+        "name": "About"
+      },
+      {
+        "role": "link",
+        "name": "Contact"
+      },
+      {
+        "role": "button",
+        "name": "Search"
+      }
+    ],
+    "endWaitMs": 12845,
+    "keyedBy": {
+      "cacheSchema": "trace-1",
+      "policyVersion": "conservative/6",
+      "project": "ffd78b4d9e8924e36f542f16a61b1f96552e6e78ca448383684b4b51e5022f68",
+      "platform": "web",
+      "engineName": "web",
+      "engineSpiVersion": 1,
+      "appIdentity": "c8074478ba03756646499ee89c331665cbe1b22ca3b8454e5015999880965b87",
+      "agentContextDigest": "4b9f95f3ab8b5236ac336c6b982470a23fedcb708ee6a50ccbdc3dde99dab6c5"
+    }
+  }
+}
