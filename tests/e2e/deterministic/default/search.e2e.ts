@@ -53,13 +53,14 @@ export async function search(query) {
 describe('search', { tags: ['search'] }, () => {
   describe('real index', () => {
     test('starts with an empty collapsed results area when opened', async ({
+      agent,
       app,
       browser,
       screen,
     }) => {
       await app.open('/');
 
-      await openSearch(screen, 'en');
+      await agent.act('Open Search');
 
       const input = searchInput(screen, 'en');
       await expect(input).toBeFocused();
@@ -76,13 +77,15 @@ describe('search', { tags: ['search'] }, () => {
     });
 
     test('finds a Chinese original once in English UI with an English article link', async ({
+      agent,
       app,
       screen,
     }) => {
       await app.open('/');
-      await openSearch(screen, 'en');
 
-      await searchInput(screen, 'en').fill(defaultChineseSearchTerm);
+      await agent.act('Open Search and search for {query}', {
+        params: { query: defaultChineseSearchTerm },
+      });
 
       const link = searchDialog(screen, 'en').getByRole('link', defaultChinesePost.title);
       await expect(screen.getByRole('status')).toHaveText('Results: 1');
@@ -91,13 +94,15 @@ describe('search', { tags: ['search'] }, () => {
     });
 
     test('finds a Chinese original in Chinese UI with a Chinese article link', async ({
+      agent,
       app,
       screen,
     }) => {
       await app.open('/zh/');
-      await openSearch(screen, 'zh-Hans');
 
-      await searchInput(screen, 'zh-Hans').fill(defaultChineseSearchTerm);
+      await agent.act('Open Search and search for {query}', {
+        params: { query: defaultChineseSearchTerm },
+      });
 
       const link = searchDialog(screen, 'zh-Hans').getByRole('link', defaultChinesePost.title);
       await expect(screen.getByRole('status')).toHaveText('找到 1 篇文章');
@@ -105,11 +110,16 @@ describe('search', { tags: ['search'] }, () => {
       await expect(link).toHaveAttribute('href', `/zh/articles/${defaultChinesePost.id}/`);
     });
 
-    test('finds an English original while browsing in Chinese UI', async ({ app, screen }) => {
+    test('finds an English original while browsing in Chinese UI', async ({
+      agent,
+      app,
+      screen,
+    }) => {
       await app.open('/zh/');
-      await openSearch(screen, 'zh-Hans');
 
-      await searchInput(screen, 'zh-Hans').fill(defaultEnglishSearchTerm);
+      await agent.act('Open Search and search for {query}', {
+        params: { query: defaultEnglishSearchTerm },
+      });
 
       const link = searchDialog(screen, 'zh-Hans').getByRole('link', defaultEnglishPost.title);
       await expect(link).toHaveAttribute('href', `/zh/articles/${defaultEnglishPost.id}/`);
@@ -136,11 +146,12 @@ describe('search', { tags: ['search'] }, () => {
       ).toBeVisible();
     });
 
-    test('shows an empty-state message when no articles match', async ({ app, screen }) => {
+    test('shows an empty-state message when no articles match', async ({ agent, app, screen }) => {
       await app.open('/zh/');
-      await openSearch(screen, 'zh-Hans');
 
-      await searchInput(screen, 'zh-Hans').fill('zzzxxyyqqnomatch');
+      await agent.act('Open Search and search for {query}', {
+        params: { query: 'zzzxxyyqqnomatch' },
+      });
 
       await expect(screen.getByRole('status')).toHaveText(searchCopy['zh-Hans'].empty);
       await expect(searchResults(screen, 'zh-Hans')).toHaveCount(0);
@@ -167,6 +178,7 @@ describe('search', { tags: ['search'] }, () => {
     });
 
     test('clears results, hides Clear, and keeps input focused when clicking Clear', async ({
+      agent,
       app,
       browser,
       screen,
@@ -177,7 +189,7 @@ describe('search', { tags: ['search'] }, () => {
       await input.fill('zzzxxyyqqnomatch');
       await screen.getByRole('status').filter({ hasText: searchCopy['zh-Hans'].empty }).waitFor();
 
-      await screen.getByRole('button', searchCopy['zh-Hans'].clear).tap();
+      await agent.act('Clear the search query using the clear button');
 
       await expect(searchDialog(screen, 'zh-Hans')).toBeVisible();
       await expect(input).toHaveValue('');
@@ -195,6 +207,7 @@ describe('search', { tags: ['search'] }, () => {
     });
 
     test('renders highlighted excerpts, localized date, and fitted dialog in dark mode', async ({
+      agent,
       app,
       browser,
       screen,
@@ -202,9 +215,10 @@ describe('search', { tags: ['search'] }, () => {
       await app.open('/zh/');
       await themeToggle(screen, 'zh-Hans').tap();
       await browser.locator('html.dark').waitFor();
-      await openSearch(screen, 'zh-Hans');
 
-      await searchInput(screen, 'zh-Hans').fill(defaultChineseSearchTerm);
+      await agent.act('Open Search and search for {query}', {
+        params: { query: defaultChineseSearchTerm },
+      });
 
       await expect(screen.getByRole('status')).toHaveText('找到 1 篇文章');
       await expect(browser.locator('[data-search-results] time')).toHaveText(
@@ -248,13 +262,14 @@ describe('search', { tags: ['search'] }, () => {
     });
 
     test('appends the next batch and hides Show more when all results are loaded', async ({
+      agent,
       screen,
     }) => {
       const more = screen.getByRole('button', searchCopy.en.more);
       await searchInput(screen, 'en').fill('many');
       await more.waitFor();
 
-      await more.tap();
+      await agent.act('Show more search results');
 
       await expect(screen.getByRole('status')).toHaveText('Results: 12');
       await expect(searchResults(screen, 'en')).toHaveCount(12);
@@ -524,6 +539,7 @@ describe('search', { tags: ['search'] }, () => {
     });
 
     test('dismisses from the Close button and restores focus to the Search button', async ({
+      agent,
       app,
       screen,
     }) => {
@@ -531,7 +547,7 @@ describe('search', { tags: ['search'] }, () => {
       const entry = searchButton(screen, 'en');
       await openSearch(screen, 'en');
 
-      await screen.getByRole('button', searchCopy.en.close).tap();
+      await agent.act('Close the search dialog using the close button');
 
       await expect(searchDialog(screen, 'en')).toBeHidden();
       await expect(entry).toBeFocused();

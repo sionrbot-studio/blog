@@ -49,36 +49,50 @@ describe('configured forms submission', { tags: ['forms'] }, () => {
   });
 
   test('submits the exact native POST after correcting a rejected contact form', async ({
+    agent,
     app,
     browser,
     screen,
   }) => {
     const requests = await interceptForm(browser, contactSubmission.url);
     await app.open('/contact/');
-    const submit = screen.getByRole('button', 'Send message');
     await fillValidContact(screen);
     await screen.getByLabel('Email address').fill('invalid-address');
-    await submit.tap();
-    await screen.getByLabel('Email address').fill(contactSubmission.fields.email!);
+    await screen.getByRole('button', 'Send message').tap();
 
-    await submit.tap();
+    await agent.act('Replace the email address with {email} and submit the contact form', {
+      params: { email: contactSubmission.fields.email! },
+    });
 
+    await expect(
+      screen.getByRole('heading', 'Intercepted form submission', { level: 1 }),
+    ).toBeVisible();
     await expectFormSubmission(requests, contactSubmission);
   });
 
   test('submits the Chinese contact form with localized locale in native POST', async ({
+    agent,
     app,
     browser,
     screen,
   }) => {
     const requests = await interceptForm(browser, zhContactSubmission.url);
     await app.open('/zh/contact/');
-    await screen.getByLabel('姓名').fill(zhContactSubmission.fields.name!);
-    await screen.getByLabel('电子邮箱').fill(zhContactSubmission.fields.email!);
-    await screen.getByLabel('留言').fill(zhContactSubmission.fields.message!);
 
-    await screen.getByRole('button', '发送留言').tap();
+    await agent.act(
+      'Fill the contact form with name {name}, email {email}, and message {message}, then submit',
+      {
+        params: {
+          name: zhContactSubmission.fields.name!,
+          email: zhContactSubmission.fields.email!,
+          message: zhContactSubmission.fields.message!,
+        },
+      },
+    );
 
+    await expect(
+      screen.getByRole('heading', 'Intercepted form submission', { level: 1 }),
+    ).toBeVisible();
     await expectFormSubmission(requests, zhContactSubmission);
   });
 
@@ -117,19 +131,21 @@ describe('configured forms submission', { tags: ['forms'] }, () => {
 
   test.each(newsletterVariants)(
     'submits native newsletter fields in a new tab from $path without leaving the page',
-    async ({ path, fields }, { app, browser, screen }) => {
+    async ({ path, fields }, { agent, app, browser, screen }) => {
       const requests = await interceptForm(browser, newsletterAction);
       await app.open(path);
-      await screen.getByLabel('Email address').fill('ada@example.test');
 
-      await screen.getByRole('button', 'Subscribe').tap();
+      await agent.act('Subscribe to the newsletter with email {email}', {
+        params: { email: 'ada@example.test' },
+      });
 
       await expect(browser.locator('form:has(#newsletter-email)')).toHaveAttribute(
         'target',
         '_blank',
       );
-      await expectFormSubmission(requests, { url: newsletterAction, method: 'POST', fields });
+      await expect(screen.getByLabel('Email address')).toHaveValue('ada@example.test');
       await expect(browser).toHaveURL(path);
+      await expectFormSubmission(requests, { url: newsletterAction, method: 'POST', fields });
     },
   );
 });

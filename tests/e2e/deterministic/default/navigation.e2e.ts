@@ -10,13 +10,16 @@ describe('navigation', { tags: ['navigation'] }, () => {
   ] as const;
 
   test('opens an article from the blog list and keeps Blog marked as current', async ({
+    agent,
     app,
     browser,
     screen,
   }) => {
     await app.open('/articles/');
 
-    await screen.getByRole('link', defaultTypographyPost.title).tap();
+    await agent.act('Open the article {title}', {
+      params: { title: defaultTypographyPost.title },
+    });
 
     const navigation = screen.getByRole('navigation', 'Main');
     await expect(browser).toHaveURL(`/articles/${defaultTypographyPost.id}/`);
@@ -27,10 +30,12 @@ describe('navigation', { tags: ['navigation'] }, () => {
     await expect(browser.locator('nav[aria-label="Main"] [aria-current]')).toHaveCount(1);
   });
 
-  test('opens a tag archive from an article tag link', async ({ app, browser, screen }) => {
+  test('opens a tag archive from an article tag link', async ({ agent, app, browser, screen }) => {
     await app.open(`/articles/${defaultTypographyPost.id}/`);
 
-    await screen.getByRole('article').getByRole('link', `#${specimenTag}`).tap();
+    await agent.act('Open the {tag} tag link in the article', {
+      params: { tag: `#${specimenTag}` },
+    });
 
     const navigation = screen.getByRole('navigation', 'Main');
     await expect(browser).toHaveURL(`/articles/tag/${specimenTag}/`);
@@ -40,10 +45,15 @@ describe('navigation', { tags: ['navigation'] }, () => {
     await expect(browser.locator('nav[aria-label="Main"] [aria-current]')).toHaveCount(1);
   });
 
-  test('returns from a tag archive to the full article list', async ({ app, browser, screen }) => {
+  test('returns from a tag archive to the full article list', async ({
+    agent,
+    app,
+    browser,
+    screen,
+  }) => {
     await app.open(`/articles/tag/${specimenTag}/`);
 
-    await screen.getByRole('link', 'All posts').tap();
+    await agent.act('Return to all posts');
 
     const navigation = screen.getByRole('navigation', 'Main');
     await expect(browser).toHaveURL('/articles/');
@@ -63,10 +73,15 @@ describe('navigation', { tags: ['navigation'] }, () => {
     await expect(screen.getByRole('heading', 'Page not found', { level: 1 })).toBeVisible();
   });
 
-  test('navigates back to the front page from the 404 screen', async ({ app, browser, screen }) => {
+  test('navigates back to the front page from the 404 screen', async ({
+    agent,
+    app,
+    browser,
+    screen,
+  }) => {
     await app.open('/definitely-missing/');
 
-    await screen.getByRole('link', 'Back to the front page').tap();
+    await agent.act('Go back to the front page');
 
     await expect(browser).toHaveURL('/');
     await expect(screen.getByRole('heading', 'Recent writing', { level: 1 })).toBeVisible();
