@@ -270,13 +270,7 @@ async function main() {
       };
       const manifestPath = join(passReportDir, 'manifest.json');
       await writeFile(manifestPath, JSON.stringify(manifest, null, 2));
-      const command = [
-        cli,
-        list ? 'list' : 'run',
-        '--config',
-        mode === 'ai' ? 'e2e.ai.config.ts' : 'e2e.config.ts',
-        ...planned.args,
-      ];
+      const command = [cli, list ? 'list' : 'run', '--config', 'e2e.config.ts', ...planned.args];
       runner = spawn(process.execPath, command, {
         cwd: projectRoot,
         env: { ...process.env, E2E_RUN_MANIFEST: manifestPath },

@@ -3,7 +3,6 @@ import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'n
 import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
 import { describe, expect, test, vi } from 'vite-plus/test';
-import e2eAiConfig from '../../e2e.ai.config.ts';
 import e2eDefaultConfig from '../../e2e.config.ts';
 import { projectRoot } from '../support/build-fixture.ts';
 import { areasFilter, prDecisionFilter } from '../support/e2e-filters.ts';
@@ -289,19 +288,16 @@ describe('E2E replay cache configuration', () => {
 });
 
 describe('E2E direct configs, parallelism, and test filters', () => {
-  test('direct e2e and AI configs expose desktop and narrow targets without requiring a manifest', () => {
+  test('unified e2e config exposes desktop and narrow targets, live tests, and default/explore agents without requiring a manifest', () => {
+    expect(e2eDefaultConfig.tests).toBe('tests/e2e/live/**/*.e2e.ts');
     expect(e2eDefaultConfig.targets.map((target) => target.name)).toEqual(['desktop', 'narrow']);
     expect(e2eDefaultConfig.fullyParallel).toBe(true);
     expect(e2eDefaultConfig.workers).toBe(deterministicWorkers());
     expect(e2eDefaultConfig.filters?.map((filter) => filter.name)).toEqual(['areas', 'decision']);
     expect(e2eDefaultConfig.targets[0]?.app?.command?.reuseExisting).toBe(true);
     expect(e2eDefaultConfig.targets[0]?.app?.url).toBe(e2eDefaultConfig.targets[1]?.app?.url);
-
-    expect(e2eAiConfig.targets.map((target) => target.name)).toEqual(['desktop', 'narrow']);
-    expect(e2eAiConfig.workers).toBe(2);
-    expect(e2eAiConfig.fullyParallel).toBe(false);
-    expect(e2eAiConfig.agents?.default).toBeDefined();
-    expect(e2eAiConfig.agents?.explore?.maxSteps).toBe(40);
+    expect(e2eDefaultConfig.agents?.default).toBeDefined();
+    expect(e2eDefaultConfig.agents?.explore?.maxSteps).toBe(40);
   });
 
   test('manifest config enables full parallelism for deterministic runs, concurrent AI targets, and markdown reports', () => {
