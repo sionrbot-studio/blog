@@ -174,11 +174,15 @@ test('both unit suites run without the Vite+ task cache', () => {
   );
 });
 
-test('browser shards enforce --strict-cache against committed E2E replay entries', () => {
+test('browser shards enforce --strict-cache, cache timings history, and upload reports without leaking model keys into the container', () => {
   const browserJob = workflow.split('\n  browser:\n')[1].split('\n  verify:\n')[0];
+  expect(browserJob).toContain('timeout-minutes: 20');
   expect(browserJob).toContain(
     '"${runner[@]}" vp run --no-cache test:e2e --variant "$VARIANT" --target "$TARGET" --strict-cache',
   );
+  expect(browserJob).toContain('extra=(--timings "$TIMINGS_PATH")');
+  expect(browserJob).toContain('safe_target="${TARGET//,/-}"');
+  expect(browserJob).toContain('path: ${{ steps.timings_meta.outputs.path }}');
   expect(browserJob).toContain("E2E_TELEMETRY_DISABLED: '1'");
   expect(browserJob).toContain(
     "CHANGED_SINCE: ${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || '' }}",
@@ -188,9 +192,31 @@ test('browser shards enforce --strict-cache against committed E2E replay entries
     'runner=(docker exec -e E2E_TELEMETRY_DISABLED -e GOOGLE_GENERATIVE_AI_API_KEY ci-browser)',
   );
   expect(browserJob).toContain('>> "$GITHUB_STEP_SUMMARY"');
+  expect(browserJob).toContain('name: Upload E2E report');
   // Never pass GOOGLE_GENERATIVE_AI_API_KEY into the long-lived docker run container environment.
   const dockerRunBlock = browserJob.split('docker run ')[1].split('sleep infinity')[0];
   expect(dockerRunBlock).not.toContain('GOOGLE_GENERATIVE_AI_API_KEY');
+});
+
+test('E2E AI workflow adapts the web e2e workflow to vp, Playwright caching, and Gemini credentials', () => {
+  const aiWorkflow = readFileSync(
+    new URL('../../.github/workflows/e2e-ai.yml', import.meta.url),
+    'utf8',
+  );
+  expect(aiWorkflow).toContain('uses: ./.github/actions/dependencies');
+  expect(aiWorkflow).toContain('path: ~/.cache/ms-playwright');
+  expect(aiWorkflow).toContain('vp exec e2e-web install chromium --with-deps');
+  expect(aiWorkflow).toContain('run: vp run build');
+  expect(aiWorkflow).toContain(
+    'run: vp exec e2e run --reporter list,junit,markdown --timings .e2e/timings-ai.json',
+  );
+  expect(aiWorkflow).toContain('run: vp run --no-cache test:e2e:ai');
+  expect(aiWorkflow).toContain(
+    'GOOGLE_GENERATIVE_AI_API_KEY: ${{ secrets.GOOGLE_GENERATIVE_AI_API_KEY }}',
+  );
+  expect(aiWorkflow).toContain("E2E_TELEMETRY_DISABLED: '1'");
+  expect(aiWorkflow).toContain('name: Upload E2E report');
+  expect(aiWorkflow).toContain('name: Upload E2E artifacts');
 });
 
 test('unknown scope cannot satisfy the gate', () => expect(verify('')).toBe(1));
