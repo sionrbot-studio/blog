@@ -7,6 +7,7 @@ import icon from 'astro-icon';
 import { satteri } from '@astrojs/markdown-satteri';
 import { tableScroll } from './src/utils/table-scroll.ts';
 import { math } from './src/utils/math.ts';
+import { readingTime } from './src/utils/reading-time.ts';
 import { astroLocales, defaultLocale } from './src/i18n/locales.ts';
 import { canonicalPath, isErrorPage } from './src/i18n/paths.ts';
 import { site } from './src/config.ts';
@@ -41,7 +42,7 @@ export default defineConfig({
   markdown: {
     processor: satteri({
       features: { math: true },
-      mdastPlugins: [math],
+      mdastPlugins: [readingTime, math],
       hastPlugins: [taskListLabels, tableScroll],
     }),
     // Emit light and dark themes as CSS variables. Colors are applied at the end of global.css

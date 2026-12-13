@@ -49,4 +49,5 @@ export default {
   searchNavigateShortcut: '↑ ↓ to navigate',
   searchSelectShortcut: 'Enter to open',
   searchClear: 'Clear',
+  readingTime: '{minutes} min read',
 };

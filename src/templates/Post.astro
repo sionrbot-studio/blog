@@ -8,8 +8,12 @@ interface Props {
 }
 const { post } = Astro.props;
 const { Content, remarkPluginFrontmatter } = await render(post);
+const minutesRead =
+  typeof remarkPluginFrontmatter.minutesRead === 'number'
+    ? remarkPluginFrontmatter.minutesRead
+    : undefined;
 ---
 
-<PostLayout post={post} math={remarkPluginFrontmatter.hasMath}>
+<PostLayout post={post} math={remarkPluginFrontmatter.hasMath} minutesRead={minutesRead}>
   <Content />
 </PostLayout>

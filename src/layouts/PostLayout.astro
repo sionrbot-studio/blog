@@ -5,7 +5,7 @@ import BaseLayout from './BaseLayout.astro';
 import TagList from '../components/blog/TagList.astro';
 import { blog, site } from '../config';
 import { localizedHref, canonicalPath } from '../i18n/links';
-import { useT } from '../i18n/t';
+import { formatMessage, useT } from '../i18n/t';
 import { resolveLocale } from '../i18n/locales';
 import { formatDate, type Post } from '../utils/posts';
 
@@ -15,8 +15,10 @@ interface Props {
   post: Post;
   /** Set by the math plugin (src/utils/math.ts) when the post has `$…$` or `$$…$$` */
   math?: boolean;
+  /** Set by the reading-time plugin (src/utils/reading-time.ts) in whole minutes */
+  minutesRead?: number;
 }
-const { post, math } = Astro.props;
+const { post, math, minutesRead } = Astro.props;
 const { title, description, pubDate, updatedDate, heroImage, heroAlt, tags } = post.data;
 const url = new URL(canonicalPath(Astro.url.pathname), Astro.site).href;
 const abs = (path: string) => new URL(path, Astro.site).href;
@@ -72,6 +74,12 @@ const jsonLd = [
             <time datetime={updatedDate.toISOString()}>
               {formatDate(updatedDate, Astro.currentLocale)}
             </time>
+          </>
+        )}
+        {minutesRead !== undefined && (
+          <>
+            {' · '}
+            <span>{formatMessage(t.readingTime, { minutes: minutesRead })}</span>
           </>
         )}
       </p>

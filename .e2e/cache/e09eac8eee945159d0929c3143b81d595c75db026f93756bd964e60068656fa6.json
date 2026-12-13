@@ -1,16 +1,16 @@
 {
   "schemaVersion": "trace-1",
-  "createdAt": "2026-12-13T08:02:56.693Z",
+  "createdAt": "2026-12-13T09:15:54.995Z",
   "payload": {
     "actions": [
       {
         "name": "type",
-        "summary": "type \"reader@example.test\" into textbox \"Email address\" in \"January 1, 2020\"",
+        "summary": "type \"reader@example.test\" into textbox \"Email address\" in \"January 1, 2020 · 2 min read\"",
         "target": {
           "role": "textbox",
           "name": "Email address",
           "placeholder": "Email address",
-          "within": "January 1, 2020"
+          "within": "January 1, 2020 · 2 min read"
         },
         "value": "reader@example.test"
       }
@@ -31,7 +31,7 @@
       "provider": "google.generative-ai",
       "model": "gemini-4-hydrogen"
     },
-    "summary": "Entered \"reader@example.test\" into the \"Email address\" newsletter field (#n48) without submitting; the Subscribe button (#n49) remains disabled.",
+    "summary": "Entered reader@example.test into the newsletter Email address field (#n48) without submitting; Subscribe button remains disabled.",
     "startPath": "/articles/e2e-rendering/",
     "endPath": "/articles/e2e-rendering/",
     "endAnchors": [
@@ -49,7 +49,7 @@
         "placeholder": "Email address"
       }
     ],
-    "endWaitMs": 11962,
+    "endWaitMs": 10193,
     "keyedBy": {
       "cacheSchema": "trace-1",
       "policyVersion": "conservative/6",

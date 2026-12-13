@@ -49,4 +49,5 @@ export default {
   searchNavigateShortcut: '↑ ↓ 切换结果',
   searchSelectShortcut: 'Enter 打开',
   searchClear: '清除',
+  readingTime: '{minutes} 分钟阅读',
 };

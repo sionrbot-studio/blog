@@ -1,6 +1,6 @@
 {
   "schemaVersion": "trace-1",
-  "createdAt": "2026-12-13T08:04:15.690Z",
+  "createdAt": "2026-12-13T09:14:52.144Z",
   "payload": {
     "actions": [
       {
@@ -36,7 +36,7 @@
       "provider": "google.generative-ai",
       "model": "gemini-4-hydrogen"
     },
-    "summary": "Opened the Language switcher and selected 简体中文, navigating to /zh/articles/original-chinese/ with Chinese UI labels and the original Chinese article prose intact.",
+    "summary": "Switched the interface language to 简体中文; the page navigated to /zh/articles/original-chinese/ with Chinese UI labels (博客, 关于, 联系, 搜索) and the Chinese article prose intact.",
     "startPath": "/articles/original-chinese/",
     "endPath": "/zh/articles/original-chinese/",
     "endAnchors": [
@@ -68,7 +68,7 @@
         "name": "搜索"
       },
       {
-        "text": "2025年1月11日"
+        "text": "2025年1月11日 · 1 分钟阅读"
       }
     ],
     "goneAnchors": [
@@ -104,7 +104,7 @@
         "name": "← Back to all posts"
       }
     ],
-    "endWaitMs": 12055,
+    "endWaitMs": 10099,
     "keyedBy": {
       "cacheSchema": "trace-1",
       "policyVersion": "conservative/6",
