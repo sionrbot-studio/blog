@@ -6,6 +6,17 @@ Versions 1.0.0–1.4.1 below describe the upstream
 [Pilcrow theme](https://github.com/ondelva/astro-theme-pilcrow/releases).
 Sionrbot personal blog's own releases start at 1.5.0; upstream tags and releases are not republished here.
 
+## [1.12.0](https://github.com/sionrbot-studio/blog/compare/v1.11.0...v1.12.0) (2026-12-13)
+
+### Features
+
+- **blog:** add reading time mdast plugin and bilingual display ([#218](https://github.com/sionrbot-studio/blog/issues/218)) ([6a9cf42](https://github.com/sionrbot-studio/blog/commit/6a9cf428cad71f88c49de37b35e9d0a4964c6c2b))
+
+### Bug Fixes
+
+- **contact:** preserve site base path and locale in Worker back link ([#196](https://github.com/sionrbot-studio/blog/issues/196)) ([92e3d00](https://github.com/sionrbot-studio/blog/commit/92e3d00b73938ea5e20c7901250df2e7ac396bbc))
+- **deps:** update minimatch to 11.0.10 and ws to 8.23.1 ([#197](https://github.com/sionrbot-studio/blog/issues/197)) ([7f80ec7](https://github.com/sionrbot-studio/blog/commit/7f80ec7274b5aebe28355f87a13603b7663a0455))
+
 ## [1.11.0](https://github.com/sionrbot-studio/blog/compare/v1.10.2...v1.11.0) (2026-12-02)
 
 ### Features
