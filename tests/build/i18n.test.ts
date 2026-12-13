@@ -114,17 +114,32 @@ test('I18N-B2: original article text, links and content language survive both UI
   }
 });
 
-test('I18N-B2: article dates use UI formatting while preserving the original instant', async () => {
+test('I18N-B2: article dates and reading time use UI formatting while preserving the original instant', async () => {
   for (const post of [englishPost, chinesePost]) {
     for (const prefix of ['', '/zh']) {
       const path = `${prefix}/articles/${post.id}/`;
       const $ = await readHtml(fixture.dist, path);
+      const meta = $('article > header > p').first();
+      expect(meta.attr('data-pagefind-ignore'), path).toBeDefined();
+      expect(meta.attr('lang'), path).toBe(prefix ? 'zh-Hans' : 'en');
       expect($('time').first().attr('datetime'), path).toBe(`${post.pubDate}T00:00:00.000Z`);
       const day = post.id === 'original-english' ? 12 : 11;
       expect($('time').first().text(), path).toBe(
         prefix ? `2025年1月${day}日` : `January ${day}, 2025`,
       );
+      expect(meta.text(), path).toContain(prefix ? '1 分钟阅读' : '1 min read');
     }
+  }
+
+  // Reading time stays on article detail pages only, not post listings or static pages.
+  for (const [route, label] of [
+    ['/articles/', 'min read'],
+    ['/zh/articles/', '分钟阅读'],
+    ['/about/', 'min read'],
+    ['/zh/about/', '分钟阅读'],
+  ]) {
+    const $ = await readHtml(fixture.dist, route);
+    expect($('main').text(), route).not.toContain(label);
   }
 });
 
