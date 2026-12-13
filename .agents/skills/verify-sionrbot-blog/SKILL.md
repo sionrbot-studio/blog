@@ -48,7 +48,7 @@ On failure, read `.e2e/runs/latest/deterministic/<variant>/results/<test>/trace.
   Linux CI baselines (`*-linux.png`) must be generated on Ubuntu via the `Update E2E snapshots` manual workflow (`.github/workflows/update-snapshots.yml`) and committed alongside tests.
 - **AI vision legibility checks** (requires `GOOGLE_GENERATIVE_AI_API_KEY` in `.env.e2e`):
   ```bash
-  vp exec e2e doctor --config e2e.ai.config.ts --check-model
+  vp exec e2e doctor --check-model
   vp run test:e2e:visual
   ```
 
@@ -63,11 +63,11 @@ On failure, read `.e2e/runs/latest/deterministic/<variant>/results/<test>/trace.
 
 ## 5. Exploratory QA (`e2e explore`)
 
-Use `e2e.ai.config.ts` with `--agent explore` (40-step budget) against a running app or dev server:
+Use `e2e.config.ts` with `--agent explore` (40-step budget) against a running app or dev server:
 
 ```bash
 # Diff-focused exploration before opening a PR
-vp exec e2e explore --config e2e.ai.config.ts --agent explore --changed-since origin/main --target desktop
+vp exec e2e explore --agent explore --changed-since origin/main --target desktop
 ```
 
 Feature-map charters for bug bashes:

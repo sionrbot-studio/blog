@@ -25,6 +25,13 @@ export function deterministicWorkers(): number {
   return Math.max(2, Math.min(4, availableParallelism()));
 }
 
+function configuredSiteUrl(): string {
+  const source = readFileSync(join(projectRoot, 'src/config.ts'), 'utf8');
+  const match = /\burl:\s*['"]([^'"]+)['"]/.exec(source);
+  if (!match?.[1]) throw new Error('Expected site.url in src/config.ts');
+  return match[1];
+}
+
 /** Direct CLI, MCP, doctor, and explore config when no isolated fixture manifest is active. */
 export function directE2EConfig(
   overrides: {
@@ -34,7 +41,8 @@ export function directE2EConfig(
   } = {},
 ): E2EConfig {
   // Share one dev server across desktop and narrow targets (Astro allows one per project).
-  const url = new URL(process.env.APP_URL ?? 'http://127.0.0.1:4321');
+  const deployment = new URL(process.env.SITE_URL ?? configuredSiteUrl());
+  const url = new URL(process.env.APP_URL ?? `http://127.0.0.1:4321${deployment.pathname}`);
   const app = {
     url: url.href,
     command: {
@@ -49,7 +57,7 @@ export function directE2EConfig(
   };
   return {
     projectId: e2eProjectId,
-    tests: overrides.tests ?? 'tests/e2e/deterministic/default/**/*.e2e.ts',
+    tests: overrides.tests ?? 'tests/e2e/live/**/*.e2e.ts',
     targets: [
       {
         name: 'desktop',
