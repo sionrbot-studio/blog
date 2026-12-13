@@ -10,7 +10,7 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterAll, beforeAll, describe, expect, it } from 'vite-plus/test';
+import { afterAll, beforeAll, describe, expect, test } from 'vite-plus/test';
 
 interface ToolResult {
   diagnostics: { code: string; severity: string; file?: string }[];
@@ -61,7 +61,7 @@ describe('x18n integration probes', () => {
   });
   afterAll(() => rmSync(fixture, { recursive: true, force: true }));
 
-  it('accepts the valid baseline and finds an unknown Astro property reference', () => {
+  test('accepts the valid baseline and finds an unknown Astro property reference', () => {
     reset();
     check();
     write('src/probe.astro', '---\nconst labels = [t.hello, t.home, t.missing];\n---\n');
@@ -69,28 +69,28 @@ describe('x18n integration probes', () => {
     expect(JSON.stringify(result.diagnostics)).toContain('src/probe.astro');
     expect(JSON.stringify(result.diagnostics)).toContain('missing');
   });
-  it('detects absent and empty Chinese translations', () => {
+  test('detects absent and empty Chinese translations', () => {
     reset();
     dictionary('zh-Hans', { home: '首页' });
     check('missing-translation');
     dictionary('zh-Hans', { hello: '', home: '首页' });
     check('empty-translation');
   });
-  it('records the scanner whitespace gap covered by dictionary unit tests', () => {
+  test('records the scanner whitespace gap covered by dictionary unit tests', () => {
     for (const home of [' ', '\n']) {
       reset();
       dictionary('zh-Hans', { hello: '你好 {name}', home });
       check();
     }
   });
-  it('detects placeholder changes but permits repeated placeholders', () => {
+  test('detects placeholder changes but permits repeated placeholders', () => {
     reset();
     dictionary('zh-Hans', { hello: '你好 {wrong}', home: '首页' });
     check('placeholder-mismatch');
     dictionary('zh-Hans', { hello: '你好 {name} {name}', home: '首页' });
     check();
   });
-  it('reports unused and target-only keys', () => {
+  test('reports unused and target-only keys', () => {
     reset();
     dictionary('zh-Hans', { hello: '你好 {name}', home: '首页', extra: '多余' });
     check('unused-key');
@@ -99,7 +99,7 @@ describe('x18n integration probes', () => {
     dictionary('zh-Hans', { hello: '你好 {name}', home: '首页', unused: '未使用' });
     check('unused-key');
   });
-  it('refuses mismatched writes without mutation and accepts a valid repeated value', () => {
+  test('refuses mismatched writes without mutation and accepts a valid repeated value', () => {
     reset();
     const target = join(fixture, 'src/i18n/zh-Hans.ts');
     const before = readFileSync(target, 'utf8');

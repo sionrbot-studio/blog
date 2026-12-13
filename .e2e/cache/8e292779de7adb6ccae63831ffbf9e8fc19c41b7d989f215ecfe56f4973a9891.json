@@ -1,0 +1,94 @@
+{
+  "schemaVersion": "trace-1",
+  "createdAt": "2026-12-13T08:07:24.344Z",
+  "payload": {
+    "actions": [
+      {
+        "name": "tap",
+        "summary": "tap link \"All posts\"",
+        "target": {
+          "role": "link",
+          "name": "All posts"
+        }
+      }
+    ],
+    "executor": {
+      "name": "e2e-default-agent",
+      "version": "2"
+    },
+    "recordedFor": {
+      "testId": "tests/e2e/deterministic/default/navigation.e2e.ts::navigation::returns%20from%20a%20tag%20archive%20to%20the%20full%20article%20list",
+      "targetId": "webkit",
+      "instructionDigest": "2f6f9599beb579c25d8a9514cbd49e0e3baed658cf89dc5811d44a71a11baea2",
+      "paramsDigest": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+      "callIndex": 0,
+      "agent": "default"
+    },
+    "recordedBy": {
+      "provider": "google.generative-ai",
+      "model": "gemini-4-hydrogen"
+    },
+    "summary": "Tapped \"All posts\" link from the #typography tag archive and returned to /articles/, showing the full article list under \"Blog\".",
+    "startPath": "/articles/tag/typography/",
+    "endPath": "/articles/",
+    "endAnchors": [
+      {
+        "role": "heading",
+        "name": "Blog"
+      },
+      {
+        "text": "Essays and notes, newest first."
+      },
+      {
+        "role": "link",
+        "name": "自由计算与长文本阅读"
+      },
+      {
+        "text": "用于固定验证中文排版尺度、搜索高亮与页面滚动锁定的测试文章。"
+      },
+      {
+        "role": "link",
+        "name": "#开源"
+      },
+      {
+        "role": "link",
+        "name": "The Unhurried Newsletter"
+      },
+      {
+        "text": "A fixed English essay for layout, search, and reading-measure checks."
+      },
+      {
+        "role": "link",
+        "name": "#reading"
+      }
+    ],
+    "goneAnchors": [
+      {
+        "role": "link",
+        "name": "All posts"
+      },
+      {
+        "role": "heading",
+        "name": "#typography"
+      },
+      {
+        "role": "document",
+        "name": "Tagged: typography · Sionrbot personal blog"
+      },
+      {
+        "text": "All posts / Tagged"
+      }
+    ],
+    "endWaitMs": 11780,
+    "keyedBy": {
+      "cacheSchema": "trace-1",
+      "policyVersion": "conservative/6",
+      "project": "ffd78b4d9e8924e36f542f16a61b1f96552e6e78ca448383684b4b51e5022f68",
+      "platform": "web",
+      "engineName": "web",
+      "engineSpiVersion": 1,
+      "appIdentity": "65de010eaeea5c4463c8639f3eae2e72cf8eeb575754c16391494ab03d72db7e",
+      "agentContextDigest": "4b9f95f3ab8b5236ac336c6b982470a23fedcb708ee6a50ccbdc3dde99dab6c5"
+    }
+  }
+}

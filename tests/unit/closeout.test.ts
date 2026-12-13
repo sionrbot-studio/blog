@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, describe, expect, it } from 'vite-plus/test';
+import { afterEach, describe, expect, test } from 'vite-plus/test';
 import {
   readBranchDivergence,
   repositoryReady,
@@ -32,10 +32,10 @@ const ready = {
 };
 
 describe('closeout repository snapshot', () => {
-  it('accepts a squash merge followed by a synchronized release commit', () => {
+  test('accepts a squash merge followed by a synchronized release commit', () => {
     expect(repositoryReady(ready)).toBe(true);
   });
-  it.each([
+  test.each([
     { localBase: 'feature-merge' },
     { remoteAfter: 'concurrent-merge' },
     { clean: false },
@@ -48,7 +48,7 @@ describe('closeout repository snapshot', () => {
   ])('rejects incomplete state %j', (change) => {
     expect(repositoryReady({ ...ready, ...change })).toBe(false);
   });
-  it('accepts an explicit ancestor check when satisfied', () => {
+  test('accepts an explicit ancestor check when satisfied', () => {
     expect(repositoryReady({ ...ready, expectedAncestorOnBase: true })).toBe(true);
     expect(repositoryReady({ ...ready, expectedAncestorOnBase: null })).toBe(true);
   });
@@ -80,7 +80,7 @@ const targetJob = (name: string, conclusion: string): ReleaseJob => ({
 });
 
 describe('explicit release run snapshot', () => {
-  it('separates dispatch candidate from workflow execution source and preserves target smoke evidence', () => {
+  test('separates dispatch candidate from workflow execution source and preserves target smoke evidence', () => {
     const jobs = [
       targetJob('prepare', 'success'),
       targetJob('pages', 'success'),
@@ -100,7 +100,7 @@ describe('explicit release run snapshot', () => {
     expect(snapshot.run.run_attempt).toBe(2);
   });
 
-  it('does not turn missing or skipped target jobs into success', () => {
+  test('does not turn missing or skipped target jobs into success', () => {
     const snapshot = releaseRunSnapshot(contentRun, [targetJob('pages', 'skipped')]);
     expect(snapshot.preparation).toBeNull();
     expect(snapshot.pages?.conclusion).toBe('skipped');
@@ -108,7 +108,7 @@ describe('explicit release run snapshot', () => {
     expect(snapshot.workers).toBeNull();
   });
 
-  it('accepts fixed software identity on push to release', () => {
+  test('accepts fixed software identity on push to release', () => {
     const snapshot = releaseRunSnapshot(
       { ...contentRun, event: 'push', display_title: `software ${candidateSha}` },
       [],
@@ -117,7 +117,7 @@ describe('explicit release run snapshot', () => {
     expect(snapshot.candidate.sha).toBe(candidateSha);
   });
 
-  it.each([
+  test.each([
     { path: '.github/workflows/ci.yml' },
     { display_title: 'content main' },
     { display_title: `software ${candidateSha}` },
@@ -129,7 +129,7 @@ describe('explicit release run snapshot', () => {
     expect(() => releaseRunSnapshot({ ...contentRun, ...change }, [])).toThrow();
   });
 
-  it('rejects ambiguous jobs rather than selecting a successful duplicate', () => {
+  test('rejects ambiguous jobs rather than selecting a successful duplicate', () => {
     expect(() =>
       releaseRunSnapshot(contentRun, [
         targetJob('pages', 'success'),
@@ -147,7 +147,7 @@ afterEach(() => {
 });
 
 describe('local main/release divergence snapshot', () => {
-  it('counts commits on each side when both local branches exist and returns null otherwise', () => {
+  test('counts commits on each side when both local branches exist and returns null otherwise', () => {
     const cwd = mkdtempSync(join(tmpdir(), 'closeout-div-'));
     tempDirs.push(cwd);
     const git = (...args: string[]) =>

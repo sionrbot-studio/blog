@@ -1,0 +1,61 @@
+{
+  "schemaVersion": "trace-1",
+  "createdAt": "2026-12-13T07:59:13.596Z",
+  "payload": {
+    "actions": [
+      {
+        "name": "tap",
+        "summary": "tap button \"切换深色模式\"",
+        "target": {
+          "role": "button",
+          "name": "切换深色模式"
+        }
+      }
+    ],
+    "executor": {
+      "name": "e2e-default-agent",
+      "version": "2"
+    },
+    "recordedFor": {
+      "testId": "tests/e2e/live/core-reading-flow.e2e.ts::core%20reading%20flow::discovers%20an%20article%20via%20search%2C%20switches%20UI%20to%20Chinese%20while%20preserving%20original%20prose%2C%20and%20reads%20in%20dark%20mode",
+      "targetId": "narrow",
+      "instructionDigest": "c8c6f1599fbf006cba988b44d47dcb31bb0c9fe392e5cb13483fc855cd061560",
+      "paramsDigest": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+      "callIndex": 0,
+      "agent": "default"
+    },
+    "recordedBy": {
+      "provider": "google.generative-ai",
+      "model": "gemini-4-hydrogen"
+    },
+    "summary": "Tapped the theme toggle button (\"切换深色模式\"), switching it to the pressed state for dark mode on /blog/zh/articles/on-rereading/.",
+    "startPath": "/blog/zh/articles/on-rereading/",
+    "endPath": "/blog/zh/articles/on-rereading/",
+    "endAnchors": [
+      {
+        "role": "button",
+        "name": "切换深色模式",
+        "states": [
+          "pressed"
+        ]
+      }
+    ],
+    "goneAnchors": [
+      {
+        "role": "button",
+        "name": "切换深色模式"
+      }
+    ],
+    "endWaitMs": 11553,
+    "keyedBy": {
+      "cacheSchema": "trace-1",
+      "policyVersion": "conservative/6",
+      "project": "ffd78b4d9e8924e36f542f16a61b1f96552e6e78ca448383684b4b51e5022f68",
+      "platform": "web",
+      "engineName": "web",
+      "engineSpiVersion": 1,
+      "appIdentity": "bcc4431a167d439c0e8e8d1c6e10f663a62d6c2439f96da7e03c377aa2cf2fe3",
+      "agentContextDigest": "4b9f95f3ab8b5236ac336c6b982470a23fedcb708ee6a50ccbdc3dde99dab6c5"
+    }
+  }
+}

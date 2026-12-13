@@ -1,20 +1,24 @@
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, relative } from 'node:path';
 import { describe, expect, test, vi } from 'vite-plus/test';
 import e2eDefaultConfig from '../../e2e.config.ts';
 import { projectRoot } from '../support/build-fixture.ts';
+import { areasFilter, prDecisionFilter } from '../support/e2e-filters.ts';
 import { contactAction, newsletterAction } from '../support/e2e-forms.ts';
 import {
+  deterministicWorkers,
   e2eCacheDir,
   e2eConfiguration,
   e2eProjectId,
+  e2eRoutingTags,
+  targetExcludeTags,
   validateE2EManifest,
   type E2EManifest,
 } from '../support/e2e-targets.ts';
 import { configureFormsConfig } from '../support/e2e-variants.ts';
-import { parseE2EArgs } from '../support/run-e2e.ts';
+import { parseE2EArgs, planTargetRuns } from '../support/run-e2e.ts';
 
 function validManifest(overrides: Partial<E2EManifest> = {}): E2EManifest {
   const mode = overrides.mode ?? 'deterministic';
@@ -84,7 +88,13 @@ describe('parseE2EArgs', () => {
         'on',
         '--cache-dir',
         '~/.cache/sionrbot-blog/e2e',
+        '--changed-since',
+        'origin/main',
+        '--timings',
+        '.e2e/timings.json',
         '--strict-cache',
+        '--fully-parallel',
+        '--step',
         '--last-failed',
         '--archive',
         '--list',
@@ -104,7 +114,13 @@ describe('parseE2EArgs', () => {
         'on',
         '--cache-dir',
         '~/.cache/sionrbot-blog/e2e',
+        '--changed-since',
+        'origin/main',
+        '--timings',
+        '.e2e/timings.json',
         '--strict-cache',
+        '--fully-parallel',
+        '--step',
         '--last-failed',
         'tests/e2e/deterministic/i18n/navigation.e2e.ts:12',
       ],
@@ -121,6 +137,8 @@ describe('parseE2EArgs', () => {
     expect(() => parseE2EArgs(['deterministic', '--variant', 'bogus'])).toThrow(/Unknown variant/);
     expect(() => parseE2EArgs(['deterministic', '--workers'])).toThrow(/Missing value/);
     expect(() => parseE2EArgs(['deterministic', '--cache-dir'])).toThrow(/Missing value/);
+    expect(() => parseE2EArgs(['deterministic', '--changed-since'])).toThrow(/Missing value/);
+    expect(() => parseE2EArgs(['deterministic', '--timings'])).toThrow(/Missing value/);
     expect(() => parseE2EArgs(['deterministic', '--cache-dir', '--strict-cache'])).toThrow(
       /Missing value/,
     );
@@ -241,6 +259,7 @@ describe('E2E replay cache configuration', () => {
       // Leave mode and strict unset so local runs stay read-write and CI uses read-only + --strict-cache.
       expect(config.cache).toEqual({ dir: e2eCacheDir });
     } finally {
+      vi.unstubAllEnvs();
       rmSync(dir, { recursive: true, force: true });
     }
   });
@@ -265,5 +284,246 @@ describe('E2E replay cache configuration', () => {
     );
     expect(committable.status).toBe(1);
     expect(committable.stdout.trim()).toBe('');
+  });
+});
+
+describe('E2E direct configs, parallelism, and test filters', () => {
+  test('unified e2e config exposes desktop and narrow targets, live tests, and default/explore agents without requiring a manifest', () => {
+    expect(e2eDefaultConfig.tests).toBe('tests/e2e/live/**/*.e2e.ts');
+    expect(e2eDefaultConfig.targets.map((target) => target.name)).toEqual(['desktop', 'narrow']);
+    expect(e2eDefaultConfig.fullyParallel).toBe(true);
+    expect(e2eDefaultConfig.workers).toBe(deterministicWorkers());
+    expect(e2eDefaultConfig.filters?.map((filter) => filter.name)).toEqual(['areas', 'decision']);
+    expect(e2eDefaultConfig.targets[0]?.app?.command?.reuseExisting).toBe(true);
+    expect(e2eDefaultConfig.targets[0]?.app?.url).toBe(e2eDefaultConfig.targets[1]?.app?.url);
+    expect(e2eDefaultConfig.agents?.default).toBeDefined();
+    expect(e2eDefaultConfig.agents?.explore?.maxSteps).toBe(40);
+  });
+
+  test('manifest config enables full parallelism for deterministic runs, concurrent AI targets, and markdown reports', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'e2e-manifest-parallel-'));
+    try {
+      const detPath = join(dir, 'det.json');
+      writeFileSync(detPath, JSON.stringify(validManifest()));
+      vi.stubEnv('E2E_RUN_MANIFEST', detPath);
+      const det = e2eConfiguration();
+      expect(det.fullyParallel).toBe(true);
+      expect(det.workers).toBe(deterministicWorkers());
+      expect(det.reporters).toEqual(['list', 'junit', 'markdown']);
+      expect(det.filters?.map((filter) => filter.name)).toEqual(['areas', 'decision']);
+
+      const aiPath = join(dir, 'ai.json');
+      writeFileSync(aiPath, JSON.stringify(validManifest({ mode: 'ai', variant: 'rendering' })));
+      vi.stubEnv('E2E_RUN_MANIFEST', aiPath);
+      const ai = e2eConfiguration();
+      expect(ai.fullyParallel).toBe(false);
+      expect(ai.workers).toBe(2);
+    } finally {
+      vi.unstubAllEnvs();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test('areasFilter scopes search changes, keeps unmapped changes open, and tracks direct snapshot edits', async () => {
+    const candidates = [
+      {
+        id: 'search::finds',
+        file: 'tests/e2e/deterministic/default/search.e2e.ts',
+        titlePath: ['finds'],
+        tags: [],
+      },
+      {
+        id: 'theme::toggles',
+        file: 'tests/e2e/deterministic/default/theme.e2e.ts',
+        titlePath: ['toggles'],
+        tags: [],
+      },
+      {
+        id: 'visual::light',
+        file: 'tests/e2e/deterministic/rendering/visual.e2e.ts',
+        titlePath: ['rendering visual baselines', 'light'],
+        tags: ['visual'],
+      },
+    ];
+    const makeContext = (files: readonly string[]) => ({
+      projectRoot,
+      changes: { base: 'a'.repeat(40), root: projectRoot, files },
+      signal: AbortSignal.timeout(5_000),
+      log: () => {},
+      redact: (text: string) => text,
+    });
+
+    const searchOnly = await areasFilter.filter(candidates, makeContext(['src/scripts/search.ts']));
+    expect(searchOnly.relevance).toEqual({ 'search::finds': 1 });
+    expect(Object.keys(searchOnly.exclude)).toEqual(['theme::toggles', 'visual::light']);
+
+    const snapshotOnly = await areasFilter.filter(
+      candidates,
+      makeContext(['tests/e2e/deterministic/rendering/visual.e2e.ts-snapshots/specimen-light.png']),
+    );
+    expect(snapshotOnly.relevance).toEqual({ 'visual::light': 1 });
+    expect(Object.keys(snapshotOnly.exclude)).toEqual(['search::finds', 'theme::toggles']);
+
+    const docsOnly = await areasFilter.filter(
+      candidates,
+      makeContext(['README.md', 'tests/unit/posts.test.ts']),
+    );
+    expect(Object.keys(docsOnly.exclude)).toEqual([
+      'search::finds',
+      'theme::toggles',
+      'visual::light',
+    ]);
+
+    const globalCss = await areasFilter.filter(
+      candidates,
+      makeContext(['src/styles/global.css', 'src/scripts/search.ts']),
+    );
+    expect(globalCss.exclude).toEqual({});
+    expect(globalCss.relevance).toEqual({ 'search::finds': 1 });
+    expect(globalCss.note).toContain('src/styles/global.css');
+  });
+
+  test('prDecisionFilter fails open without GOOGLE_GENERATIVE_AI_API_KEY and short-circuits empty candidate sets', async () => {
+    const context = {
+      projectRoot,
+      changes: { base: 'a'.repeat(40), root: projectRoot, files: ['src/styles/global.css'] },
+      signal: AbortSignal.timeout(5_000),
+      log: () => {},
+      redact: (text: string) => text,
+    };
+    expect(await prDecisionFilter.filter([], context)).toEqual({ exclude: {} });
+
+    vi.stubEnv('GOOGLE_GENERATIVE_AI_API_KEY', '');
+    try {
+      const result = await prDecisionFilter.filter(
+        [
+          {
+            id: 'theme::toggles',
+            file: 'tests/e2e/deterministic/default/theme.e2e.ts',
+            titlePath: ['toggles'],
+            tags: [],
+          },
+        ],
+        context,
+      );
+      expect(result.exclude).toEqual({});
+      expect(result.note).toContain('GOOGLE_GENERATIVE_AI_API_KEY');
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+});
+
+function listDeterministicSpecs(dir: string): string[] {
+  const files: string[] = [];
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const full = join(dir, entry.name);
+    if (entry.isDirectory()) files.push(...listDeterministicSpecs(full));
+    else if (entry.isFile() && entry.name.endsWith('.e2e.ts')) files.push(full);
+  }
+  return files.toSorted();
+}
+
+describe('deterministic target tag routing and spec guardrails', () => {
+  test('planTargetRuns attaches target exclude tags without splitting single-target runs', () => {
+    expect(planTargetRuns('deterministic', ['--target', 'desktop', '--strict-cache'])).toEqual([
+      {
+        key: 'desktop',
+        targets: ['desktop'],
+        excludeTags: targetExcludeTags.desktop,
+        args: ['--strict-cache', '--target', 'desktop', '--exclude-tag', 'narrow-only'],
+      },
+    ]);
+    expect(planTargetRuns('deterministic', ['--target', 'narrow'])).toEqual([
+      {
+        key: 'narrow',
+        targets: ['narrow'],
+        excludeTags: targetExcludeTags.narrow,
+        args: ['--target', 'narrow', '--exclude-tag', 'desktop-only,desktop-or-webkit'],
+      },
+    ]);
+    expect(planTargetRuns('deterministic', ['--target', 'webkit'])).toEqual([
+      {
+        key: 'webkit',
+        targets: ['webkit'],
+        excludeTags: targetExcludeTags.webkit,
+        args: ['--target', 'webkit', '--exclude-tag', 'desktop-only'],
+      },
+    ]);
+  });
+
+  test('planTargetRuns splits multi-target deterministic runs with auto --pass-with-no-tests except in list or ai modes', () => {
+    expect(
+      planTargetRuns('deterministic', ['--target', 'desktop,narrow', '--retries', '0']),
+    ).toEqual([
+      {
+        key: 'desktop',
+        targets: ['desktop'],
+        excludeTags: targetExcludeTags.desktop,
+        args: [
+          '--retries',
+          '0',
+          '--target',
+          'desktop',
+          '--exclude-tag',
+          'narrow-only',
+          '--pass-with-no-tests',
+        ],
+      },
+      {
+        key: 'narrow',
+        targets: ['narrow'],
+        excludeTags: targetExcludeTags.narrow,
+        args: [
+          '--retries',
+          '0',
+          '--target',
+          'narrow',
+          '--exclude-tag',
+          'desktop-only,desktop-or-webkit',
+          '--pass-with-no-tests',
+        ],
+      },
+    ]);
+
+    const listPlan = planTargetRuns('deterministic', ['--target', 'desktop,narrow'], {
+      list: true,
+    });
+    expect(listPlan.every((run) => !run.args.includes('--pass-with-no-tests'))).toBe(true);
+
+    expect(planTargetRuns('ai', ['--target', 'desktop,narrow'])).toEqual([
+      {
+        key: 'all',
+        targets: [],
+        excludeTags: [],
+        args: ['--target', 'desktop,narrow'],
+      },
+    ]);
+  });
+
+  test('every deterministic E2E spec declares a top-level describe and avoids sniffing or raw fetch', () => {
+    const specs = listDeterministicSpecs(join(projectRoot, 'tests/e2e/deterministic'));
+    expect(specs.length).toBeGreaterThanOrEqual(12);
+    const knownRouting = new Set<string>(e2eRoutingTags);
+
+    for (const file of specs) {
+      const rel = relative(projectRoot, file);
+      const source = readFileSync(file, 'utf8');
+      expect(source, `${rel} must wrap tests in a top-level describe`).toMatch(/^describe\(/m);
+      expect(source, `${rel} must not use legacy SEARCH_TEST_BASE`).not.toContain(
+        'SEARCH_TEST_BASE',
+      );
+      expect(source, `${rel} must not sniff viewportWidth`).not.toMatch(/\bviewportWidth\s*\(/);
+      expect(source, `${rel} must not sniff navigator.userAgent`).not.toContain(
+        'navigator.userAgent',
+      );
+      expect(source, `${rel} must use the request fixture instead of raw fetch`).not.toMatch(
+        /(?<!\.)\bfetch\s*\(/,
+      );
+
+      for (const [, tag] of source.matchAll(/['"]([\w-]+-only|desktop-or-webkit)['"]/g)) {
+        expect(knownRouting.has(tag!), `${rel} uses unknown routing tag: ${tag}`).toBe(true);
+      }
+    }
   });
 });

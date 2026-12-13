@@ -1,7 +1,7 @@
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, describe, expect, it, vi } from 'vite-plus/test';
+import { afterEach, describe, expect, test, vi } from 'vite-plus/test';
 import { checkLivePages } from '../../scripts/check-live-pages.ts';
 
 const source = 'https://sionrbot-studio.github.io/blog/';
@@ -31,7 +31,7 @@ async function mirrorFixture() {
 }
 
 describe('live Pages release verification', () => {
-  it('verifies the current release on the organization deployment URL', async () => {
+  test('verifies the current release on the organization deployment URL', async () => {
     const fetchMock = vi.fn(async () => new Response(marker));
     vi.stubGlobal('fetch', fetchMock);
     await checkLivePages('source', source, identity);
@@ -41,7 +41,7 @@ describe('live Pages release verification', () => {
     );
   });
 
-  it.each([
+  test.each([
     ['source', source],
     ['personal', personal],
   ] as const)('rejects an old marker with HTTP 200 on %s', async (target, url) => {
@@ -53,7 +53,7 @@ describe('live Pages release verification', () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
-  it('rejects the personal URL in source mode before sending a request', async () => {
+  test('rejects the personal URL in source mode before sending a request', async () => {
     const fetchMock = vi.fn();
     vi.stubGlobal('fetch', fetchMock);
     await expect(checkLivePages('source', personal, identity)).rejects.toThrow(
@@ -62,7 +62,7 @@ describe('live Pages release verification', () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it('rejects a marker redirect', async () => {
+  test('rejects a marker redirect', async () => {
     const fetchMock = vi.fn(async () => Response.redirect(new URL('release-id.txt', personal)));
     vi.stubGlobal('fetch', fetchMock);
     await expect(checkLivePages('source', source, identity)).rejects.toThrow(
@@ -71,7 +71,7 @@ describe('live Pages release verification', () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
-  it.each(['none', 'rss.xml', 'articles/freedom/'])(
+  test.each(['none', 'rss.xml', 'articles/freedom/'])(
     'verifies matching personal contents and rejects a mismatch in %s',
     async (mismatch) => {
       const env = await mirrorFixture();

@@ -257,11 +257,11 @@
   .prose li:not(:where(.not-prose, .not-prose *))::marker {
     color: var(--color-muted);
   }
-  .prose .contains-task-list {
+  .prose .contains-task-list:not(:where(.not-prose, .not-prose *)) {
     list-style: none;
     padding-left: 0;
   }
-  .prose .task-list-item input[type='checkbox'] {
+  .prose .task-list-item input[type='checkbox']:not(:where(.not-prose, .not-prose *)) {
     margin-right: 0.5em;
     accent-color: var(--color-primary);
   }
@@ -302,7 +302,7 @@
   }
   /* The scroll is on the wrapper (src/…/table-scroll.ts): a table set to display: block
      is no longer read out as a table. */
-  .prose .table-scroll {
+  .prose .table-scroll:not(:where(.not-prose, .not-prose *)) {
     max-width: 100%;
     overflow-x: auto;
   }

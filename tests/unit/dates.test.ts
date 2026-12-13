@@ -1,9 +1,9 @@
-import { describe, expect, it } from 'vite-plus/test';
+import { describe, expect, test } from 'vite-plus/test';
 import { formatDate } from '../../src/utils/posts';
 
 // Run this file in separate TZ processes; each assertion checks the actual returned string.
 describe('formatDate', () => {
-  it.each([
+  test.each([
     ['2026-01-01T00:00:00Z', 'January 1, 2026'],
     ['2026-12-31T23:59:59Z', 'December 31, 2026'],
     ['2026-01-01T00:30:00+08:00', 'December 31, 2025'],
@@ -12,11 +12,11 @@ describe('formatDate', () => {
     expect(formatDate(new Date(input), 'en-US')).toBe(expected);
   });
 
-  it('uses the requested locale', () => {
+  test('uses the requested locale', () => {
     expect(formatDate(new Date('2026-01-02T00:00:00Z'), 'en-GB')).toBe('2 January 2026');
   });
 
-  it('formats Chinese UI dates in UTC, including the route alias', () => {
+  test('formats Chinese UI dates in UTC, including the route alias', () => {
     const date = new Date('2026-01-01T00:30:00+08:00');
     expect(formatDate(date, 'zh-Hans')).toBe('2025年12月31日');
     expect(formatDate(date, 'zh')).toBe('2025年12月31日');

@@ -1,0 +1,95 @@
+{
+  "schemaVersion": "trace-1",
+  "createdAt": "2026-12-13T08:04:05.074Z",
+  "payload": {
+    "actions": [
+      {
+        "name": "type",
+        "summary": "type \"ada@example.test\" into textbox \"Email address\" in \"Contact\"",
+        "target": {
+          "role": "textbox",
+          "name": "Email address",
+          "within": "Contact"
+        },
+        "value": "ada@example.test"
+      },
+      {
+        "name": "tap",
+        "summary": "tap button \"Send message\" in \"Contact\"",
+        "target": {
+          "role": "button",
+          "name": "Send message",
+          "within": "Contact"
+        }
+      }
+    ],
+    "executor": {
+      "name": "e2e-default-agent",
+      "version": "2"
+    },
+    "recordedFor": {
+      "testId": "tests/e2e/deterministic/configured-forms/submission.e2e.ts::configured%20forms%20submission::submits%20the%20exact%20native%20POST%20after%20correcting%20a%20rejected%20contact%20form",
+      "targetId": "webkit",
+      "instructionDigest": "382c4fefbed7d810a688d3fe2e14ec4f4f0e12577a985d7fdc47e93e58eadef7",
+      "paramsDigest": "a8ce73f1b3fb9be6b7e9f25f24fd98488b01c03d3ae4428f8b5b8c5782e906ff",
+      "callIndex": 0,
+      "agent": "default"
+    },
+    "recordedBy": {
+      "provider": "google.generative-ai",
+      "model": "gemini-4-hydrogen"
+    },
+    "summary": "Replaced the email address with ada@example.test and clicked Send message to submit the contact form.",
+    "startPath": "/contact/",
+    "endPath": "http://127.0.0.1:54321/contact",
+    "endAnchors": [
+      {
+        "role": "heading",
+        "name": "Intercepted form submission"
+      }
+    ],
+    "goneAnchors": [
+      {
+        "role": "link",
+        "name": "Skip to content"
+      },
+      {
+        "text": "Sionrbot personal blog"
+      },
+      {
+        "role": "button",
+        "name": "Toggle dark mode"
+      },
+      {
+        "name": "Language"
+      },
+      {
+        "role": "link",
+        "name": "Blog"
+      },
+      {
+        "role": "link",
+        "name": "About"
+      },
+      {
+        "role": "link",
+        "name": "Contact"
+      },
+      {
+        "role": "button",
+        "name": "Search"
+      }
+    ],
+    "endWaitMs": 10175,
+    "keyedBy": {
+      "cacheSchema": "trace-1",
+      "policyVersion": "conservative/6",
+      "project": "ffd78b4d9e8924e36f542f16a61b1f96552e6e78ca448383684b4b51e5022f68",
+      "platform": "web",
+      "engineName": "web",
+      "engineSpiVersion": 1,
+      "appIdentity": "ba073c88f4047342502fc1c6df71a30660837a04d4944da0f2eb53a3968ddfa9",
+      "agentContextDigest": "4b9f95f3ab8b5236ac336c6b982470a23fedcb708ee6a50ccbdc3dde99dab6c5"
+    }
+  }
+}

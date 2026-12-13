@@ -2,7 +2,7 @@ import { createRequire } from 'node:module';
 import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { describe, expect, it } from 'vite-plus/test';
+import { describe, expect, test } from 'vite-plus/test';
 import { ESLint } from 'eslint';
 import { parseForESLint } from '@typescript-eslint/parser';
 
@@ -33,16 +33,29 @@ type Matcher = { match: (path: string, partial?: boolean) => boolean; pattern: s
 type MatcherModule = {
   Minimatch: new (pattern: string, options?: MatchOptions) => Matcher;
   minimatch: (path: string, pattern: string, options?: MatchOptions) => boolean;
+  escape: (pattern: string, options?: { windowsPathsNoEscape?: boolean }) => string;
 };
 
 describe.each(consumers)('minimatch used by %s', (_name, consumerRequire) => {
-  const { Minimatch, minimatch } = consumerRequire('minimatch') as MatcherModule;
+  const { Minimatch, minimatch, escape } = consumerRequire('minimatch') as MatcherModule;
 
-  it('resolves the reviewed safe version on this dependency edge', () => {
-    expect(consumerRequire('minimatch/package.json').version).toBe('11.0.5');
+  test('resolves the reviewed safe version on this dependency edge', () => {
+    expect(consumerRequire('minimatch/package.json').version).toBe('11.0.10');
   });
 
-  it('rejects globstar-parent amplification beyond the configured limit', () => {
+  test('escapes leading negation, comments, and backslashes safely across brace expansion', () => {
+    for (const literal of ['!secret.txt', '#notes.md']) {
+      const escaped = escape(literal);
+      expect(minimatch(literal, escaped)).toBe(true);
+      expect(minimatch('other.txt', escaped)).toBe(false);
+    }
+
+    const escapedWithBraces = `${escape('x\\*')}.{js,ts}`;
+    expect(minimatch('x\\*.ts', escapedWithBraces)).toBe(true);
+    expect(minimatch('x\\other.ts', escapedWithBraces)).toBe(false);
+  });
+
+  test('rejects globstar-parent amplification beyond the configured limit', () => {
     // Small even on the vulnerable version: 32 patterns instead of the allowed 8.
     for (const prefix of ['', 'src/']) {
       const pattern = prefix + Array(5).fill('**/../a/b').join('/');
@@ -52,7 +65,7 @@ describe.each(consumers)('minimatch used by %s', (_name, consumerRequire) => {
     }
   });
 
-  it('preserves legitimate optimized matches below the limit', () => {
+  test('preserves legitimate optimized matches below the limit', () => {
     const matcher = new Minimatch('**/../a/b/**/../c/d', {
       optimizationLevel: 2,
       braceExpandMax: 8,
@@ -62,7 +75,7 @@ describe.each(consumers)('minimatch used by %s', (_name, consumerRequire) => {
     expect(matcher.match('x/a/b/y/c/other')).toBe(false);
   });
 
-  it('preserves the options used by linting and release tooling', () => {
+  test('preserves the options used by linting and release tooling', () => {
     const matcher = new Minimatch('src/**/*.{ts,js}', { dot: true });
     expect(matcher.pattern).toBe('src/**/*.{ts,js}');
     expect(matcher.match('src/nested', true)).toBe(true);
@@ -77,7 +90,7 @@ describe.each(consumers)('minimatch used by %s', (_name, consumerRequire) => {
   });
 });
 
-it('keeps ESLint glob traversal, dotfiles and negated ignores working', async () => {
+test('keeps ESLint glob traversal, dotfiles and negated ignores working', async () => {
   const cwd = await mkdtemp(join(tmpdir(), 'minimatch-eslint-'));
   try {
     const selected = ['src/nested/file.js', 'src/.config.js', 'src/generated/keep.js'];
@@ -103,7 +116,7 @@ it('keeps ESLint glob traversal, dotfiles and negated ignores working', async ()
   }
 });
 
-it('keeps TypeScript ESLint default-project glob matching working', async () => {
+test('keeps TypeScript ESLint default-project glob matching working', async () => {
   const cwd = await mkdtemp(join(tmpdir(), 'minimatch-parser-'));
   try {
     await writeFile(join(cwd, 'tsconfig.json'), '{"compilerOptions":{"strict":true}}');
@@ -119,7 +132,7 @@ it('keeps TypeScript ESLint default-project glob matching working', async () => 
   }
 });
 
-it('keeps release-please glob lookup and path-prefix stripping working without network access', async () => {
+test('keeps release-please glob lookup and path-prefix stripping working without network access', async () => {
   const { BranchFileCache } = releaseRequire('@google-automations/git-file-utils') as {
     BranchFileCache: {
       prototype: {

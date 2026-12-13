@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vite-plus/test';
+import { describe, expect, test } from 'vite-plus/test';
 import { postHref, tagHref, tagSlug, type Post } from '../../src/utils/posts';
 
 const post = {
@@ -15,7 +15,7 @@ const post = {
 } satisfies Post;
 
 describe('post and tag links', () => {
-  it.each([
+  test.each([
     ['Reading', 'reading'],
     ['  Slow Reading  ', 'slow-reading'],
     ['Slow\t \nReading', 'slow-reading'],
@@ -25,11 +25,11 @@ describe('post and tag links', () => {
     expect(tagSlug(tag)).toBe(slug);
   });
 
-  it('links to the normalized tag route with a trailing slash', () => {
+  test('links to the normalized tag route with a trailing slash', () => {
     expect(tagHref('  Slow   Reading ')).toBe('/articles/tag/slow-reading/');
   });
 
-  it('preserves the content entry id in the article route', () => {
+  test('preserves the content entry id in the article route', () => {
     expect(postHref(post)).toBe('/articles/notes/a-reading-list/');
   });
 });

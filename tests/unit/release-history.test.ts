@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vite-plus/test';
+import { describe, expect, test, vi } from 'vite-plus/test';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -58,7 +58,7 @@ function historyFixture() {
 }
 
 describe('retired candidate history discovery', () => {
-  it('uses the public release boundary and an explicit later version through real Manifest discovery', async () => {
+  test('uses the public release boundary and an explicit later version through real Manifest discovery', async () => {
     const fixture = historyFixture();
     const manifest = await Manifest.fromManifest(fixture.github, 'release');
     await prepareReleaseManifest(fixture.github, manifest, fixture.api, {
@@ -82,7 +82,7 @@ describe('retired candidate history discovery', () => {
     expect(JSON.parse(manifestUpdate.updater.updateContent('{".":"1.8.3"}'))['.']).toBe('1.8.4');
     expect(fixture.boundary.createPullRequest).not.toHaveBeenCalled();
   });
-  it('leaves a merged pending candidate untouched and blocks ordinary refresh after retirement', async () => {
+  test('leaves a merged pending candidate untouched and blocks ordinary refresh after retirement', async () => {
     const fixture = historyFixture();
     const manifest = await Manifest.fromManifest(fixture.github, 'release');
     const pending = { labels: ['autorelease: pending'] };
@@ -104,7 +104,7 @@ describe('retired candidate history discovery', () => {
     expect(fixture.boundary.createPullRequest).not.toHaveBeenCalled();
   });
 
-  it('keeps published-version maintenance on its existing boundary', async () => {
+  test('keeps published-version maintenance on its existing boundary', async () => {
     const fixture = historyFixture();
     vi.spyOn(fixture.api, 'release').mockResolvedValue({
       id: 2,
@@ -118,7 +118,7 @@ describe('retired candidate history discovery', () => {
     expect(manifest.repositoryConfig['.']!.releaseAs).toBeUndefined();
   });
 
-  it.each(['1.8.2', '1.8.3', '1.8.4-beta.1'])(
+  test.each(['1.8.2', '1.8.3', '1.8.4-beta.1'])(
     'rejects next version %s rather than reusing a retired version',
     async (releaseAs) => {
       const fixture = historyFixture();
@@ -132,7 +132,7 @@ describe('retired candidate history discovery', () => {
     },
   );
 
-  it.each(['draft', 'tag-mismatch', 'missing-history', 'existing-next'])(
+  test.each(['draft', 'tag-mismatch', 'missing-history', 'existing-next'])(
     'rejects an unsafe recovery boundary: %s',
     async (condition) => {
       const fixture = historyFixture();
@@ -153,7 +153,7 @@ describe('retired candidate history discovery', () => {
       expect(manifest.releasedVersions['.']!.toString()).toBe('1.8.3');
     },
   );
-  it.each(['draft', 'tag'])(
+  test.each(['draft', 'tag'])(
     'requires separate reconciliation when the unpublished manifest version has a %s',
     async (condition) => {
       const fixture = historyFixture();
@@ -182,7 +182,7 @@ describe('retired candidate history discovery', () => {
     },
   );
 
-  it('rejects a public recovery base that is not the latest stable release', async () => {
+  test('rejects a public recovery base that is not the latest stable release', async () => {
     const fixture = historyFixture();
     vi.spyOn(fixture.api, 'latest').mockResolvedValue({
       id: 2,
@@ -200,7 +200,7 @@ describe('retired candidate history discovery', () => {
     expect(manifest.releasedVersions['.']!.toString()).toBe('1.8.3');
   });
 
-  it('does not configure explicit recovery while a merged candidate is still pending', async () => {
+  test('does not configure explicit recovery while a merged candidate is still pending', async () => {
     const fixture = historyFixture();
     vi.spyOn(fixture.github, 'pullRequestIterator').mockImplementation(
       async function* (branch, state) {
@@ -221,7 +221,7 @@ describe('retired candidate history discovery', () => {
     expect(fixture.boundary.createPullRequest).not.toHaveBeenCalled();
   });
 
-  it('preserves the initial inherited-theme bootstrap without requiring a public project release', async () => {
+  test('preserves the initial inherited-theme bootstrap without requiring a public project release', async () => {
     const fixture = historyFixture();
     const releaseRead = vi.spyOn(fixture.api, 'release');
     const manifest = await Manifest.fromManifest(fixture.github, 'release');
@@ -232,7 +232,7 @@ describe('retired candidate history discovery', () => {
     expect(manifest.releasedVersions['.']).toBeUndefined();
     expect(releaseRead).not.toHaveBeenCalled();
   });
-  it.each(['draft', 'prerelease'])(
+  test.each(['draft', 'prerelease'])(
     'rejects a recovery base whose REST Release is marked %s',
     async (state) => {
       const fixture = historyFixture();
@@ -254,7 +254,7 @@ describe('retired candidate history discovery', () => {
   );
 });
 
-it('discovers two promoted batches and a hotfix without repeating back-merged release history', async () => {
+test('discovers two promoted batches and a hotfix without repeating back-merged release history', async () => {
   const cwd = mkdtempSync(join(tmpdir(), 'release-history-'));
   const git = (...args: string[]) => execFileSync('git', args, { cwd, encoding: 'utf8' }).trim();
   const commit = (message: string) => {
@@ -346,7 +346,7 @@ it('discovers two promoted batches and a hotfix without repeating back-merged re
   }
 });
 
-it('supports direct content/* on release alongside unpromoted ci/deps on main, followed by back-merge and software promotion', async () => {
+test('supports direct content/* on release alongside unpromoted ci/deps on main, followed by back-merge and software promotion', async () => {
   const cwd = mkdtempSync(join(tmpdir(), 'release-content-direct-'));
   const git = (...args: string[]) => execFileSync('git', args, { cwd, encoding: 'utf8' }).trim();
   const put = (path: string, content: string) => {

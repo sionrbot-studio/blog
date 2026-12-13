@@ -70,7 +70,7 @@ jobs:
                 return;
               }
               if (!conventional.test(queued.title)) {
-                core.setFailed('Use a Conventional Commit title, e.g. feat: add search, fix: correct dates, or content: publish an article. See docs/releasing.md.');
+                core.setFailed('Use a Conventional Commit title, e.g. feat: add search, fix: correct dates, or content: publish an article.');
               }
               return;
             }
@@ -80,7 +80,7 @@ jobs:
             const baseRef = pr.base?.ref ?? '';
             const headRef = pr.head?.ref ?? '';
             if (!conventional.test(title)) {
-              core.setFailed('Use a Conventional Commit title, e.g. feat: add search, fix: correct dates, or content: publish an article. See docs/releasing.md.');
+              core.setFailed('Use a Conventional Commit title, e.g. feat: add search, fix: correct dates, or content: publish an article.');
               return;
             }
             if (baseRef === 'release') {

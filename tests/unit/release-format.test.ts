@@ -1,4 +1,4 @@
-import { afterEach, expect, it, vi } from 'vite-plus/test';
+import { afterEach, expect, test, vi } from 'vite-plus/test';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -31,7 +31,7 @@ ${corruptJson ? `writeFileSync(args.at(-1), '[WARN] corrupted JSON');\nprocess.e
   return launcher;
 }
 
-it('keeps successful launcher diagnostics out of JSON and Markdown updates', () => {
+test('keeps successful launcher diagnostics out of JSON and Markdown updates', () => {
   const launcher = noisyLauncher();
   expect(formatReleaseFile('package.json', '{"name":"example","version":"1.8.4"}', launcher)).toBe(
     '{\n  "name": "example",\n  "version": "1.8.4"\n}\n',
@@ -44,32 +44,32 @@ it('keeps successful launcher diagnostics out of JSON and Markdown updates', () 
   );
 });
 
-it('rejects invalid JSON instead of returning an apparently successful update', () => {
+test('rejects invalid JSON instead of returning an apparently successful update', () => {
   expect(() => formatReleaseFile('package.json', '{broken')).toThrow(/format release update/);
 });
 
-it('rejects invalid JSON output even when the formatter exits successfully', () => {
+test('rejects invalid JSON output even when the formatter exits successfully', () => {
   const launcher = noisyLauncher(undefined, true);
   expect(() => formatReleaseFile('package.json', '{"version":"1.8.4"}', launcher)).toThrow(
     /format release update/,
   );
 });
 
-it('rejects a failed formatter even when it prints stdout', () => {
+test('rejects a failed formatter even when it prints stdout', () => {
   const launcher = noisyLauncher(2);
   expect(() => formatReleaseFile('CHANGELOG.md', '# Changelog\n', launcher)).toThrow(
     /format release update/,
   );
 });
 
-it('leaves unsupported updates untouched', () => {
+test('leaves unsupported updates untouched', () => {
   const launcher = noisyLauncher(2);
   expect(formatReleaseFile('pnpm-lock.yaml', 'lockfileVersion: 9\n', launcher)).toBe(
     'lockfileVersion: 9\n',
   );
 });
 
-it('formats with the installed project tool when no global vp is on PATH', () => {
+test('formats with the installed project tool when no global vp is on PATH', () => {
   vi.stubEnv('PATH', '/usr/bin:/bin');
   expect(formatReleaseFile('package.json', '{"version":"1.8.4"}')).toBe(
     '{\n  "version": "1.8.4"\n}\n',

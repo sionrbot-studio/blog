@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
-import { afterEach, describe, expect, it } from 'vite-plus/test';
+import { afterEach, describe, expect, test } from 'vite-plus/test';
 import {
   checkContentHistory,
   isContentChange,
@@ -45,7 +45,7 @@ function repository() {
 }
 
 describe('content scope', () => {
-  it.each([
+  test.each([
     'src/content/blog/post.md',
     'src/content/blog/nested/post.mdx',
     'src/assets/content/photo.avif',
@@ -53,7 +53,7 @@ describe('content scope', () => {
   ])('allows %s', (path) => {
     expect(isContentChange({ ...modified, path })).toBe(true);
   });
-  it.each([
+  test.each([
     'src/config.ts',
     'src/assets/logo.svg',
     'src/assets/content/icon.svg',
@@ -64,7 +64,7 @@ describe('content scope', () => {
   ])('rejects %s', (path) => {
     expect(isContentChange({ ...modified, path })).toBe(false);
   });
-  it('rejects fixed-page creation/deletion, links and submodules on either side', () => {
+  test('rejects fixed-page creation/deletion, links and submodules on either side', () => {
     for (const change of [
       { ...modified, path: 'src/content/pages/about.mdx', status: 'A', beforeMode: '000000' },
       { ...modified, path: 'src/content/pages/about.mdx', status: 'D', afterMode: '000000' },
@@ -75,7 +75,7 @@ describe('content scope', () => {
     ])
       expect(isContentChange(change)).toBe(false);
   });
-  it('allows restoring the baseline but not notices alone', () => {
+  test('allows restoring the baseline but not notices alone', () => {
     expect(() => validateContentChanges([])).not.toThrow();
     expect(() => validateContentChanges([{ ...modified, path: 'THIRD-PARTY-NOTICES.md' }])).toThrow(
       'Notices alone',
@@ -84,7 +84,7 @@ describe('content scope', () => {
       validateContentChanges([modified, { ...modified, path: 'THIRD-PARTY-NOTICES.md' }]),
     ).not.toThrow();
   });
-  it('fails closed on truncated or unsupported raw records', () => {
+  test('fails closed on truncated or unsupported raw records', () => {
     expect(() => parseContentDiff(':100644')).toThrow();
     expect(() =>
       parseContentDiff(':100644 100644 ' + 'a'.repeat(40) + ' ' + 'b'.repeat(40) + ' R100\0a\0b\0'),
@@ -93,7 +93,7 @@ describe('content scope', () => {
 });
 
 describe('cumulative git qualification', () => {
-  it('accepts sequential content changes, deletion and a full return to the software baseline', () => {
+  test('accepts sequential content changes, deletion and a full return to the software baseline', () => {
     const r = repository();
     r.put('src/content/blog/post.mdx', 'Article');
     const first = r.commit();
@@ -108,7 +108,7 @@ describe('cumulative git qualification', () => {
     rmSync(join(r.cwd, 'src/assets/content/photo.png'));
     expect(() => checkContentHistory(r.cwd, r.baseline, r.commit())).not.toThrow();
   });
-  it('catches a software change hidden before the final content commit and a rename into content', () => {
+  test('catches a software change hidden before the final content commit and a rename into content', () => {
     const r = repository();
     r.put('src/config.ts', 'export const changed = true;');
     r.commit();
@@ -118,7 +118,7 @@ describe('cumulative git qualification', () => {
     r.git('mv', 'src/config.ts', 'src/content/blog/moved.md');
     expect(() => checkContentHistory(r.cwd, beforeMove, r.commit())).toThrow('src/config.ts');
   });
-  it('rejects symlink content and disconnected or missing history', () => {
+  test('rejects symlink content and disconnected or missing history', () => {
     const r = repository();
     mkdirSync(join(r.cwd, 'src/content/blog'), { recursive: true });
     symlinkSync('../../../package.json', join(r.cwd, 'src/content/blog/link.md'));

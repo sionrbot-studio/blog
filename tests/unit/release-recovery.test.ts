@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vite-plus/test';
+import { describe, expect, test, vi } from 'vite-plus/test';
 import { GitHub, Manifest } from 'release-please';
 import { Node } from 'release-please/build/src/strategies/node.js';
 import { parseConventionalCommits } from 'release-please/build/src/commit.js';
@@ -64,7 +64,7 @@ async function recoveryFixture(labels: string[]) {
 }
 
 describe('version tool recovery', () => {
-  it('blocks a new version while the merged unpublished candidate remains pending, then permits explicit retirement', async () => {
+  test('blocks a new version while the merged unpublished candidate remains pending, then permits explicit retirement', async () => {
     const fixture = await recoveryFixture(['autorelease: pending']);
     await expect(fixture.manifest.createPullRequests()).resolves.toEqual([]);
     expect(fixture.createPullRequest).not.toHaveBeenCalled();
@@ -81,7 +81,7 @@ describe('version tool recovery', () => {
     expect(request.labels).toContain('autorelease: pending');
   });
 
-  it('prepares a subsequent fix after publication without changing the old PR or invoking history writes', async () => {
+  test('prepares a subsequent fix after publication without changing the old PR or invoking history writes', async () => {
     const fixture = await recoveryFixture(['autorelease: tagged']);
     const before = structuredClone(fixture.old);
     await expect(fixture.manifest.createPullRequests()).resolves.toHaveLength(1);

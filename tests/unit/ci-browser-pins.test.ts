@@ -29,8 +29,12 @@ describe('Playwright CI/Release pins stay synchronized', () => {
     const warmCacheImage = extractPlaywrightImage(
       readRepoFile('.github/workflows/warm-ci-cache.yml'),
     );
+    const snapshotsImage = extractPlaywrightImage(
+      readRepoFile('.github/workflows/update-snapshots.yml'),
+    );
 
     expect(releaseImage).toBe(warmCacheImage);
+    expect(releaseImage).toBe(snapshotsImage);
     expect(parsePlaywrightImageVersion(releaseImage)).toBe(lockedVersion);
     expect(scriptVersion).toBe(lockedVersion);
   });

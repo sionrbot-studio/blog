@@ -28,6 +28,7 @@ Chemistry $\ce{H2O}$.
 - [x] Read the article
 - [ ] Subscribe later
 `,
+    long: Array.from({ length: 450 }, (_, index) => `word${index}`).join(' '),
   };
   for (const format of formats) {
     for (const [kind, body] of Object.entries(bodies)) {
@@ -105,5 +106,16 @@ test.each(formats)(
     ]);
     expect(checkboxes.eq(0).attr('checked')).toBeDefined();
     expect(checkboxes.eq(1).attr('checked')).toBeUndefined();
+  },
+);
+
+test.each(formats)(
+  'MD-03: %s displays reading time from plugin frontmatter without KaTeX HTML inflation',
+  async (format) => {
+    const mathPage = await readHtml(fixture.dist, `/articles/math-${format}/`);
+    expect(mathPage('article > header > p').first().text()).toContain('1 min read');
+
+    const longPage = await readHtml(fixture.dist, `/articles/long-${format}/`);
+    expect(longPage('article > header > p').first().text()).toContain('3 min read');
   },
 );

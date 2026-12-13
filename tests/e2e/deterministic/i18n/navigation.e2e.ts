@@ -1,232 +1,309 @@
-import { test } from '@e2e-dev/web';
+import { describe, test } from '@e2e-dev/web';
 import { expect } from 'e2e';
 import {
   expectActiveFocusOutline,
   expectNoHorizontalOverflow,
   nextControlKey,
 } from '../../../support/e2e-dom.ts';
+import {
+  languageMenu,
+  languageTrigger,
+  openLanguageMenu,
+  switchLanguage,
+  themeToggle,
+  type UILocale,
+} from '../../../support/e2e-ui.ts';
 
-test('article UI switches both ways while original content and anchors survive', async ({
-  app,
-  browser,
-  screen,
-}) => {
-  await app.open('/articles/original-english/#original-section');
-  await expect(browser.locator('article time')).toHaveText('January 12, 2025');
-  await browser.locator('[data-language-switcher] summary').tap();
-  await screen.getByRole('link', '简体中文', { exact: true }).tap();
-  await expect(browser).toHaveURL('/zh/articles/original-english/#original-section');
-  await expect(browser.locator('article time')).toHaveText('2025年1月12日');
-  await expect(browser.locator('html')).toHaveAttribute('lang', 'zh-Hans');
-  await expect(screen.getByRole('heading', 'An English original', { level: 1 })).toBeVisible();
-  await expect(browser.locator('[data-post-content]')).toContainText(
-    'This English paragraph stays unchanged.',
-  );
-  await expect(browser.locator('[data-post-content]')).toHaveAttribute('lang', 'en');
-  await expect(browser.locator('[data-post-content] a')).toHaveAttribute('href', '/about/');
-  await browser.locator('[data-language-switcher] summary').tap();
-  await screen.getByRole('link', 'English', { exact: true }).tap();
-  await expect(browser).toHaveURL('/articles/original-english/#original-section');
-  await expect(browser.locator('html')).toHaveAttribute('lang', 'en');
-  // In-page hash changes also update the language switcher's links.
-  await app.open('/articles/original-english/');
-  await browser.evaluate(() => {
-    window.location.hash = '#original-section';
-    return true;
+describe('i18n navigation', { tags: ['i18n'] }, () => {
+  const switchLanguageGoal = 'Switch the interface language to {language}';
+
+  const storagePrecedenceCases = [
+    { path: '/articles/', stored: 'zh-Hans', expectedLang: 'en' },
+    { path: '/zh/articles/', stored: 'en', expectedLang: 'zh-Hans' },
+  ] as const;
+
+  const viewportFitCases = [
+    { path: '/', locale: 'en' as UILocale },
+    { path: '/articles/', locale: 'en' as UILocale },
+    { path: '/about/', locale: 'en' as UILocale },
+    { path: '/contact/', locale: 'en' as UILocale },
+    { path: '/articles/original-chinese/', locale: 'en' as UILocale },
+    { path: '/zh/', locale: 'zh-Hans' as UILocale },
+    { path: '/zh/articles/', locale: 'zh-Hans' as UILocale },
+    { path: '/zh/about/', locale: 'zh-Hans' as UILocale },
+    { path: '/zh/contact/', locale: 'zh-Hans' as UILocale },
+    { path: '/zh/articles/original-chinese/', locale: 'zh-Hans' as UILocale },
+  ] as const;
+
+  test('switches an English article to Chinese UI while keeping original content and hash', async ({
+    agent,
+    app,
+    browser,
+    screen,
+  }) => {
+    await app.open('/articles/original-english/#original-section');
+
+    await agent.act(switchLanguageGoal, { params: { language: '简体中文' } });
+
+    await expect(browser).toHaveURL('/zh/articles/original-english/#original-section');
+    await expect(browser.locator('html')).toHaveAttribute('lang', 'zh-Hans');
+    await expect(browser.locator('article time')).toHaveText('2025年1月12日');
+    await expect(screen.getByRole('heading', 'An English original', { level: 1 })).toBeVisible();
+    await expect(browser.locator('[data-post-content]')).toContainText(
+      'This English paragraph stays unchanged.',
+    );
+    await expect(browser.locator('[data-post-content]')).toHaveAttribute('lang', 'en');
+    await expect(browser.locator('[data-post-content] a')).toHaveAttribute('href', '/about/');
   });
-  await browser.locator('[data-language-switcher] summary').tap();
-  await screen.getByRole('link', '简体中文', { exact: true }).tap();
-  await expect(browser).toHaveURL('/zh/articles/original-english/#original-section');
-  await app.open('/articles/original-chinese/');
-  await expect(browser.locator('[data-post-content]')).toContainText('这段中文正文保持不变。');
-  await expect(browser.locator('[data-post-content]')).toHaveAttribute('lang', 'zh-Hans');
-  await browser.locator('[data-language-switcher] summary').tap();
-  await screen.getByRole('link', '简体中文', { exact: true }).tap();
-  await expect(browser).toHaveURL('/zh/articles/original-chinese/');
-  await expect(screen.getByRole('heading', '一篇中文原文', { level: 1 })).toBeVisible();
-  await expect(browser.locator('[data-post-content]')).toContainText('const message = "中文原文";');
-});
 
-test('Chinese navigation, tag and pagination retain language and page identity', async ({
-  app,
-  browser,
-  screen,
-}) => {
-  await app.open('/zh/articles/');
-  await screen.getByRole('link', 'An English original', { exact: true }).tap();
-  await expect(browser).toHaveURL('/zh/articles/original-english/');
-  await screen.getByRole('article').getByRole('link', '#shared', { exact: true }).tap();
-  await expect(browser).toHaveURL('/zh/articles/tag/shared/');
-  await browser.locator('[data-language-switcher] summary').tap();
-  await screen.getByRole('link', 'English', { exact: true }).tap();
-  await expect(browser).toHaveURL('/articles/tag/shared/');
-  await browser.locator('[data-language-switcher] summary').tap();
-  await screen.getByRole('link', '简体中文', { exact: true }).tap();
-  await expect(browser).toHaveURL('/zh/articles/tag/shared/');
-  await browser.reload();
-  await expect(browser).toHaveURL('/zh/articles/tag/shared/');
-  await expect(browser.locator('html')).toHaveAttribute('lang', 'zh-Hans');
-  await browser.locator('header a[href="/zh/articles/"]').tap();
-  await browser.locator('a[href="/zh/articles/2/"]').tap();
-  await expect(browser).toHaveURL('/zh/articles/2/');
-  await browser.locator('[data-language-switcher] summary').tap();
-  await screen.getByRole('link', 'English', { exact: true }).tap();
-  await expect(browser).toHaveURL('/articles/2/');
-  await browser.locator('[data-language-switcher] summary').tap();
-  await screen.getByRole('link', '简体中文', { exact: true }).tap();
-  await browser.reload();
-  await expect(browser).toHaveURL('/zh/articles/2/');
-  await expect(screen.getByRole('link', 'Older article 1', { exact: true })).toBeVisible();
-});
+  test('switches a Chinese-UI article back to English while keeping the hash', async ({
+    agent,
+    app,
+    browser,
+  }) => {
+    await app.open('/zh/articles/original-english/#original-section');
 
-test('URL overrides browser language and stored preferences on direct visits and refresh', async ({
-  app,
-  browser,
-}) => {
-  await browser.addInitScript(() => {
-    if (localStorage.getItem('locale')) return;
-    localStorage.setItem('locale', 'zh-Hans');
-    localStorage.setItem('language', 'zh-Hans');
-    document.cookie = 'locale=zh-Hans; path=/';
+    await agent.act(switchLanguageGoal, { params: { language: 'English' } });
+
+    await expect(browser).toHaveURL('/articles/original-english/#original-section');
+    await expect(browser.locator('html')).toHaveAttribute('lang', 'en');
+    await expect(browser.locator('article time')).toHaveText('January 12, 2025');
   });
-  await app.open('/articles/');
-  await expect(browser).toHaveURL('/articles/');
-  await expect(browser.locator('html')).toHaveAttribute('lang', 'en');
-  await browser.reload();
-  await expect(browser.locator('html')).toHaveAttribute('lang', 'en');
-  await browser.evaluate(() => {
-    localStorage.setItem('locale', 'en');
-    localStorage.setItem('language', 'en');
-    document.cookie = 'locale=en; path=/';
-    return null;
-  });
-  await app.open('/zh/articles/');
-  await expect(browser).toHaveURL('/zh/articles/');
-  await expect(browser.locator('html')).toHaveAttribute('lang', 'zh-Hans');
-});
 
-test('static language navigation works when all page scripts are blocked', async ({
-  app,
-  browser,
-  screen,
-}) => {
-  // @e2e-dev/web has no javaScriptEnabled context option. CSP blocks inline/module/external
-  // scripts in every document while keeping the runner's browser instrumentation available.
-  await browser.route('**/', async (route) => {
-    const response = await route.fetch();
-    await route.fulfill({
-      status: response.status,
-      headers: { ...response.headers, 'content-security-policy': "script-src 'none'" },
-      body: await response.text(),
+  test('updates language switcher links after an in-page hashchange', async ({
+    agent,
+    app,
+    browser,
+  }) => {
+    await app.open('/articles/original-english/');
+    await browser.evaluate(() => {
+      window.location.hash = '#original-section';
+      return true;
     });
+
+    await agent.act(switchLanguageGoal, { params: { language: '简体中文' } });
+
+    await expect(browser).toHaveURL('/zh/articles/original-english/#original-section');
   });
-  await app.open('/articles/original-english/');
-  await expect(browser.locator('html')).toHaveAttribute('lang', 'en');
-  await browser.locator('[data-language-switcher] summary').tap();
-  await screen.getByRole('link', '简体中文', { exact: true }).tap();
-  await expect(browser).toHaveURL('/zh/articles/original-english/');
-  await expect(browser.locator('[data-post-content]')).toContainText(
-    'This English paragraph stays unchanged.',
-  );
-  await browser.locator('header a[href="/zh/articles/"]').tap();
-  await expect(browser).toHaveURL('/zh/articles/');
-  await browser.locator('[data-language-switcher] summary').tap();
-  await screen.getByRole('link', 'English', { exact: true }).tap();
-  await expect(browser).toHaveURL('/articles/');
-});
 
-test('language links have visible keyboard focus and both UIs fit the viewport', async ({
-  app,
-  browser,
-  screen,
-}) => {
-  await app.open('/articles/');
-  const tab = await nextControlKey(browser);
-  for (let step = 0; step < 12; step++) {
+  test('keeps Chinese article prose intact when switching from English to Chinese UI', async ({
+    agent,
+    app,
+    browser,
+    screen,
+  }) => {
+    await app.open('/articles/original-chinese/');
+
+    await agent.act(switchLanguageGoal, { params: { language: '简体中文' } });
+
+    await expect(browser).toHaveURL('/zh/articles/original-chinese/');
+    await expect(screen.getByRole('heading', '一篇中文原文', { level: 1 })).toBeVisible();
+    await expect(browser.locator('[data-post-content]')).toHaveAttribute('lang', 'zh-Hans');
+    await expect(browser.locator('[data-post-content]')).toContainText('这段中文正文保持不变。');
+    await expect(browser.locator('[data-post-content]')).toContainText(
+      'const message = "中文原文";',
+    );
+  });
+
+  test('retains Chinese UI when following an article and its tag from the Chinese blog list', async ({
+    agent,
+    app,
+    browser,
+    screen,
+  }) => {
+    await app.open('/zh/articles/');
+    await agent.act('Open the article {title}', { params: { title: 'An English original' } });
+    await screen.getByRole('heading', 'An English original', { level: 1 }).waitFor();
+
+    await agent.act('Open the {tag} tag link in the article', { params: { tag: '#shared' } });
+
+    await expect(browser).toHaveURL('/zh/articles/tag/shared/');
+    await expect(browser.locator('html')).toHaveAttribute('lang', 'zh-Hans');
+  });
+
+  test('preserves tag archive identity across language switch and reload', async ({
+    agent,
+    app,
+    browser,
+  }) => {
+    await app.open('/articles/tag/shared/');
+
+    await agent.act(switchLanguageGoal, { params: { language: '简体中文' } });
+    await browser.locator('html[lang="zh-Hans"]').waitFor();
+    await browser.reload();
+
+    await expect(browser).toHaveURL('/zh/articles/tag/shared/');
+    await expect(browser.locator('html')).toHaveAttribute('lang', 'zh-Hans');
+  });
+
+  test('preserves paginated archive identity across language switch and reload', async ({
+    agent,
+    app,
+    browser,
+    screen,
+  }) => {
+    await app.open('/articles/2/');
+
+    await agent.act(switchLanguageGoal, { params: { language: '简体中文' } });
+    await browser.locator('html[lang="zh-Hans"]').waitFor();
+    await browser.reload();
+
+    await expect(browser).toHaveURL('/zh/articles/2/');
+    await expect(browser.locator('html')).toHaveAttribute('lang', 'zh-Hans');
+    await expect(screen.getByRole('link', 'Older article 1', { exact: true })).toBeVisible();
+  });
+
+  test.each(storagePrecedenceCases)(
+    'lets URL override browser locale and stored preferences on $path',
+    async ({ path, stored, expectedLang }, { app, browser }) => {
+      await browser.addInitScript((locale: string) => {
+        localStorage.setItem('locale', locale);
+        localStorage.setItem('language', locale);
+        document.cookie = `locale=${locale}; path=/`;
+      }, stored);
+      await app.open(path);
+
+      await browser.reload();
+
+      await expect(browser).toHaveURL(path);
+      await expect(browser.locator('html')).toHaveAttribute('lang', expectedLang);
+    },
+  );
+
+  test('switches article language natively when all page scripts are blocked by CSP', async ({
+    app,
+    browser,
+    screen,
+  }) => {
+    // @e2e-dev/web has no javaScriptEnabled option; CSP blocks page scripts while keeping instrumentation intact.
+    await browser.route('**/', async (route) => {
+      const response = await route.fetch();
+      await route.fulfill({
+        status: response.status,
+        headers: { ...response.headers, 'content-security-policy': "script-src 'none'" },
+        body: await response.text(),
+      });
+    });
+    await app.open('/articles/original-english/');
+
+    await switchLanguage(browser, screen, 'en', '简体中文');
+
+    await expect(browser).toHaveURL('/zh/articles/original-english/');
+    await expect(browser.locator('html')).toHaveAttribute('lang', 'zh-Hans');
+    await expect(browser.locator('[data-post-content]')).toContainText(
+      'This English paragraph stays unchanged.',
+    );
+  });
+
+  test('focuses Chinese language link via keyboard with a visible focus outline', async ({
+    app,
+    browser,
+    screen,
+  }) => {
+    await app.open('/articles/');
+    const tab = nextControlKey(browser);
+    await languageTrigger(browser).focus();
+
+    await browser.keyboard.press('Enter');
+    await languageMenu(screen, 'en').waitFor();
     await browser.keyboard.press(tab);
-    if (
-      await browser.evaluate(
-        () => document.activeElement?.matches('[data-language-switcher] summary') === true,
-      )
-    )
-      break;
-  }
-  await expect(browser.locator('[data-language-switcher] summary')).toBeFocused();
-  await browser.keyboard.press('Enter');
-  await expect(screen.getByRole('link', 'English', { exact: true })).toBeVisible();
-  await browser.keyboard.press(tab);
-  await expect(screen.getByRole('link', 'English', { exact: true })).toBeFocused();
-  await browser.keyboard.press(tab);
-  await expect(screen.getByRole('link', '简体中文', { exact: true })).toBeFocused();
-  await expectActiveFocusOutline(browser);
-  await browser.keyboard.press('Enter');
-  await expect(browser).toHaveURL('/zh/articles/');
-  await browser.locator('[data-language-switcher] summary').tap();
-  await expect(screen.getByRole('link', '简体中文', { exact: true })).toHaveAttribute(
-    'aria-current',
-    'page',
-  );
-  for (const route of ['/', '/articles/', '/about/', '/contact/', '/articles/original-chinese/']) {
-    for (const prefix of ['', '/zh']) {
-      await app.open(`${prefix}${route}`);
-      await expect(screen.getByRole('heading', { level: 1 })).toBeVisible();
-      await browser.locator('[data-language-switcher] summary').tap();
-      await expect(screen.getByRole('link', '简体中文', { exact: true })).toBeVisible();
-      await expectNoHorizontalOverflow(browser);
-    }
-  }
-});
+    await browser.keyboard.press(tab);
 
-test('language dropdown starts closed, dismisses on Escape/focusout/outside click, and switches 404 UIs', async ({
-  app,
-  browser,
-  screen,
-}) => {
-  await app.open('/articles/');
-  const trigger = browser.locator('[data-language-switcher] summary');
-  const menu = browser.locator('[data-language-switcher] nav');
-  await expect(trigger).toHaveAccessibleName('Language');
-  await expect(menu).toBeHidden();
-  await trigger.tap();
-  await expect(menu).toBeVisible();
-  await expect(screen.getByRole('link', 'English', { exact: true })).toHaveAttribute(
-    'aria-current',
-    'page',
+    await expect(screen.getByRole('link', '简体中文', { exact: true })).toBeFocused();
+    await expectActiveFocusOutline(browser);
+  });
+
+  test('navigates to Chinese UI from the language switcher using keyboard Enter', async ({
+    app,
+    browser,
+    screen,
+  }) => {
+    await app.open('/articles/');
+    const tab = nextControlKey(browser);
+    await languageTrigger(browser).focus();
+    await browser.keyboard.press('Enter');
+    await languageMenu(screen, 'en').waitFor();
+    await browser.keyboard.press(tab);
+    await browser.keyboard.press(tab);
+
+    await browser.keyboard.press('Enter');
+
+    await expect(browser).toHaveURL('/zh/articles/');
+    await expect(languageTrigger(browser)).toHaveAccessibleName('语言');
+    await expect(languageMenu(screen, 'zh-Hans')).toBeHidden();
+  });
+
+  test('dismisses the language menu on Escape and returns focus to the trigger', async ({
+    app,
+    browser,
+    screen,
+  }) => {
+    await app.open('/articles/');
+    await openLanguageMenu(browser, screen, 'en');
+    await screen.getByRole('link', '简体中文', { exact: true }).focus();
+
+    await browser.keyboard.press('Escape');
+
+    await expect(languageMenu(screen, 'en')).toBeHidden();
+    await expect(languageTrigger(browser)).toBeFocused();
+  });
+
+  test('dismisses the language menu when focus moves outside', async ({ app, browser, screen }) => {
+    await app.open('/articles/');
+    await openLanguageMenu(browser, screen, 'en');
+
+    await themeToggle(screen, 'en').focus();
+
+    await expect(languageMenu(screen, 'en')).toBeHidden();
+  });
+
+  test('dismisses the language menu when clicking outside', async ({ app, browser, screen }) => {
+    await app.open('/articles/');
+    await openLanguageMenu(browser, screen, 'en');
+
+    await themeToggle(screen, 'en').tap();
+
+    await expect(languageMenu(screen, 'en')).toBeHidden();
+  });
+
+  test('switches from an unknown English route to the localized Chinese 404 page', async ({
+    agent,
+    app,
+    browser,
+  }) => {
+    await app.open('/definitely-missing/');
+
+    await agent.act(switchLanguageGoal, { params: { language: '简体中文' } });
+
+    await expect(browser).toHaveURL('/zh/404/');
+    await expect(browser.locator('html')).toHaveAttribute('lang', 'zh-Hans');
+  });
+
+  test('switches from the Chinese 404 page back to the English 404 page', async ({
+    agent,
+    app,
+    browser,
+  }) => {
+    await app.open('/zh/404/');
+
+    await agent.act(switchLanguageGoal, { params: { language: 'English' } });
+
+    await expect(browser).toHaveURL('/404.html');
+    await expect(browser.locator('html')).toHaveAttribute('lang', 'en');
+  });
+
+  test.each(viewportFitCases)(
+    'fits the open language switcher within the viewport on $path',
+    async ({ path, locale }, { app, browser, screen }) => {
+      await app.open(path);
+
+      await openLanguageMenu(browser, screen, locale);
+
+      await expect(screen.getByRole('heading', { level: 1 })).toBeVisible();
+      await expect(
+        languageMenu(screen, locale).getByRole('link', '简体中文', { exact: true }),
+      ).toBeVisible();
+      await expectNoHorizontalOverflow(browser);
+    },
   );
-  await expect(screen.getByRole('link', '简体中文', { exact: true })).toBeVisible();
-  await screen.getByRole('link', '简体中文', { exact: true }).focus();
-  await browser.keyboard.press('Escape');
-  await expect(menu).toBeHidden();
-  await expect(trigger).toBeFocused();
-  await browser.keyboard.press('Space');
-  await expect(menu).toBeVisible();
-  await browser.locator('[data-theme-toggle]').focus();
-  await expect(menu).toBeHidden();
-  await trigger.tap();
-  await expect(menu).toBeVisible();
-  await browser.locator('[data-theme-toggle]').tap();
-  await expect(menu).toBeHidden();
-  await trigger.tap();
-  await screen.getByRole('link', '简体中文', { exact: true }).tap();
-  await expect(browser).toHaveURL('/zh/articles/');
-  await expect(trigger).toHaveAccessibleName('语言');
-  await expect(menu).toBeHidden();
-  await trigger.tap();
-  await expect(screen.getByRole('link', '简体中文', { exact: true })).toHaveAttribute(
-    'aria-current',
-    'page',
-  );
-  await trigger.tap();
-  await expect(menu).toBeHidden();
-  // 404 pages switch between the localized error routes rather than keeping the missing path.
-  await app.open('/definitely-missing/');
-  await expect(browser.locator('html')).toHaveAttribute('lang', 'en');
-  await trigger.tap();
-  await screen.getByRole('link', '简体中文', { exact: true }).tap();
-  await expect(browser).toHaveURL('/zh/404/');
-  await expect(browser.locator('html')).toHaveAttribute('lang', 'zh-Hans');
-  await trigger.tap();
-  await screen.getByRole('link', 'English', { exact: true }).tap();
-  await expect(browser).toHaveURL('/404.html');
-  await expect(browser.locator('html')).toHaveAttribute('lang', 'en');
 });

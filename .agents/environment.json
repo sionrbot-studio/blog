@@ -1,0 +1,3 @@
+{
+  "install": "sed -i '/case \\$- in/,/esac/d' ~/.bashrc 2>/dev/null || true; if [ ! -x \"$HOME/.local/share/vite-plus/bin/vp\" ] && ! command -v vp >/dev/null 2>&1; then curl -fsSL https://vite.plus | VP_NODE_MANAGER=yes bash; fi; if [ -f \"$HOME/.config/vite-plus/env\" ]; then grep -qF 'vite-plus/env' ~/.bashrc 2>/dev/null || echo '. \"$HOME/.config/vite-plus/env\"' >> ~/.bashrc; . \"$HOME/.config/vite-plus/env\"; fi; vp env on && vp install --frozen-lockfile && vp run astro sync"
+}

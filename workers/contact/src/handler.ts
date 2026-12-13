@@ -111,8 +111,13 @@ export function resolveContactLocale(
   return 'en';
 }
 
-export function parseAllowedOrigins(raw?: string): Set<string> {
-  const origins = new Set<string>();
+function normalizeBasePath(pathname: string): string {
+  const trimmed = pathname.replace(/\/+$/, '');
+  return trimmed ? `${trimmed}/` : '/';
+}
+
+export function parseAllowedOrigins(raw?: string): Map<string, string> {
+  const origins = new Map<string, string>();
   if (!raw) return origins;
   for (const part of raw.split(',')) {
     const trimmed = part.trim();
@@ -120,7 +125,7 @@ export function parseAllowedOrigins(raw?: string): Set<string> {
     try {
       const parsed = new URL(trimmed);
       if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
-        origins.add(parsed.origin);
+        origins.set(parsed.origin, normalizeBasePath(parsed.pathname));
       }
     } catch {
       // Ignore malformed configured origin entries.
@@ -152,14 +157,18 @@ function tryParseOrigin(value: string | null): string | null {
 function resolveBackUrl(
   refererHeader: string | null,
   requestOrigin: string | null,
-  allowedOrigins: Set<string>,
+  allowedOrigins: Map<string, string>,
+  locale: ContactLocale,
 ): string | null {
   if (refererHeader) {
     try {
       const parsed = new URL(refererHeader);
+      const basePath = allowedOrigins.get(parsed.origin);
       if (
+        basePath &&
         (parsed.protocol === 'http:' || parsed.protocol === 'https:') &&
-        allowedOrigins.has(parsed.origin)
+        parsed.pathname !== '/' &&
+        parsed.pathname.startsWith(basePath)
       ) {
         return parsed.toString();
       }
@@ -167,8 +176,11 @@ function resolveBackUrl(
       // Fall through to origin fallback.
     }
   }
-  if (requestOrigin && allowedOrigins.has(requestOrigin)) {
-    return `${requestOrigin}/`;
+  if (requestOrigin) {
+    const basePath = allowedOrigins.get(requestOrigin);
+    if (basePath) {
+      return `${requestOrigin}${basePath}${locale === 'zh-Hans' ? 'zh/' : ''}`;
+    }
   }
   return null;
 }
@@ -421,20 +433,38 @@ export async function handleContactRequest(
   const refererHeader = request.headers.get('referer');
   const requestOrigin =
     originHeader !== null ? tryParseOrigin(originHeader) : tryParseOrigin(refererHeader);
-  const backUrl = resolveBackUrl(refererHeader, requestOrigin, allowedOrigins);
+  const fallbackBackUrl = resolveBackUrl(
+    refererHeader,
+    requestOrigin,
+    allowedOrigins,
+    fallbackLocale,
+  );
 
   if (request.method !== 'POST') {
     const copy = copyByLocale[fallbackLocale];
-    return renderHtmlResponse(405, fallbackLocale, copy.methodTitle, copy.methodBody, backUrl, {
-      allow: 'POST',
-    });
+    return renderHtmlResponse(
+      405,
+      fallbackLocale,
+      copy.methodTitle,
+      copy.methodBody,
+      fallbackBackUrl,
+      {
+        allow: 'POST',
+      },
+    );
   }
 
   const from = env.CONTACT_FROM?.trim() ?? '';
   const to = env.CONTACT_TO?.trim() ?? '';
   if (allowedOrigins.size === 0 || !isValidEmailAddress(from) || !isValidEmailAddress(to)) {
     const copy = copyByLocale[fallbackLocale];
-    return renderHtmlResponse(500, fallbackLocale, copy.configTitle, copy.configBody, backUrl);
+    return renderHtmlResponse(
+      500,
+      fallbackLocale,
+      copy.configTitle,
+      copy.configBody,
+      fallbackBackUrl,
+    );
   }
 
   if (!requestOrigin || !allowedOrigins.has(requestOrigin)) {
@@ -451,24 +481,37 @@ export async function handleContactRequest(
       fallbackLocale,
       copy.unsupportedTitle,
       copy.unsupportedBody,
-      backUrl,
+      fallbackBackUrl,
     );
   }
 
   const bytes = await readBoundedBytes(request, MAX_BODY_BYTES);
   if (bytes === null) {
     const copy = copyByLocale[fallbackLocale];
-    return renderHtmlResponse(413, fallbackLocale, copy.tooLargeTitle, copy.tooLargeBody, backUrl);
+    return renderHtmlResponse(
+      413,
+      fallbackLocale,
+      copy.tooLargeTitle,
+      copy.tooLargeBody,
+      fallbackBackUrl,
+    );
   }
 
   const fields = await parseFormFields(contentType, bytes);
   if (!fields) {
     const copy = copyByLocale[fallbackLocale];
-    return renderHtmlResponse(400, fallbackLocale, copy.invalidTitle, copy.invalidBody, backUrl);
+    return renderHtmlResponse(
+      400,
+      fallbackLocale,
+      copy.invalidTitle,
+      copy.invalidBody,
+      fallbackBackUrl,
+    );
   }
 
   const locale = resolveContactLocale(fields.locale, acceptLanguage);
   const copy = copyByLocale[locale];
+  const backUrl = resolveBackUrl(refererHeader, requestOrigin, allowedOrigins, locale);
 
   // Silently accept honeypot submissions without sending mail.
   if (fields.botcheck.trim().length > 0) {

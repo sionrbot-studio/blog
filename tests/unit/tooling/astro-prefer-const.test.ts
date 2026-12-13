@@ -9,7 +9,7 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { expect, it } from 'vite-plus/test';
+import { expect, test } from 'vite-plus/test';
 
 const project = new URL('../../../', import.meta.url);
 const component = `---
@@ -19,7 +19,7 @@ let label = 'Count';
 <p>{label}: {count++}</p>
 `;
 
-it('preserves a template write through both lint fixes and lets ESLint fix a read-only binding', () => {
+test('preserves a template write through both lint fixes and lets ESLint fix a read-only binding', () => {
   const cwd = mkdtempSync(join(tmpdir(), 'astro-prefer-const-'));
   const file = join(cwd, 'Counter.astro');
   try {
