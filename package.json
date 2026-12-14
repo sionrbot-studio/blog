@@ -27,13 +27,13 @@
     "test:e2e:visual": "node tests/support/run-e2e.ts visual"
   },
   "dependencies": {
-    "@astrojs/markdown-satteri": "^0.4.10",
-    "@astrojs/mdx": "^8.1.6",
+    "@astrojs/markdown-satteri": "^0.5.0",
+    "@astrojs/mdx": "^8.2.0",
     "@astrojs/rss": "^4.0.20",
-    "@astrojs/sitemap": "^3.7.7",
+    "@astrojs/sitemap": "^3.7.8",
     "@iconify-json/lucide": "^1.2.164",
     "@tailwindcss/vite": "^4.3.5",
-    "astro": "7.4.14",
+    "astro": "7.5.1",
     "astro-icon": "^1.2.0",
     "katex": "^0.19.1",
     "sharp": "^0.35.6",
@@ -45,7 +45,7 @@
   "packageManager": "pnpm@11.28.10",
   "devDependencies": {
     "@ai-sdk/google": "4.0.133",
-    "@astrojs/ts-content-mapper": "0.2.0",
+    "@astrojs/ts-content-mapper": "0.2.1",
     "@e2e-dev/decision": "^0.3.4",
     "@e2e-dev/web": "0.17.2",
     "@typescript-eslint/parser": "^8.74.0",
