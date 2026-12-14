@@ -65,7 +65,7 @@ jobs:
           if (ref.object?.type !== 'commit' || ref.object.sha !== process.env.CANDIDATE_SHA) throw new Error('Content candidate must equal live release HEAD');
           NODE
       - id: checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.event_name == 'workflow_dispatch' && inputs.sha || github.sha }}
           fetch-depth: 0
@@ -84,7 +84,7 @@ jobs:
     timeout-minutes: 15
     steps:
       - id: checks_checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ needs.admit.outputs.sha }}
           fetch-depth: 0
@@ -109,7 +109,7 @@ jobs:
     timeout-minutes: 15
     steps:
       - id: build_checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ needs.admit.outputs.sha }}
           fetch-depth: 0
@@ -128,7 +128,7 @@ jobs:
           vp dlx linkinator@8.1.0 dist --recurse --skip '^https?://(?!(localhost|127\.0\.0\.1|\[::1\])[:/])'
       - id: build_diagnostics
         if: ${{ failure() }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-build-diagnostics-${{ github.run_id }}-${{ github.run_attempt }}
           path: |
@@ -160,7 +160,7 @@ jobs:
             target: desktop
     steps:
       - id: browser_checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ needs.admit.outputs.sha }}
           fetch-depth: 0
@@ -184,7 +184,7 @@ jobs:
         run: vp run --no-cache test:e2e --variant "$VARIANT" --target "$TARGET" --strict-cache
       - id: browser_diagnostics
         if: ${{ failure() }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-browser-${{ matrix.variant }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: |
@@ -200,7 +200,7 @@ jobs:
     timeout-minutes: 15
     steps:
       - id: pages_build_checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ needs.admit.outputs.sha }}
           fetch-depth: 0
@@ -238,7 +238,7 @@ jobs:
       workers-artifact: ${{ steps.workers_upload.outputs.artifact-id }}
     steps:
       - id: workers_build_checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ needs.admit.outputs.sha }}
           fetch-depth: 0
@@ -261,7 +261,7 @@ jobs:
           vp exec cf deploy --prebuilt --dry-run
       - id: workers_upload
         name: Preserve this run's Workers prebuilt output
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: workers-${{ github.run_id }}-${{ github.run_attempt }}
           path: .cloudflare/output/v1/
@@ -298,7 +298,7 @@ jobs:
           fi
       - id: publish_checkout
         if: ${{ needs.admit.outputs.kind == 'software' }}
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ needs.admit.outputs.sha }}
           persist-credentials: false
@@ -338,12 +338,12 @@ jobs:
             exit 1
           fi
       - id: pages_checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ needs.prepare.outputs.sha }}
           persist-credentials: false
       - id: pages_node
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: package.json
       - id: pages_latest
@@ -390,16 +390,16 @@ jobs:
             exit 1
           fi
       - id: mirror_checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ needs.prepare.outputs.sha }}
           persist-credentials: false
       - id: mirror_node
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: package.json
       - id: mirror_download
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: github-pages-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/pages-artifact
@@ -466,7 +466,7 @@ jobs:
             exit 1
           fi
       - id: workers_checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ needs.prepare.outputs.sha }}
           persist-credentials: false
@@ -475,7 +475,7 @@ jobs:
         with:
           environment: ubuntu-24.04
       - id: workers_download
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           artifact-ids: ${{ needs.prepare.outputs.workers-artifact }}
           path: .cloudflare/output/v1/
@@ -507,7 +507,7 @@ jobs:
       group: release-pr-release
       cancel-in-progress: false
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: release
           persist-credentials: false

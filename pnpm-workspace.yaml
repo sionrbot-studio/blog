@@ -1,6 +1,6 @@
 packages:
   - '.'
-nodeVersion: 26.13.0
+nodeVersion: 26.15.0
 runtimeOnFail: ignore
 pmOnFail: ignore
 allowBuilds:
