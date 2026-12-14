@@ -75,8 +75,8 @@ importers:
         specifier: npm:typescript@7.1.0-beta
         version: typescript@7.1.0-beta
       '@x18n/cli':
-        specifier: 0.1.14
-        version: 0.1.14(@devframes/agentic@1.3.2(crossws@0.4.17(srvx@1.0.8))(devframe@1.3.2))(@typescript-eslint/types@8.72.1)(@typescript/typescript6@6.0.2)(crossws@0.4.17(srvx@1.0.8))(srvx@1.0.8)
+        specifier: 0.2.0
+        version: 0.2.0(@devframes/agentic@1.2.5(crossws@0.4.17(srvx@1.0.8))(devframe@1.3.2))(@typescript-eslint/types@8.72.1)(@typescript/typescript6@6.0.2)(crossws@0.4.17(srvx@1.0.8))(srvx@1.0.8)
       ai:
         specifier: ^7.1.1
         version: 7.1.1(zod@4.6.7)
@@ -562,10 +562,10 @@ packages:
   '@cyberalien/svg-utils@1.2.21':
     resolution: {integrity: sha512-exLnXg7+DfTRHD6Qm0SbWLXAICO0L4SdYevvY3irn3bU6zJ+WvIS6ogomE3T7EXE3krJjCpUKmkiRq4Mp/HoTw==}
 
-  '@devframes/agentic@1.3.2':
-    resolution: {integrity: sha512-ung/FnYki6ZJIysg4GrQEeI8C7dsBbyHnHb052oAv4s5wuDI+Ai66I7Dj2VQxj+ODo1w4bdbk8AtwPIpfZjeGQ==}
+  '@devframes/agentic@1.2.5':
+    resolution: {integrity: sha512-2bVZFxGD7C+U1y0vkesUnLWHtrU3qD/Gq/Ri+aWkpXhDe/0EQ64ODA9gxCqFunUvJZ5z1rFvP1XLRLfUiSpvGg==}
     peerDependencies:
-      devframe: 1.3.2
+      devframe: 1.2.5
 
   '@dual-bundle/import-meta-resolve@4.2.1':
     resolution: {integrity: sha512-id+7YRUgoUX6CgV0DtuhirQWodeeA7Lf4i2x71JS/vtA5pRb/hIGWlw+G6MeXvsM+MXrz0VAydTGElX1rAfgPg==}
@@ -2805,38 +2805,29 @@ packages:
   '@vue/compiler-core@3.5.44':
     resolution: {integrity: sha512-k34nCytbK8PQ1gR2mGROYOw6Pnv/mumqIdrZ3x2tbyXZDWm7ViKGLTfdB+DRrWqEQsLgGJvn0WN9jBif5zCTLQ==}
 
-  '@vue/compiler-dom@3.5.44':
-    resolution: {integrity: sha512-W5AoBFWdw1lQAKiHowkfgFKFab82oSRT6sGsPfw/q1GRjsy/ZJFLHGhJyBRIFN9APLTUduDH9U2JAiPOIyKuYg==}
-
-  '@vue/compiler-sfc@3.5.44':
-    resolution: {integrity: sha512-dzHmQ4jXTpdr5FjIQUeykVakN/uzqFbUo9/C5ikBFg3a3PeM6uRxeczx1ZbXBML0/zJstEh3ygYipzR5Z7b2Pw==}
-
-  '@vue/compiler-ssr@3.5.44':
-    resolution: {integrity: sha512-xr5gb1JVHlfXJwSlRz1FeP6uxoazdzHuMTVLE7up+4Vrqxk219CvxLPxD9NXBt47yvZW7+p4DXfyp4O1fkByIA==}
-
   '@vue/shared@3.5.44':
     resolution: {integrity: sha512-H82XLH0DjmSOdbEwO15x3QTo1f5PWEtv237eLpYKc0mqLu+B8hnq16lFWmuBmNurkeiG3wr+oM1FhOll/YVFRg==}
 
   '@workflow/serde@4.1.0':
     resolution: {integrity: sha512-pav4F2BoirECWR7Nf1TKt+2eETcBj7jj4cBefQ8VXQCA6NPkaKeLfj/zMgi+3zYV5ZIBT4GuUiphsj0/b9hPQQ==}
 
-  '@x18n/builtins@0.1.14':
-    resolution: {integrity: sha512-ezxyuOAK+YsAL4PbVPyZTOpwsZp1Qoo2vIr8MJQivcQyC80GAaxbpQvmRExikhnThH/OyienjaGRceUsDBYQ6g==}
+  '@x18n/builtins@0.2.0':
+    resolution: {integrity: sha512-rrMGsKmxvUCfC2j6bUovOZOy/rjcUbJxYEkSYb/SfTzgiirakTZJaj4BrdjtJ7EJN8f1zSMA3frqFFkHEdMqJQ==}
 
-  '@x18n/cli@0.1.14':
-    resolution: {integrity: sha512-b38DwR0ZUWujNNIsVE/tRQ4tud5wACIyui4dN578T85r8iH5VvfxNjBj7m8LYOwxNwVGOOheenskVItRvVQEQw==}
+  '@x18n/cli@0.2.0':
+    resolution: {integrity: sha512-QV8wYO+nGFOQpIh5ca8AsUqrQbi7m6MQ43acWvpV1LJ5jD8zLp182VGfXIXQ2yN77tEhYrVFr1MjJSnl3W4PBA==}
     engines: {node: '>=22'}
     hasBin: true
 
-  '@x18n/core@0.1.14':
-    resolution: {integrity: sha512-gQWKzyX2B9Ppl3AG6Fcls+bshqUJMhfbgtzbFeKlDKNE6IS/w7VSHkm/NLEnLEfxTenwFFQAAPL5NO7i/Ke0Fw==}
+  '@x18n/core@0.2.0':
+    resolution: {integrity: sha512-lANUfOVORWuQfDdiJx8ZAdSPjZYiHcWKkaEXyM06paXhN5oeCbiy4Pl9GSxh4c7P1sIk6EUZUMU2FJiuJIBPTg==}
 
-  '@x18n/node@0.1.14':
-    resolution: {integrity: sha512-Q5W9mjap2fL3CeDmbPrgH11KuKLju3LplAtHvmH6iPttNKgy1JkwOyuKjAr2dpgErRYJOEHhpY4ySZ3j0JNyag==}
+  '@x18n/node@0.2.0':
+    resolution: {integrity: sha512-o37RSs2GnStrBJRBtpGL323F9g/ZX0E3Y/Ya8MW/2iwA9bhcMmG38PHxbjVR41Z1NzAT/c9SwzDIMIFM7iTvVQ==}
     engines: {node: '>=22'}
 
-  '@x18n/ui@0.1.14':
-    resolution: {integrity: sha512-5JH91Lli5V66oYk26ebaaEUN6vdhAibWSAX30wxFZLdy952jvKkwzOwQMJlO9b7ftHU/lZneYNH/8+0fH2ZCaQ==}
+  '@x18n/ui@0.2.0':
+    resolution: {integrity: sha512-KLtNwA3ui38bBcopik6i+I4fcYbjq8KCG7B6wGlEGZOp/OxecTi052/NCSPG1yDXaUjvgVFqgOIMH8mBp9pU4Q==}
     engines: {node: '>=22'}
 
   '@xmldom/xmldom@0.8.15':
@@ -4309,10 +4300,6 @@ packages:
     resolution: {integrity: sha512-wWBro/7hJ40ye6TPiXkUQoXKCw23xSsjriUvqd7Uls9Sso3oLiON1flc18cCdnjgCRXw4fBVqUJJeOdDTh3P3g==}
     engines: {node: '>=4'}
 
-  postcss@8.5.32:
-    resolution: {integrity: sha512-LJlKCCAUFKOuZxipUdYw1NzIITEsPcgyOG9LkvRJvuKj/bRzbuRY0ARXvL0pWGpsZvn8jku+LMep2eU0seHp8g==}
-    engines: {node: ^10 || ^12 || >=14}
-
   postcss@8.5.34:
     resolution: {integrity: sha512-P1Qzj0XXZjMda74C7qiVnBG90UKNbyNUAOeQRBW8X63RsIMV57gevRqjnkELdwtZ/S2/uQFksJhmwuN8xShLPw==}
     engines: {node: ^10 || ^12 || >=14}
@@ -5468,11 +5455,11 @@ snapshots:
     dependencies:
       '@iconify/types': 2.0.0
 
-  '@devframes/agentic@1.3.2(crossws@0.4.17(srvx@1.0.8))(devframe@1.3.2)':
+  '@devframes/agentic@1.2.5(crossws@0.4.17(srvx@1.0.8))(devframe@1.3.2)':
     dependencies:
       '@modelcontextprotocol/client': 2.4.0
       '@modelcontextprotocol/server': 2.4.0
-      devframe: 1.3.2(@devframes/agentic@1.3.2(crossws@0.4.17(srvx@1.0.8))(devframe@1.3.2))(cac@7.1.0)(srvx@1.0.8)
+      devframe: 1.3.2(@devframes/agentic@1.2.5(crossws@0.4.17(srvx@1.0.8))(devframe@1.3.2))(cac@7.1.0)(srvx@1.0.8)
       h3: 2.0.8(crossws@0.4.17(srvx@1.0.8))
       pathe: 2.0.3
     transitivePeerDependencies:
@@ -7030,36 +7017,14 @@ snapshots:
       estree-walker: 2.0.2
       source-map-js: 1.2.2
 
-  '@vue/compiler-dom@3.5.44':
-    dependencies:
-      '@vue/compiler-core': 3.5.44
-      '@vue/shared': 3.5.44
-
-  '@vue/compiler-sfc@3.5.44':
-    dependencies:
-      '@babel/parser': 7.29.12
-      '@vue/compiler-core': 3.5.44
-      '@vue/compiler-dom': 3.5.44
-      '@vue/compiler-ssr': 3.5.44
-      '@vue/shared': 3.5.44
-      estree-walker: 2.0.2
-      magic-string: 0.30.21
-      postcss: 8.5.32
-      source-map-js: 1.2.2
-
-  '@vue/compiler-ssr@3.5.44':
-    dependencies:
-      '@vue/compiler-dom': 3.5.44
-      '@vue/shared': 3.5.44
-
   '@vue/shared@3.5.44': {}
 
   '@workflow/serde@4.1.0': {}
 
-  '@x18n/builtins@0.1.14(@typescript-eslint/types@8.72.1)(@typescript/typescript6@6.0.2)':
+  '@x18n/builtins@0.2.0(@typescript-eslint/types@8.72.1)(@typescript/typescript6@6.0.2)':
     dependencies:
-      '@vue/compiler-sfc': 3.5.44
-      '@x18n/core': 0.1.14(@typescript/typescript6@6.0.2)
+      '@vue/compiler-core': 3.5.44
+      '@x18n/core': 0.2.0(@typescript/typescript6@6.0.2)
       json5: 2.2.3
       jsonc-parser: 3.3.1
       oxc-parser: 0.155.0
@@ -7069,14 +7034,14 @@ snapshots:
       - '@typescript-eslint/types'
       - typescript
 
-  '@x18n/cli@0.1.14(@devframes/agentic@1.3.2(crossws@0.4.17(srvx@1.0.8))(devframe@1.3.2))(@typescript-eslint/types@8.72.1)(@typescript/typescript6@6.0.2)(crossws@0.4.17(srvx@1.0.8))(srvx@1.0.8)':
+  '@x18n/cli@0.2.0(@devframes/agentic@1.2.5(crossws@0.4.17(srvx@1.0.8))(devframe@1.3.2))(@typescript-eslint/types@8.72.1)(@typescript/typescript6@6.0.2)(crossws@0.4.17(srvx@1.0.8))(srvx@1.0.8)':
     dependencies:
-      '@x18n/builtins': 0.1.14(@typescript-eslint/types@8.72.1)(@typescript/typescript6@6.0.2)
-      '@x18n/core': 0.1.14(@typescript/typescript6@6.0.2)
-      '@x18n/node': 0.1.14(@typescript-eslint/types@8.72.1)(@typescript/typescript6@6.0.2)
-      '@x18n/ui': 0.1.14(@typescript-eslint/types@8.72.1)(@typescript/typescript6@6.0.2)(cac@7.1.0)(crossws@0.4.17(srvx@1.0.8))(srvx@1.0.8)
+      '@x18n/builtins': 0.2.0(@typescript-eslint/types@8.72.1)(@typescript/typescript6@6.0.2)
+      '@x18n/core': 0.2.0(@typescript/typescript6@6.0.2)
+      '@x18n/node': 0.2.0(@typescript-eslint/types@8.72.1)(@typescript/typescript6@6.0.2)
+      '@x18n/ui': 0.2.0(@typescript-eslint/types@8.72.1)(@typescript/typescript6@6.0.2)(cac@7.1.0)(crossws@0.4.17(srvx@1.0.8))(srvx@1.0.8)
       cac: 7.1.0
-      devframe: 1.3.2(@devframes/agentic@1.3.2(crossws@0.4.17(srvx@1.0.8))(devframe@1.3.2))(cac@7.1.0)(srvx@1.0.8)
+      devframe: 1.3.2(@devframes/agentic@1.2.5(crossws@0.4.17(srvx@1.0.8))(devframe@1.3.2))(cac@7.1.0)(srvx@1.0.8)
       nostics: 1.3.0
       yaml: 2.9.1
     transitivePeerDependencies:
@@ -7087,17 +7052,17 @@ snapshots:
       - srvx
       - typescript
 
-  '@x18n/core@0.1.14(@typescript/typescript6@6.0.2)':
+  '@x18n/core@0.2.0(@typescript/typescript6@6.0.2)':
     dependencies:
       nostics: 1.3.0
       valibot: 1.5.0(@typescript/typescript6@6.0.2)
     transitivePeerDependencies:
       - typescript
 
-  '@x18n/node@0.1.14(@typescript-eslint/types@8.72.1)(@typescript/typescript6@6.0.2)':
+  '@x18n/node@0.2.0(@typescript-eslint/types@8.72.1)(@typescript/typescript6@6.0.2)':
     dependencies:
-      '@x18n/builtins': 0.1.14(@typescript-eslint/types@8.72.1)(@typescript/typescript6@6.0.2)
-      '@x18n/core': 0.1.14(@typescript/typescript6@6.0.2)
+      '@x18n/builtins': 0.2.0(@typescript-eslint/types@8.72.1)(@typescript/typescript6@6.0.2)
+      '@x18n/core': 0.2.0(@typescript/typescript6@6.0.2)
       chokidar: 6.0.0
       ignore: 7.0.14
       jiti: 2.7.0
@@ -7108,13 +7073,13 @@ snapshots:
       - '@typescript-eslint/types'
       - typescript
 
-  '@x18n/ui@0.1.14(@typescript-eslint/types@8.72.1)(@typescript/typescript6@6.0.2)(cac@7.1.0)(crossws@0.4.17(srvx@1.0.8))(srvx@1.0.8)':
+  '@x18n/ui@0.2.0(@typescript-eslint/types@8.72.1)(@typescript/typescript6@6.0.2)(cac@7.1.0)(crossws@0.4.17(srvx@1.0.8))(srvx@1.0.8)':
     dependencies:
-      '@devframes/agentic': 1.3.2(crossws@0.4.17(srvx@1.0.8))(devframe@1.3.2)
+      '@devframes/agentic': 1.2.5(crossws@0.4.17(srvx@1.0.8))(devframe@1.3.2)
       '@valibot/to-json-schema': 1.8.0(valibot@1.5.0(@typescript/typescript6@6.0.2))
-      '@x18n/builtins': 0.1.14(@typescript-eslint/types@8.72.1)(@typescript/typescript6@6.0.2)
-      '@x18n/core': 0.1.14(@typescript/typescript6@6.0.2)
-      devframe: 1.3.2(@devframes/agentic@1.3.2(crossws@0.4.17(srvx@1.0.8))(devframe@1.3.2))(cac@7.1.0)(srvx@1.0.8)
+      '@x18n/builtins': 0.2.0(@typescript-eslint/types@8.72.1)(@typescript/typescript6@6.0.2)
+      '@x18n/core': 0.2.0(@typescript/typescript6@6.0.2)
+      devframe: 1.3.2(@devframes/agentic@1.2.5(crossws@0.4.17(srvx@1.0.8))(devframe@1.3.2))(cac@7.1.0)(srvx@1.0.8)
       valibot: 1.5.0(@typescript/typescript6@6.0.2)
     transitivePeerDependencies:
       - '@typescript-eslint/types'
@@ -7604,14 +7569,14 @@ snapshots:
 
   devalue@6.0.4: {}
 
-  devframe@1.3.2(@devframes/agentic@1.3.2(crossws@0.4.17(srvx@1.0.8))(devframe@1.3.2))(cac@7.1.0)(srvx@1.0.8):
+  devframe@1.3.2(@devframes/agentic@1.2.5(crossws@0.4.17(srvx@1.0.8))(devframe@1.3.2))(cac@7.1.0)(srvx@1.0.8):
     dependencies:
       crossws: 0.4.17(srvx@1.0.8)
       h3: 2.0.8(crossws@0.4.17(srvx@1.0.8))
       nostics: 1.3.0
       pathe: 2.0.3
     optionalDependencies:
-      '@devframes/agentic': 1.3.2(crossws@0.4.17(srvx@1.0.8))(devframe@1.3.2)
+      '@devframes/agentic': 1.2.5(crossws@0.4.17(srvx@1.0.8))(devframe@1.3.2)
       cac: 7.1.0
     transitivePeerDependencies:
       - ocache
@@ -8706,12 +8671,6 @@ snapshots:
     dependencies:
       cssesc: 3.0.0
       util-deprecate: 1.0.2
-
-  postcss@8.5.32:
-    dependencies:
-      nanoid: 3.3.20
-      picocolors: 1.1.1
-      source-map-js: 1.2.2
 
   postcss@8.5.34:
     dependencies:

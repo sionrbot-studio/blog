@@ -50,7 +50,7 @@
     "@e2e-dev/web": "0.17.2",
     "@typescript-eslint/parser": "^8.74.0",
     "@typescript/native": "npm:typescript@7.1.0-beta",
-    "@x18n/cli": "0.1.14",
+    "@x18n/cli": "0.2.0",
     "ai": "^7.1.1",
     "cf": "1.0.0-rc.7",
     "cheerio": "1.2.0",
