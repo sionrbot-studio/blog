@@ -173,15 +173,53 @@ test('a tracked pnpm hook file disables dependency caching', () => {
   expect(repo.outputs().cache_id).toBe('');
 });
 
-test('cache hits replay only supported hook registration; cache misses still install', () => {
-  const action = readFileSync(new URL(`../../${installRecipe}`, import.meta.url), 'utf8');
-  expect(action).toContain(
-    "if: steps.inputs.outputs.cache_id != ''\n      uses: actions/cache/restore@",
+test('pnpm store key tracks the lockfile while keeping a stable prefix per package manager', () => {
+  const repo = fixture();
+  const original = repo.outputs();
+  expect(original.pnpm_store_prefix).toBe('pnpm-store-v1-Linux-X64-unit-test-pnpm@11.28.10-');
+  expect(original.pnpm_store_key).toMatch(
+    /^pnpm-store-v1-Linux-X64-unit-test-pnpm@11\.28\.10-[a-f0-9]{64}$/,
   );
+
+  repo.write('pnpm-lock.yaml', "lockfileVersion: '9.0'\n# updated lockfile\n");
+  const lockUpdated = repo.outputs();
+  expect(lockUpdated.pnpm_store_prefix).toBe(original.pnpm_store_prefix);
+  expect(lockUpdated.pnpm_store_key).not.toBe(original.pnpm_store_key);
+  expect(lockUpdated.pnpm_store_key.startsWith(lockUpdated.pnpm_store_prefix)).toBe(true);
+
+  repo.writeManifest({ ...manifest, packageManager: 'pnpm@11.28.11' });
+  const pmUpdated = repo.outputs();
+  expect(pmUpdated.pnpm_store_prefix).toBe('pnpm-store-v1-Linux-X64-unit-test-pnpm@11.28.11-');
+  expect(pmUpdated.pnpm_store_key.startsWith(pmUpdated.pnpm_store_prefix)).toBe(true);
+
+  rmSync(join(repo.cwd, 'pnpm-lock.yaml'));
+  expect(repo.outputs().pnpm_store_key).toBe('');
+});
+
+test('cache hits replay only supported hook registration; misses warm pnpm store before install', () => {
+  const action = readFileSync(new URL(`../../${installRecipe}`, import.meta.url), 'utf8');
+  const modulesStep = action.split('- id: modules\n')[1].split('- id: store_path\n')[0];
+  expect(modulesStep).toContain("if: steps.inputs.outputs.cache_id != ''\n");
+  expect(modulesStep).toContain('uses: actions/cache/restore@');
+  expect(modulesStep).toContain('path: node_modules');
+  expect(modulesStep).not.toMatch(/continue-on-error|restore-keys/);
+
+  expect(action).toContain(
+    "if: steps.modules.outputs.cache-hit != 'true' && steps.inputs.outputs.pnpm_store_key != ''",
+  );
+  expect(action).toContain('pnpm store path');
+  expect(action).toContain(
+    "if: steps.modules.outputs.cache-hit != 'true' && steps.store_path.outputs.dir != ''",
+  );
+  expect(action).toContain('${{ steps.inputs.outputs.pnpm_store_prefix }}');
   expect(action).toContain(
     "if: steps.modules.outputs.cache-hit != 'true'\n      shell: bash\n      run: vp install --frozen-lockfile",
   );
   expect(action).toContain(
     "if: steps.modules.outputs.cache-hit == 'true' && steps.inputs.outputs.register_hooks == 'true'\n      shell: bash\n      run: vp config --no-agent",
   );
+  expect(action.indexOf('id: pnpm_store')).toBeLessThan(action.indexOf('vp install'));
+  expect(action.indexOf('vp install')).toBeLessThan(action.indexOf('uses: actions/cache/save'));
+  expect(action).toContain("inputs.save-on-pr == 'true'");
+  expect(action).toContain('github.event.pull_request.head.repo.full_name == github.repository');
 });

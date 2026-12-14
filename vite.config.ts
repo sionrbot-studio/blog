@@ -1,8 +1,176 @@
+import { createHash } from 'node:crypto';
+import { relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vite-plus';
+import type { TestSpecification, Vitest } from 'vite-plus/test/node';
 
 // Allow Vite+'s tsrs-lint to load the .astro mapper registered in tsconfig.json.
 process.env.TSRS_LINT_RUN_EXTERNAL_CODE = '1';
+
+/**
+ * Median warm-CI durations (seconds) for `tests/build/` files, used to partition
+ * `--shard=i/n` evenly via Greedy LPT instead of Vitest's default SHA-1 slice.
+ * Any newly added file not listed here defaults to weight `1` and is still placed
+ * deterministically into the lightest shard.
+ */
+export const buildFileWeights: Readonly<Record<string, number>> = {
+  'tests/build/search.test.ts': 17.3,
+  'tests/build/schema.test.ts': 17.2,
+  'tests/build/pagination.test.ts': 12.2,
+  'tests/build/base-path.test.ts': 11.2,
+  'tests/build/tooling/interruption.test.ts': 8.8,
+  'tests/build/publication.test.ts': 5.9,
+  'tests/build/tooling/isolation.test.ts': 4.9,
+  'tests/build/seo.test.ts': 3.3,
+  'tests/build/i18n.test.ts': 2.9,
+  'tests/build/navigation-config.test.ts': 2.8,
+  'tests/build/tooling/x18n-tooling.test.ts': 2.7,
+  'tests/build/page-math.test.ts': 2.6,
+  'tests/build/rendering.test.ts': 2.4,
+  'tests/build/routes.test.ts': 0.1,
+};
+
+function normalizePath(path: string): string {
+  return path.replaceAll('\\', '/');
+}
+
+function compareStrings(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
+export function weightForBuildFile(relativePath: string): number {
+  return buildFileWeights[normalizePath(relativePath)] ?? 1;
+}
+
+export function sortBuildFiles<T>(items: readonly T[], keyOf: (item: T) => string): T[] {
+  return [...items].sort((a, b) => {
+    const keyA = normalizePath(keyOf(a));
+    const keyB = normalizePath(keyOf(b));
+    return weightForBuildFile(keyB) - weightForBuildFile(keyA) || compareStrings(keyA, keyB);
+  });
+}
+
+export function partitionBuildFiles<T>(
+  items: readonly T[],
+  keyOf: (item: T) => string,
+  index: number,
+  count: number,
+): T[] {
+  if (!Number.isInteger(count) || count < 1) {
+    throw new Error(`Invalid shard count: ${count}`);
+  }
+  if (!Number.isInteger(index) || index < 1 || index > count) {
+    throw new Error(`Invalid shard index ${index} for count ${count}`);
+  }
+  const ordered = sortBuildFiles(items, keyOf);
+  const buckets: T[][] = Array.from({ length: count }, () => []);
+  const loads = Array.from({ length: count }, () => 0);
+  for (const item of ordered) {
+    let lightest = 0;
+    for (let i = 1; i < count; i++) {
+      if (loads[i]! < loads[lightest]!) lightest = i;
+    }
+    buckets[lightest]!.push(item);
+    loads[lightest]! += weightForBuildFile(keyOf(item));
+  }
+  return buckets[index - 1]!;
+}
+
+function shuffleWithSeed<T>(items: readonly T[], seed: number): T[] {
+  const result = [...items];
+  let state = seed >>> 0;
+  const next = () => {
+    state = (state + 0x6d2b79f5) >>> 0;
+    let mixed = Math.imul(state ^ (state >>> 15), 1 | state);
+    mixed = (mixed + Math.imul(mixed ^ (mixed >>> 7), 61 | mixed)) ^ mixed;
+    return ((mixed ^ (mixed >>> 14)) >>> 0) / 4_294_967_296;
+  };
+  for (let i = result.length - 1; i > 0; i--) {
+    const j = Math.floor(next() * (i + 1));
+    [result[i], result[j]] = [result[j]!, result[i]!];
+  }
+  return result;
+}
+
+function defaultHashShard(
+  files: TestSpecification[],
+  root: string,
+  index: number,
+  count: number,
+): TestSpecification[] {
+  const shardSize = Math.ceil(files.length / count);
+  const start = shardSize * (index - 1);
+  const end = shardSize * index;
+  return files
+    .map((spec) => {
+      const specPath = normalizePath(resolve(root, spec.moduleId)).slice(
+        normalizePath(root).length,
+      );
+      return {
+        spec,
+        hash: createHash('sha1').update(specPath).digest('hex'),
+      };
+    })
+    .sort((a, b) => compareStrings(a.hash, b.hash))
+    .slice(start, end)
+    .map(({ spec }) => spec);
+}
+
+export class BuildBalancedSequencer {
+  private readonly ctx: Vitest;
+
+  constructor(ctx: Vitest) {
+    this.ctx = ctx;
+  }
+
+  private relativePath(spec: TestSpecification): string {
+    return normalizePath(relative(this.ctx.config.root, spec.moduleId));
+  }
+
+  async shard(files: TestSpecification[]): Promise<TestSpecification[]> {
+    const shard = this.ctx.config.shard;
+    if (!shard) return files;
+    if (files.length > 0 && files.every((spec) => spec.project.name === 'build')) {
+      return partitionBuildFiles(
+        files,
+        (spec) => this.relativePath(spec),
+        shard.index,
+        shard.count,
+      );
+    }
+    return defaultHashShard(files, this.ctx.config.root, shard.index, shard.count);
+  }
+
+  async sort(files: TestSpecification[]): Promise<TestSpecification[]> {
+    const byGroup = new Map<number, TestSpecification[]>();
+    for (const spec of files) {
+      const order = spec.project.config.sequence.groupOrder;
+      const group = byGroup.get(order);
+      if (group) group.push(spec);
+      else byGroup.set(order, [spec]);
+    }
+    const sortedGroups = [...byGroup.entries()].sort(([a], [b]) => a - b);
+    const seed = this.ctx.config.sequence.seed;
+    const output: TestSpecification[] = [];
+    for (const [, group] of sortedGroups) {
+      const buildSpecs = group.filter((spec) => spec.project.name === 'build');
+      const otherSpecs = group.filter((spec) => spec.project.name !== 'build');
+      if (otherSpecs.length > 0) {
+        const canonical = [...otherSpecs].sort(
+          (a, b) =>
+            compareStrings(a.project.name, b.project.name) ||
+            compareStrings(a.moduleId, b.moduleId) ||
+            compareStrings(a.pool, b.pool),
+        );
+        output.push(...shuffleWithSeed(canonical, seed));
+      }
+      if (buildSpecs.length > 0) {
+        output.push(...sortBuildFiles(buildSpecs, (spec) => this.relativePath(spec)));
+      }
+    }
+    return output;
+  }
+}
 
 const sharedWorkers = {
   isolate: false,
@@ -24,7 +192,7 @@ export default defineConfig({
     },
   },
   test: {
-    sequence: { shuffle: { files: true } },
+    sequence: { shuffle: { files: true }, sequencer: BuildBalancedSequencer },
     projects: [
       {
         test: {
@@ -46,9 +214,9 @@ export default defineConfig({
           ...sharedWorkers,
           name: 'build',
           include: ['tests/build/**/*.test.ts'],
-          // Fixtures own their sources, output and caches; cap concurrent test files.
+          // Fixtures own their sources, output and caches; match 4-vCPU runners without oversubscribing.
           fileParallelism: true,
-          maxWorkers: 2,
+          maxWorkers: 3,
           sequence: { ...sharedWorkers.sequence, groupOrder: 1 },
           testTimeout: 180_000,
           hookTimeout: 180_000,

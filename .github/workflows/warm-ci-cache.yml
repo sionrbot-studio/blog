@@ -6,7 +6,8 @@ permissions:
   contents: read
 jobs:
   dependencies:
-    runs-on: ubuntu-latest
+    if: github.ref == 'refs/heads/release'
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     container:
       image: &playwright_image mcr.microsoft.com/playwright:v1.65.1-noble@sha256:1507cbfc550a63a6b7396791ca4f00df17beb56342d2447b3f106c306f525579
