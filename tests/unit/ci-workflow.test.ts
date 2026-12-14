@@ -183,6 +183,10 @@ test('pnpm/update replaces Dependabot with SHA-pinned weekly update and daily au
       "if: github.repository == 'sionrbot-studio/blog'",
     );
     expect(content, `${name} avoids cancelling active runs`).toContain('cancel-in-progress: false');
+    expect(content, `${name} uses client-id instead of deprecated app-id`).toContain(
+      'client-id: ${{ vars.PNPM_UPDATE_APP_CLIENT_ID }}',
+    );
+    expect(content, `${name} does not use deprecated app-id`).not.toContain('app-id:');
     const usesRefs = [...content.matchAll(/^\s+(?:-\s+)?uses:\s*(\S+)/gm)].map((match) => match[1]);
     expect(usesRefs.length, `${name} uses pinned actions`).toBeGreaterThan(0);
     for (const ref of usesRefs) {
