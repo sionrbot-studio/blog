@@ -21,6 +21,12 @@ const installHooks = [
   'postprepare',
 ];
 
+const platform = [
+  process.env.RUNNER_OS,
+  process.env.RUNNER_ARCH,
+  process.env.CACHE_ENVIRONMENT,
+].join('-');
+
 function cacheId() {
   // A custom hook can read arbitrary source files or generate files outside node_modules.
   if (installHooks.some((name) => Object.hasOwn(scripts, name))) return '';
@@ -46,11 +52,6 @@ function cacheId() {
     .update('\0')
     .update(inputs)
     .digest('hex');
-  const platform = [
-    process.env.RUNNER_OS,
-    process.env.RUNNER_ARCH,
-    process.env.CACHE_ENVIRONMENT,
-  ].join('-');
 
   // Exact compatibility with main@c659d60's warmed v1 tree. The digest above binds
   // this install recipe and every input; any other fingerprint gets its own v2 key.
@@ -60,7 +61,20 @@ function cacheId() {
   return `modules-v2-${platform}-${digest}`;
 }
 
+function pnpmStoreOutputs() {
+  const packageManager =
+    typeof manifest.packageManager === 'string' && manifest.packageManager.length > 0
+      ? manifest.packageManager
+      : 'unknown';
+  const prefix = `pnpm-store-v1-${platform}-${packageManager}-`;
+  if (!existsSync('pnpm-lock.yaml')) return { prefix, key: '' };
+  const lockDigest = createHash('sha256').update(readFileSync('pnpm-lock.yaml')).digest('hex');
+  return { prefix, key: `${prefix}${lockDigest}` };
+}
+
+const pnpmStore = pnpmStoreOutputs();
+
 appendFileSync(
   process.env.GITHUB_OUTPUT,
-  `cache_id=${cacheId()}\nregister_hooks=${registerHooks}\n`,
+  `cache_id=${cacheId()}\nregister_hooks=${registerHooks}\npnpm_store_prefix=${pnpmStore.prefix}\npnpm_store_key=${pnpmStore.key}\n`,
 );

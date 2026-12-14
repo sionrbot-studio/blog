@@ -1,6 +1,6 @@
 import { execFileSync, spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { existsSync, realpathSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
 import { access, appendFile, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { createServer } from 'node:net';
@@ -9,7 +9,13 @@ import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { projectRoot, type BuildFixture } from './build-fixture.ts';
 import { prepareE2EVariant } from './e2e-variants.ts';
-import { targetExcludeTags, type E2EManifest, type E2ETargetName } from './e2e-targets.ts';
+import {
+  e2eRoutingTags,
+  targetExcludeTags,
+  type E2EManifest,
+  type E2ERoutingTag,
+  type E2ETargetName,
+} from './e2e-targets.ts';
 
 export interface ParsedE2EArgs {
   mode: E2EManifest['mode'];
@@ -121,14 +127,44 @@ function isKnownTarget(value: string): value is E2ETargetName {
   return Object.hasOwn(targetExcludeTags, value);
 }
 
+const routingTagSet = new Set<string>(e2eRoutingTags);
+
+/** Scan a deterministic variant's spec files for viewport/engine routing tags. */
+export function detectVariantRoutingTags(
+  variant: E2EManifest['variant'],
+  root = projectRoot,
+): ReadonlySet<E2ERoutingTag> {
+  const dir = join(root, 'tests/e2e/deterministic', variant);
+  const found = new Set<E2ERoutingTag>();
+  if (!existsSync(dir)) return found;
+  const walk = (current: string) => {
+    for (const entry of readdirSync(current, { withFileTypes: true })) {
+      const full = join(current, entry.name);
+      if (entry.isDirectory()) walk(full);
+      else if (entry.isFile() && entry.name.endsWith('.e2e.ts')) {
+        const source = readFileSync(full, 'utf8');
+        for (const [, tag] of source.matchAll(/['"]([\w-]+-only|desktop-or-webkit)['"]/g)) {
+          if (tag && routingTagSet.has(tag)) found.add(tag as E2ERoutingTag);
+        }
+      }
+    }
+  };
+  walk(dir);
+  return found;
+}
+
 /**
  * Split multi-target deterministic runs by distinct tag-exclusion rules so every target
  * enforces `targetExcludeTags` consistently across local and CI invocations.
+ * When `activeRoutingTags` is provided, variants with no routing tags stay in one shared-preview pass.
  */
 export function planTargetRuns(
   mode: E2EManifest['mode'],
   forwarded: readonly string[],
-  options: { readonly list?: boolean } = {},
+  options: {
+    readonly list?: boolean;
+    readonly activeRoutingTags?: ReadonlySet<E2ERoutingTag>;
+  } = {},
 ): PlannedTargetRun[] {
   if (mode !== 'deterministic') {
     return [{ key: 'all', targets: [], excludeTags: [], args: [...forwarded] }];
@@ -156,7 +192,11 @@ export function planTargetRuns(
   }
   const grouped = new Map<string, { targets: string[]; excludeTags: readonly string[] }>();
   for (const target of targets) {
-    const excludeTags = isKnownTarget(target) ? targetExcludeTags[target] : [];
+    const rawExclude = isKnownTarget(target) ? targetExcludeTags[target] : [];
+    const excludeTags =
+      options.activeRoutingTags === undefined
+        ? rawExclude
+        : rawExclude.filter((tag) => options.activeRoutingTags!.has(tag));
     const signature = excludeTags.join(',');
     const existing = grouped.get(signature);
     if (existing) existing.targets.push(target);
@@ -204,7 +244,10 @@ async function readSelectedCount(reportDir: string): Promise<number> {
 
 async function main() {
   const { mode, variant, list, archive, forwarded } = parseE2EArgs(process.argv.slice(2));
-  const plannedRuns = planTargetRuns(mode, forwarded, { list });
+  const plannedRuns = planTargetRuns(mode, forwarded, {
+    list,
+    activeRoutingTags: mode === 'deterministic' ? detectVariantRoutingTags(variant) : undefined,
+  });
   // Container checkout ownership may differ; trust only this invocation's project root.
   // Git 2.43 compares this literally, so resolve symlinks and the URL's trailing slash.
   const gitArgs = ['-c', `safe.directory=${realpathSync(projectRoot)}`];

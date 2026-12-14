@@ -18,7 +18,7 @@ import {
   type E2EManifest,
 } from '../support/e2e-targets.ts';
 import { configureFormsConfig } from '../support/e2e-variants.ts';
-import { parseE2EArgs, planTargetRuns } from '../support/run-e2e.ts';
+import { detectVariantRoutingTags, parseE2EArgs, planTargetRuns } from '../support/run-e2e.ts';
 
 function validManifest(overrides: Partial<E2EManifest> = {}): E2EManifest {
   const mode = overrides.mode ?? 'deterministic';
@@ -497,6 +497,86 @@ describe('deterministic target tag routing and spec guardrails', () => {
         targets: [],
         excludeTags: [],
         args: ['--target', 'desktop,narrow'],
+      },
+    ]);
+  });
+
+  test('detectVariantRoutingTags and activeRoutingTags keep zero-tag variants in one shared-preview pass while auto-splitting tagged variants', () => {
+    expect([...detectVariantRoutingTags('default')].toSorted()).toEqual([
+      'desktop-only',
+      'desktop-or-webkit',
+      'narrow-only',
+    ]);
+    for (const variant of ['i18n', 'configured-forms', 'rendering', 'production-path'] as const) {
+      expect([...detectVariantRoutingTags(variant)]).toEqual([]);
+    }
+
+    expect(
+      planTargetRuns('deterministic', ['--target', 'desktop,narrow,webkit', '--strict-cache'], {
+        activeRoutingTags: new Set(),
+      }),
+    ).toEqual([
+      {
+        key: 'desktop-narrow-webkit',
+        targets: ['desktop', 'narrow', 'webkit'],
+        excludeTags: [],
+        args: ['--strict-cache', '--target', 'desktop,narrow,webkit'],
+      },
+    ]);
+
+    // If a variant only uses desktop-only, narrow and webkit share the same exclusion and group together.
+    expect(
+      planTargetRuns('deterministic', ['--target', 'desktop,narrow,webkit'], {
+        activeRoutingTags: new Set(['desktop-only']),
+      }),
+    ).toEqual([
+      {
+        key: 'desktop',
+        targets: ['desktop'],
+        excludeTags: [],
+        args: ['--target', 'desktop', '--pass-with-no-tests'],
+      },
+      {
+        key: 'narrow-webkit',
+        targets: ['narrow', 'webkit'],
+        excludeTags: ['desktop-only'],
+        args: [
+          '--target',
+          'narrow,webkit',
+          '--exclude-tag',
+          'desktop-only',
+          '--pass-with-no-tests',
+        ],
+      },
+    ]);
+  });
+
+  test('forwards --shard through parseE2EArgs and planTargetRuns for single-target webkit shards', () => {
+    const parsed = parseE2EArgs([
+      'deterministic',
+      '--variant',
+      'default',
+      '--target',
+      'webkit',
+      '--shard',
+      '1/2',
+      '--strict-cache',
+    ]);
+    expect(parsed.forwarded).toEqual(['--target', 'webkit', '--shard', '1/2', '--strict-cache']);
+    expect(planTargetRuns('deterministic', parsed.forwarded)).toEqual([
+      {
+        key: 'webkit',
+        targets: ['webkit'],
+        excludeTags: targetExcludeTags.webkit,
+        args: [
+          '--shard',
+          '1/2',
+          '--strict-cache',
+          '--target',
+          'webkit',
+          '--exclude-tag',
+          'desktop-only',
+        ],
       },
     ]);
   });

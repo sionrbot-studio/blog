@@ -3,6 +3,7 @@ version: 2
 updates:
   - package-ecosystem: github-actions
     directory: /
+    rebase-strategy: disabled
     schedule:
       interval: weekly
       day: tuesday
@@ -14,6 +15,7 @@ updates:
       include: scope
   - package-ecosystem: npm
     directory: /
+    rebase-strategy: disabled
     schedule:
       interval: weekly
       day: tuesday

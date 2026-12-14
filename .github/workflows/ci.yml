@@ -20,44 +20,9 @@ env:
   SITE_URL: https://sionrbot.github.io
 
 jobs:
-  scope:
+  checks:
     runs-on: ubuntu-24.04
-    outputs:
-      scope: ${{ steps.select.outputs.scope }}
-      browser_matrix: ${{ steps.select.outputs.browser_matrix }}
-      browser-image: ${{ steps.images.outputs.profile }}
-      playwright-version: ${{ steps.images.outputs.version }}
-      playwright-integrity: ${{ steps.images.outputs.integrity }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          fetch-depth: 0
-          filter: blob:none
-      - id: select
-        run: node scripts/ci-scope.ts
-
-      - id: images
-        name: Resolve pinned browser tools and image
-        if: contains(fromJSON('["default","i18n","configured-forms","rendering","production-path","full"]'), steps.select.outputs.scope)
-        run: |
-          ruby -ryaml -e '
-            lock = YAML.load_file("pnpm-lock.yaml")
-            web = lock.fetch("importers").fetch(".").fetch("devDependencies").fetch("@e2e-dev/web").fetch("version")
-            version = lock.fetch("snapshots").fetch("@e2e-dev/web@#{web}").fetch("dependencies").fetch("playwright-core")
-            integrity = lock.fetch("packages").fetch("playwright-core@#{version}").fetch("resolution").fetch("integrity")
-            puts "version=#{version}", "integrity=#{integrity}"
-          ' >> "$GITHUB_OUTPUT"
-          profile=$(python3 scripts/ci-playwright-images.py)
-          echo "profile=$profile" >> "$GITHUB_OUTPUT"
-
-  branch_gate:
-    needs: scope
-    if: >-
-      github.event_name == 'pull_request' &&
-      (github.base_ref == 'release' ||
-      (github.base_ref == 'main' &&
-      (github.head_ref == 'release' || startsWith(github.head_ref, 'back-merge/'))))
-    runs-on: ubuntu-24.04
+    timeout-minutes: 10
     permissions:
       contents: read
       pull-requests: read
@@ -67,34 +32,20 @@ jobs:
           fetch-depth: 0
           filter: blob:none
       - name: Validate release branch or back-merge policy
+        if: >-
+          github.event_name == 'pull_request' &&
+          (github.base_ref == 'release' ||
+          (github.base_ref == 'main' &&
+          (github.head_ref == 'release' || startsWith(github.head_ref, 'back-merge/'))))
         run: node scripts/release-gate.ts
         env:
           GITHUB_TOKEN: ${{ github.token }}
-
-  format:
-    needs: scope
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: ./.github/actions/dependencies
         with:
           environment: ubuntu-24.04
-      - run: vp fmt --check
-
-  lint:
-    needs: scope
-    if: needs.scope.outputs.scope != 'docs'
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          fetch-depth: 0
-          filter: blob:none
-      - uses: ./.github/actions/dependencies
-        with:
-          environment: ubuntu-24.04
-      - run: vp run astro sync
-      - name: Check formatting, lint and TypeScript
+          save-on-pr: true
+      - run: vp run --no-cache check
+      - name: Check formatting and lint
         run: |
           vp check & combined=$!
           vp run --no-cache lint:astro & astro=$!
@@ -102,28 +53,13 @@ jobs:
           wait "$combined" || status=1
           wait "$astro" || status=1
           exit "$status"
-
-  types:
-    needs: scope
-    if: needs.scope.outputs.scope != 'docs'
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          fetch-depth: 0
-          filter: blob:none
-      - uses: ./.github/actions/dependencies
-        with:
-          environment: ubuntu-24.04
-      - run: vp run --no-cache check
+      - run: vp run build
+      - name: Verify internal links
+        run: vp dlx linkinator@8.1.0 dist --recurse --skip '^https?://(?!(localhost|127\.0\.0\.1|\[::1\])[:/])'
 
   unit:
-    needs: scope
-    if: >-
-      needs.scope.outputs.scope == 'unit' ||
-      needs.scope.outputs.scope == 'release-meta' ||
-      needs.scope.outputs.scope == 'full'
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -138,26 +74,9 @@ jobs:
       - if: ${{ !cancelled() && steps.unit_tests.outcome != 'skipped' }}
         run: vp run --no-cache test:unit:tz
 
-  build:
-    needs: scope
-    if: needs.scope.outputs.scope == 'full'
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          fetch-depth: 0
-          filter: blob:none
-      - uses: ./.github/actions/dependencies
-        with:
-          environment: ubuntu-24.04
-      - run: vp run build
-      - name: Verify internal links
-        run: vp dlx linkinator@8.1.0 dist --recurse --skip '^https?://(?!(localhost|127\.0\.0\.1|\[::1\])[:/])'
-
   contracts:
-    needs: scope
-    if: needs.scope.outputs.scope == 'contracts' || needs.scope.outputs.scope == 'full'
     runs-on: ubuntu-24.04
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
@@ -185,28 +104,66 @@ jobs:
           retention-days: 7
 
   browser:
-    needs: scope
-    if: contains(fromJSON('["default","i18n","configured-forms","rendering","production-path","full"]'), needs.scope.outputs.scope)
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     env:
-      IMAGE_PROFILE: ${{ needs.scope.outputs.browser-image }}
       E2E_TELEMETRY_DISABLED: '1'
     strategy:
       fail-fast: false
-      matrix: ${{ fromJSON(needs.scope.outputs.browser_matrix) }}
+      matrix:
+        include:
+          - variant: default
+            target: desktop
+          - variant: default
+            target: narrow
+          - variant: default
+            target: webkit
+            shard: '1/2'
+          - variant: default
+            target: webkit
+            shard: '2/2'
+          - variant: i18n
+            target: desktop,narrow,webkit
+          - variant: configured-forms
+            target: desktop,narrow,webkit
+          - variant: rendering
+            target: desktop,narrow,webkit
+          - variant: production-path
+            target: desktop
     steps:
-      - name: Start preparing locked browser tools
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+          filter: blob:none
+      - name: Start preparing locked browser environment
         env:
-          PW_VERSION: ${{ needs.scope.outputs.playwright-version }}
-          PW_INTEGRITY: ${{ needs.scope.outputs.playwright-integrity }}
           PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/container-tools
           PLAYWRIGHT_SKIP_VALIDATE_HOST_REQUIREMENTS: ${{ contains(matrix.target, 'webkit') && '1' || '0' }}
           TARGET: ${{ matrix.target }}
           TOOL: ${{ matrix.target == 'webkit' && 'ffmpeg' || 'chromium' }}
         run: |
+          pw_meta="$(ruby -ryaml -e '
+            lock = YAML.load_file("pnpm-lock.yaml")
+            web = lock.fetch("importers").fetch(".").fetch("devDependencies").fetch("@e2e-dev/web").fetch("version")
+            version = lock.fetch("snapshots").fetch("@e2e-dev/web@#{web}").fetch("dependencies").fetch("playwright-core")
+            integrity = lock.fetch("packages").fetch("playwright-core@#{version}").fetch("resolution").fetch("integrity")
+            puts version, integrity
+          ')"
+          {
+            read -r PW_VERSION
+            read -r PW_INTEGRITY
+          } <<< "$pw_meta"
+          echo "PW_VERSION=$PW_VERSION" >> "$GITHUB_ENV"
+
           mkfifo "$RUNNER_TEMP/browser-tools-status"
-          if [[ ",$TARGET," != *,webkit,* ]]; then mkfifo "$RUNNER_TEMP/chromium-font-status"; fi
+          if [[ ",$TARGET," != *,webkit,* ]]; then
+            mkfifo "$RUNNER_TEMP/chromium-font-status"
+            (
+              set +e
+              bash scripts/ci-install-chromium-font.sh
+              echo "$?" > "$RUNNER_TEMP/chromium-font-status"
+            ) </dev/null > "$RUNNER_TEMP/chromium-font.log" 2>&1 &
+          fi
           (
             set +e
             (
@@ -237,72 +194,57 @@ jobs:
             )
             echo "$?" > "$RUNNER_TEMP/browser-tools-status"
           ) </dev/null > "$RUNNER_TEMP/browser-tools.log" 2>&1 &
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        if: ${{ !contains(matrix.target, 'webkit') }}
-        with: &browser_checkout
-          fetch-depth: 0
-          filter: blob:none
-      - name: Pull and start the pinned browser image in the background
-        if: contains(matrix.target, 'webkit')
-        run: |
-          PLAYWRIGHT_IMAGE=$(jq -r .image <<< "$IMAGE_PROFILE")
-          echo "PLAYWRIGHT_IMAGE=$PLAYWRIGHT_IMAGE" >> "$GITHUB_ENV"
-          echo "Compressed image size: $(jq -r .bytes <<< "$IMAGE_PROFILE") bytes"
-          export DOCKER_HOST=unix:///run/ci-browser.sock
-          echo "DOCKER_HOST=$DOCKER_HOST" >> "$GITHUB_ENV"
-          mkfifo "$RUNNER_TEMP/browser-start-status"
-          (
-            set +e
+
+          if [[ ",$TARGET," == *,webkit,* ]]; then
+            export DOCKER_HOST=unix:///run/ci-browser.sock
+            echo "DOCKER_HOST=$DOCKER_HOST" >> "$GITHUB_ENV"
+            mkfifo "$RUNNER_TEMP/browser-start-status"
             (
-              set -e
-              data=/run/ci-browser-data
-              sudo mkdir -p "$data"
-              sudo mount -t tmpfs -o size=4G,mode=0700 tmpfs "$data"
-              echo '{"features":{"containerd-snapshotter":false}}' > "$RUNNER_TEMP/browser-daemon.json"
-              sudo dockerd --config-file "$RUNNER_TEMP/browser-daemon.json" \
-                --host "$DOCKER_HOST" --data-root "$data" --storage-driver overlay2 \
-                --exec-root /run/ci-browser-engine --pidfile /run/ci-browser.pid \
-                --containerd-namespace ci-browser --containerd-plugins-namespace ci-browser-plugins \
-                --bridge none --iptables=false --ip6tables=false --ip-masq=false --ip-forward=false \
-                > "$RUNNER_TEMP/browser-daemon.log" 2>&1 &
-              for attempt in {1..100}; do
-                if docker info --format '{{.Driver}} {{.DockerRootDir}}' > "$RUNNER_TEMP/browser-store" 2>/dev/null; then break; fi
-                sleep 0.1
-              done
-              if ! grep -Fxq "overlay2 $data" "$RUNNER_TEMP/browser-store"; then
-                cat "$RUNNER_TEMP/browser-daemon.log" >&2
-                exit 1
-              fi
-              jq -r .nginx <<< "$IMAGE_PROFILE" | base64 --decode > "$RUNNER_TEMP/browser-registry.conf"
-              nginx -p "$RUNNER_TEMP/" -c "$RUNNER_TEMP/browser-registry.conf" -e stderr
-              docker pull --platform linux/amd64 "$PLAYWRIGHT_IMAGE"
-              toolchain="$HOME/.local/share/vite-plus"
-              toolcache="$HOME/.cache/vite-plus"
-              mkdir -p "$RUNNER_TEMP/browser-home" "$RUNNER_TEMP/container-tools" "$toolchain" "$toolcache"
-              docker run --detach --pull=never --name ci-browser --ipc=host --network host \
-                --env PLAYWRIGHT_BROWSERS_PATH=/ci-browser-tools \
-                --volume "$RUNNER_TEMP/container-tools:/ci-browser-tools:ro" \
-                --user "$(id -u):$(id -g)" --env HOME --env CI --env SITE_URL \
-                --env PATH="$toolchain/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin" \
-                --volume "$RUNNER_TEMP/browser-home:$HOME" \
-                --volume "$toolchain:$toolchain" --volume "$toolcache:$toolcache" \
-                --volume "$GITHUB_WORKSPACE:$GITHUB_WORKSPACE" --workdir "$GITHUB_WORKSPACE" \
-                "$PLAYWRIGHT_IMAGE" sleep infinity
-            )
-            status=$?
-            echo "$status" > "$RUNNER_TEMP/browser-start-status"
-          ) </dev/null > "$RUNNER_TEMP/browser-start.log" 2>&1 &
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        if: contains(matrix.target, 'webkit')
-        with: *browser_checkout
-      - name: Start preparing the host Chromium font
-        if: ${{ !contains(matrix.target, 'webkit') }}
-        run: |
-          (
-            set +e
-            bash scripts/ci-install-chromium-font.sh
-            echo "$?" > "$RUNNER_TEMP/chromium-font-status"
-          ) </dev/null > "$RUNNER_TEMP/chromium-font.log" 2>&1 &
+              set +e
+              (
+                set -eo pipefail
+                IMAGE_PROFILE=$(python3 scripts/ci-playwright-images.py)
+                PLAYWRIGHT_IMAGE=$(jq -r .image <<< "$IMAGE_PROFILE")
+                jq -r .version <<< "$IMAGE_PROFILE" > "$RUNNER_TEMP/browser-image-version"
+                echo "Compressed image size: $(jq -r .bytes <<< "$IMAGE_PROFILE") bytes"
+                data=/run/ci-browser-data
+                sudo mkdir -p "$data"
+                sudo mount -t tmpfs -o size=4G,mode=0700 tmpfs "$data"
+                echo '{"features":{"containerd-snapshotter":false}}' > "$RUNNER_TEMP/browser-daemon.json"
+                sudo dockerd --config-file "$RUNNER_TEMP/browser-daemon.json" \
+                  --host "$DOCKER_HOST" --data-root "$data" --storage-driver overlay2 \
+                  --exec-root /run/ci-browser-engine --pidfile /run/ci-browser.pid \
+                  --containerd-namespace ci-browser --containerd-plugins-namespace ci-browser-plugins \
+                  --bridge none --iptables=false --ip6tables=false --ip-masq=false --ip-forward=false \
+                  > "$RUNNER_TEMP/browser-daemon.log" 2>&1 &
+                for attempt in {1..100}; do
+                  if docker info --format '{{.Driver}} {{.DockerRootDir}}' > "$RUNNER_TEMP/browser-store" 2>/dev/null; then break; fi
+                  sleep 0.1
+                done
+                if ! grep -Fxq "overlay2 $data" "$RUNNER_TEMP/browser-store"; then
+                  cat "$RUNNER_TEMP/browser-daemon.log" >&2
+                  exit 1
+                fi
+                jq -r .nginx <<< "$IMAGE_PROFILE" | base64 --decode > "$RUNNER_TEMP/browser-registry.conf"
+                nginx -p "$RUNNER_TEMP/" -c "$RUNNER_TEMP/browser-registry.conf" -e stderr
+                docker pull --platform linux/amd64 "$PLAYWRIGHT_IMAGE"
+                toolchain="$HOME/.local/share/vite-plus"
+                toolcache="$HOME/.cache/vite-plus"
+                mkdir -p "$RUNNER_TEMP/browser-home" "$RUNNER_TEMP/container-tools" "$toolchain" "$toolcache"
+                docker run --detach --pull=never --name ci-browser --ipc=host --network host \
+                  --env PLAYWRIGHT_BROWSERS_PATH=/ci-browser-tools \
+                  --volume "$RUNNER_TEMP/container-tools:/ci-browser-tools:ro" \
+                  --user "$(id -u):$(id -g)" --env HOME --env CI --env SITE_URL \
+                  --env PATH="$toolchain/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin" \
+                  --volume "$RUNNER_TEMP/browser-home:$HOME" \
+                  --volume "$toolchain:$toolchain" --volume "$toolcache:$toolcache" \
+                  --volume "$GITHUB_WORKSPACE:$GITHUB_WORKSPACE" --workdir "$GITHUB_WORKSPACE" \
+                  "$PLAYWRIGHT_IMAGE" sleep infinity
+              )
+              status=$?
+              echo "$status" > "$RUNNER_TEMP/browser-start-status"
+            ) </dev/null > "$RUNNER_TEMP/browser-start.log" 2>&1 &
+          fi
       - uses: ./.github/actions/dependencies
         with:
           environment: ubuntu-24.04
@@ -321,73 +263,50 @@ jobs:
         name: Verify preinstalled browser versions
         if: contains(matrix.target, 'webkit')
         env:
-          PW_VERSION: ${{ needs.scope.outputs.playwright-version }}
           TARGET: ${{ matrix.target }}
         run: |
-          IMAGE_VERSION=$(jq -r .version <<< "$IMAGE_PROFILE")
+          IMAGE_VERSION=$(cat "$RUNNER_TEMP/browser-image-version")
           docker exec ci-browser vp exec node scripts/verify-ci-browsers.ts container \
             --expected "$IMAGE_VERSION" --lock-expected "$PW_VERSION" --target "$TARGET" --check-launch
       - name: Verify the restored host Playwright version
         if: ${{ !contains(matrix.target, 'webkit') }}
         env:
-          PW_VERSION: ${{ needs.scope.outputs.playwright-version }}
           PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/container-tools
         run: |
           echo "PLAYWRIGHT_BROWSERS_PATH=$PLAYWRIGHT_BROWSERS_PATH" >> "$GITHUB_ENV"
           vp exec node scripts/verify-ci-browsers.ts version --expected "$PW_VERSION"
-      - name: Compute timings cache path
-        id: timings_meta
-        env:
-          VARIANT: ${{ matrix.variant }}
-          TARGET: ${{ matrix.target }}
-        run: |
-          safe_target="${TARGET//,/-}"
-          echo "id=${VARIANT}-${safe_target}" >> "$GITHUB_OUTPUT"
-          echo "path=.e2e/timings/${VARIANT}-${safe_target}.json" >> "$GITHUB_OUTPUT"
-      - name: Restore E2E timings history
-        id: timings_cache
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ steps.timings_meta.outputs.path }}
-          key: e2e-timings-${{ steps.timings_meta.outputs.id }}-${{ github.ref_name }}-${{ github.run_id }}-${{ github.run_attempt }}
-          restore-keys: |
-            e2e-timings-${{ steps.timings_meta.outputs.id }}-${{ github.ref_name }}-
-            e2e-timings-${{ steps.timings_meta.outputs.id }}-main-
       - name: Run browser shard
         env:
           VARIANT: ${{ matrix.variant }}
           TARGET: ${{ matrix.target }}
-          TIMINGS_PATH: ${{ steps.timings_meta.outputs.path }}
+          SHARD: ${{ matrix.shard }}
           GOOGLE_GENERATIVE_AI_API_KEY: ${{ secrets.GOOGLE_GENERATIVE_AI_API_KEY }}
           CHANGED_SINCE: ${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || '' }}
         run: |
-          mkdir -p .e2e/timings
           runner=()
           if [[ ",$TARGET," == *,webkit,* ]]; then
             runner=(docker exec -e E2E_TELEMETRY_DISABLED -e GOOGLE_GENERATIVE_AI_API_KEY ci-browser)
           fi
-          extra=(--timings "$TIMINGS_PATH")
+          extra=()
+          if [[ -n "$SHARD" ]]; then
+            extra+=(--shard "$SHARD")
+          fi
           if [[ -n "$CHANGED_SINCE" ]]; then
             extra+=(--changed-since "$CHANGED_SINCE" --pass-with-no-tests)
           fi
           "${runner[@]}" vp run --no-cache test:e2e --variant "$VARIANT" --target "$TARGET" --strict-cache "${extra[@]}"
-      - name: Save E2E timings history
-        if: ${{ !cancelled() && steps.timings_cache.outputs.cache-primary-key != '' }}
-        continue-on-error: true
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ steps.timings_meta.outputs.path }}
-          key: ${{ steps.timings_cache.outputs.cache-primary-key }}
       - name: Publish browser summary
         if: ${{ !cancelled() }}
         env:
           VARIANT: ${{ matrix.variant }}
           TARGET: ${{ matrix.target }}
+          SHARD: ${{ matrix.shard }}
         run: |
           summary=".e2e/runs/latest/deterministic/$VARIANT/summary.md"
           if [[ -f "$summary" ]]; then
+            heading="### Browser E2E: \`$VARIANT\` (\`$TARGET\`${SHARD:+, shard \`$SHARD\`})"
             {
-              echo "### Browser E2E: \`$VARIANT\` (\`$TARGET\`)"
+              echo "$heading"
               echo ""
               cat "$summary"
             } >> "$GITHUB_STEP_SUMMARY"
@@ -418,67 +337,3 @@ jobs:
           include-hidden-files: true
           if-no-files-found: warn
           retention-days: 7
-
-  verify:
-    if: always()
-    needs: [scope, branch_gate, format, lint, types, unit, build, contracts, browser]
-    runs-on: ubuntu-24.04
-    steps:
-      - name: Require every selected job to succeed
-        env:
-          NEEDS: ${{ toJSON(needs) }}
-          BASE_REF: ${{ github.base_ref }}
-          HEAD_REF: ${{ github.head_ref }}
-        run: |
-          node --input-type=module <<'NODE'
-          const jobs = JSON.parse(process.env.NEEDS);
-          const scope = jobs.scope?.outputs?.scope;
-          const browserTargets = {
-            default: ['desktop', 'narrow', 'webkit'],
-            i18n: ['desktop,narrow,webkit'],
-            'configured-forms': ['desktop,narrow,webkit'],
-            rendering: ['desktop,narrow,webkit'],
-            'production-path': ['desktop'],
-          };
-          const browserScope = Object.hasOwn(browserTargets, scope);
-          if (!['docs', 'unit', 'release-meta', 'contracts', 'full'].includes(scope) && !browserScope) {
-            throw new Error('Unknown verification scope: ' + scope);
-          }
-          if (process.env.GITHUB_EVENT_NAME !== 'pull_request' && scope !== 'full') {
-            throw new Error('Only pull requests may use reduced verification');
-          }
-          const expectedBrowsers = Object.entries(browserTargets)
-            .filter(([variant]) => scope === 'full' || variant === scope)
-            .flatMap(([variant, targets]) => targets.map(target => ({ variant, target })));
-          const plannedBrowsers = JSON.parse(jobs.scope.outputs.browser_matrix).include;
-          if (!Array.isArray(plannedBrowsers) || plannedBrowsers.length !== expectedBrowsers.length ||
-              !expectedBrowsers.every(({ variant, target }) =>
-                plannedBrowsers.some(row => row.variant === variant && row.target === target))) {
-            throw new Error('Browser matrix does not cover the selected scope: ' + scope);
-          }
-          const needsBranchGate =
-            process.env.GITHUB_EVENT_NAME === 'pull_request' &&
-            (process.env.BASE_REF === 'release' ||
-              (process.env.BASE_REF === 'main' &&
-                (process.env.HEAD_REF === 'release' ||
-                  (process.env.HEAD_REF ?? '').startsWith('back-merge/'))));
-          const selected = ['scope', 'format'];
-          if (needsBranchGate) selected.push('branch_gate');
-          if (scope !== 'docs') selected.push('lint', 'types');
-          if (scope === 'unit' || scope === 'release-meta') selected.push('unit');
-          if (scope === 'contracts') selected.push('contracts');
-          if (browserScope) selected.push('browser');
-          for (const name of ['scope', 'branch_gate', 'format', 'lint', 'types', 'unit', 'build', 'contracts', 'browser']) {
-            const job = jobs[name];
-            if (!job) throw new Error('Missing required job: ' + name);
-            const expected =
-              name === 'branch_gate'
-                ? needsBranchGate
-                  ? 'success'
-                  : 'skipped'
-                : scope === 'full' || selected.includes(name)
-                  ? 'success'
-                  : 'skipped';
-            if (job.result !== expected) throw new Error(name + ' returned ' + job.result + ', expected ' + expected);
-          }
-          NODE
