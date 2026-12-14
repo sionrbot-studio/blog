@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { expect, test } from 'vite-plus/test';
 
 const workflow = readFileSync(new URL('../../.github/workflows/ci.yml', import.meta.url), 'utf8');
@@ -6,8 +6,12 @@ const warmCacheWorkflow = readFileSync(
   new URL('../../.github/workflows/warm-ci-cache.yml', import.meta.url),
   'utf8',
 );
-const dependabotConfig = readFileSync(
-  new URL('../../.github/dependabot.yml', import.meta.url),
+const updateDependenciesWorkflow = readFileSync(
+  new URL('../../.github/workflows/update-dependencies.yml', import.meta.url),
+  'utf8',
+);
+const auditDependenciesWorkflow = readFileSync(
+  new URL('../../.github/workflows/audit-dependencies.yml', import.meta.url),
   'utf8',
 );
 
@@ -167,6 +171,48 @@ test('warm-ci-cache limits the container warmer to release while warming host ca
   expect(hostJob).toContain('runs-on: ubuntu-24.04');
 });
 
-test('dependabot disables automatic rebasing for both ecosystems', () => {
-  expect(dependabotConfig.match(/^    rebase-strategy: disabled$/gm)).toHaveLength(2);
+test('pnpm/update replaces Dependabot with SHA-pinned weekly update and daily audit workflows', () => {
+  expect(existsSync(new URL('../../.github/dependabot.yml', import.meta.url))).toBe(false);
+
+  for (const [name, content] of [
+    ['update-dependencies.yml', updateDependenciesWorkflow],
+    ['audit-dependencies.yml', auditDependenciesWorkflow],
+  ] as const) {
+    expect(content, `${name} resets default token permissions`).toContain('permissions: {}');
+    expect(content, `${name} guards against forks`).toContain(
+      "if: github.repository == 'sionrbot-studio/blog'",
+    );
+    expect(content, `${name} avoids cancelling active runs`).toContain('cancel-in-progress: false');
+    const usesRefs = [...content.matchAll(/^\s+(?:-\s+)?uses:\s*(\S+)/gm)].map((match) => match[1]);
+    expect(usesRefs.length, `${name} uses pinned actions`).toBeGreaterThan(0);
+    for (const ref of usesRefs) {
+      expect(ref, `${name} pins ${ref} to a full SHA`).toMatch(/@[0-9a-f]{40}$/u);
+    }
+  }
+
+  expect(updateDependenciesWorkflow).toContain("- cron: '0 18 * * 1'");
+  expect(updateDependenciesWorkflow).toContain('permission-contents: write');
+  expect(updateDependenciesWorkflow).toContain('permission-pull-requests: write');
+  expect(updateDependenciesWorkflow).toContain('permission-workflows: write');
+  expect(updateDependenciesWorkflow).toContain('update-deps: latest');
+  expect(updateDependenciesWorkflow).toContain('github-actions: true');
+  expect(updateDependenciesWorkflow).toContain('changesets: false');
+  expect(updateDependenciesWorkflow).toContain("pr-title: 'chore(deps): update dependencies'");
+  expect(updateDependenciesWorkflow).toContain('post-update: |');
+  expect(updateDependenciesWorkflow).toContain('nodeVersion:');
+  expect(updateDependenciesWorkflow).toContain('verify: |');
+  expect(updateDependenciesWorkflow).toContain('vp run --no-cache check');
+  expect(updateDependenciesWorkflow).toContain('vp run build');
+
+  expect(auditDependenciesWorkflow).toContain("- cron: '0 19 * * *'");
+  expect(auditDependenciesWorkflow).toContain('permission-contents: write');
+  expect(auditDependenciesWorkflow).toContain('permission-pull-requests: write');
+  expect(auditDependenciesWorkflow).not.toContain('permission-workflows:');
+  expect(auditDependenciesWorkflow).toContain('update-deps: audit');
+  expect(auditDependenciesWorkflow).toContain('audit-fix: both');
+  expect(auditDependenciesWorkflow).toContain('changesets: false');
+  expect(auditDependenciesWorkflow).toContain(
+    "pr-title: 'fix(deps): update vulnerable dependencies'",
+  );
+  expect(auditDependenciesWorkflow).not.toContain('verify:');
 });
