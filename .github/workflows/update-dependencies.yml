@@ -1,0 +1,66 @@
+name: Update dependencies
+
+on:
+  schedule:
+    # Tuesday 02:00 Asia/Shanghai
+    - cron: '0 18 * * 1'
+  workflow_dispatch: {}
+
+permissions: {}
+
+concurrency:
+  group: update-dependencies
+  cancel-in-progress: false
+
+env:
+  SITE_URL: https://sionrbot.github.io
+
+jobs:
+  update:
+    if: github.repository == 'sionrbot-studio/blog'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - id: app_token
+        name: Create GitHub App token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          app-id: ${{ vars.PNPM_UPDATE_APP_ID }}
+          private-key: ${{ secrets.PNPM_UPDATE_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+          permission-workflows: write
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          token: ${{ steps.app_token.outputs.token }}
+      - uses: voidzero-dev/setup-vp@cab1ab9eaff52d4857875f4f2c016e36af8f2c76 # v1.22.0
+        with:
+          cache-toolchain: true
+          cache-save: false
+          run-install: false
+      - uses: pnpm/update@5bd0720faaf9d3a74c4f8363b069a602a532ac4b # v0.1.1
+        with:
+          token: ${{ steps.app_token.outputs.token }}
+          base: main
+          branch: chore/update-dependencies
+          update-deps: latest
+          github-actions: true
+          changesets: false
+          commit-message: 'chore(deps): update dependencies'
+          pr-title: 'chore(deps): update dependencies'
+          post-update: |
+            node --input-type=module <<'NODE'
+            import { readFileSync, writeFileSync } from 'node:fs';
+            const version = JSON.parse(readFileSync('package.json', 'utf8')).devEngines?.runtime?.version;
+            if (!version) throw new Error('Missing devEngines.runtime.version in package.json');
+            const workspace = readFileSync('pnpm-workspace.yaml', 'utf8');
+            const updated = workspace.replace(/^nodeVersion:\s*\S+/m, `nodeVersion: ${version}`);
+            if (updated !== workspace) writeFileSync('pnpm-workspace.yaml', updated);
+            NODE
+          verify: |
+            vp run --no-cache check
+            vp check
+            vp run --no-cache lint:astro
+            vp run i18n:check
+            vp run --no-cache test:unit
+            vp run build

@@ -1,0 +1,46 @@
+name: Audit dependencies
+
+on:
+  schedule:
+    # Daily 03:00 Asia/Shanghai (offset 1h from weekly updates)
+    - cron: '0 19 * * *'
+  workflow_dispatch: {}
+
+permissions: {}
+
+concurrency:
+  group: audit-dependencies
+  cancel-in-progress: false
+
+jobs:
+  audit:
+    if: github.repository == 'sionrbot-studio/blog'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - id: app_token
+        name: Create GitHub App token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          app-id: ${{ vars.PNPM_UPDATE_APP_ID }}
+          private-key: ${{ secrets.PNPM_UPDATE_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          token: ${{ steps.app_token.outputs.token }}
+      - uses: voidzero-dev/setup-vp@cab1ab9eaff52d4857875f4f2c016e36af8f2c76 # v1.22.0
+        with:
+          cache-toolchain: true
+          cache-save: false
+          run-install: false
+      - uses: pnpm/update@5bd0720faaf9d3a74c4f8363b069a602a532ac4b # v0.1.1
+        with:
+          token: ${{ steps.app_token.outputs.token }}
+          base: main
+          branch: fix/audit-dependencies
+          update-deps: audit
+          audit-fix: both
+          changesets: false
+          commit-message: 'fix(deps): update vulnerable dependencies'
+          pr-title: 'fix(deps): update vulnerable dependencies'
