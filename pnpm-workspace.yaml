@@ -16,6 +16,7 @@ overrides:
   '@x18n/ui@0.1.14>@devframes/agentic': 1.3.2
   # GHSA-37g9-w4hg-h9qr: remove once this miniflare version stops pinning ws@8.21.0.
   'miniflare@5.20261127.1-beta>ws': 8.23.1
+  css-what@>=2.0.0 <8.1.0: ^8.1.0
 minimumReleaseAgeExclude:
   - '@cloudflare/build-output-utils@0.9.10'
   - '@cloudflare/config@0.30.2'
