@@ -187,6 +187,9 @@ test('pnpm/update replaces Dependabot with SHA-pinned weekly update and daily au
       'client-id: ${{ vars.PNPM_UPDATE_APP_CLIENT_ID }}',
     );
     expect(content, `${name} does not use deprecated app-id`).not.toContain('app-id:');
+    expect(content, `${name} disables local git hooks during CI force-push`).toContain(
+      "GIT_CONFIG_COUNT: '1'\n  GIT_CONFIG_KEY_0: core.hooksPath\n  GIT_CONFIG_VALUE_0: /dev/null",
+    );
     const usesRefs = [...content.matchAll(/^\s+(?:-\s+)?uses:\s*(\S+)/gm)].map((match) => match[1]);
     expect(usesRefs.length, `${name} uses pinned actions`).toBeGreaterThan(0);
     for (const ref of usesRefs) {
