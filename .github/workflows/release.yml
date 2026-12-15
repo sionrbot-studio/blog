@@ -279,7 +279,7 @@ jobs:
           vp test --project build tests/build/base-path.test.ts tests/build/routes.test.ts tests/build/seo.test.ts
           node scripts/check-production-output.ts dist "$SITE_URL"
           rm -rf .cloudflare/output
-          vp exec cf build
+          vp exec cf deploy ./dist --dry-run
           test -d .cloudflare/output/v1
           vp exec cf deploy --prebuilt --dry-run
       - id: workers_upload

@@ -1,14 +1,29 @@
+import { realpathSync } from 'node:fs';
 import { createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, test } from 'vite-plus/test';
 
 const rootRequire = createRequire(import.meta.url);
-const wranglerRequire = createRequire(rootRequire.resolve('wrangler/package.json'));
 const cfRequire = createRequire(rootRequire.resolve('cf/package.json'));
+const vitePluginRequire = createRequire(
+  realpathSync(
+    fileURLToPath(
+      new URL(
+        '../../../workers/contact/node_modules/@cloudflare/vite-plugin/package.json',
+        import.meta.url,
+      ),
+    ),
+  ),
+);
 const vitePlusRequire = createRequire(rootRequire.resolve('vite-plus/package.json'));
 
 const consumers = [
-  ['wrangler -> miniflare', createRequire(wranglerRequire.resolve('miniflare/package.json'))],
   ['cf -> miniflare', createRequire(cfRequire.resolve('miniflare/package.json'))],
+  ['@cloudflare/vite-plugin', vitePluginRequire],
+  [
+    '@cloudflare/vite-plugin -> miniflare',
+    createRequire(vitePluginRequire.resolve('miniflare/package.json')),
+  ],
   ['@vitest/browser', createRequire(vitePlusRequire.resolve('@vitest/browser/package.json'))],
 ] as const;
 
