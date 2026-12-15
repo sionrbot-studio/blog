@@ -135,12 +135,21 @@ jobs:
         with:
           fetch-depth: 0
           filter: blob:none
+      - id: webkit_sysroot_meta
+        if: contains(matrix.target, 'webkit')
+        run: echo "image=${ImageVersion:-ubuntu-24.04}" >> "$GITHUB_OUTPUT"
+      - id: webkit_sysroot
+        if: contains(matrix.target, 'webkit')
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/webkit-sysroot
+          key: webkit-sysroot-v1-${{ runner.os }}-${{ runner.arch }}-ubuntu-24.04-${{ steps.webkit_sysroot_meta.outputs.image }}-${{ hashFiles('scripts/ci-install-webkit-deps.sh') }}
       - name: Start preparing locked browser environment
         env:
-          PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/container-tools
-          PLAYWRIGHT_SKIP_VALIDATE_HOST_REQUIREMENTS: ${{ contains(matrix.target, 'webkit') && '1' || '0' }}
+          PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/browser-tools
           TARGET: ${{ matrix.target }}
           TOOL: ${{ matrix.target == 'webkit' && 'ffmpeg' || 'chromium' }}
+          WEBKIT_SYSROOT_HIT: ${{ steps.webkit_sysroot.outputs.cache-hit }}
         run: |
           pw_meta="$(ruby -ryaml -e '
             lock = YAML.load_file("pnpm-lock.yaml")
@@ -154,127 +163,84 @@ jobs:
             read -r PW_INTEGRITY
           } <<< "$pw_meta"
           echo "PW_VERSION=$PW_VERSION" >> "$GITHUB_ENV"
+          echo "PLAYWRIGHT_BROWSERS_PATH=$PLAYWRIGHT_BROWSERS_PATH" >> "$GITHUB_ENV"
 
-          mkfifo "$RUNNER_TEMP/browser-tools-status"
-          if [[ ",$TARGET," != *,webkit,* ]]; then
-            mkfifo "$RUNNER_TEMP/chromium-font-status"
-            (
-              set +e
-              bash scripts/ci-install-chromium-font.sh
-              echo "$?" > "$RUNNER_TEMP/chromium-font-status"
-            ) </dev/null > "$RUNNER_TEMP/chromium-font.log" 2>&1 &
+          cli="$RUNNER_TEMP/playwright-cli"
+          mkdir -p "$cli"
+          curl --fail --silent --show-error --location --retry 3 --connect-timeout 10 --max-time 30 \
+            --output "$cli/core.tgz" \
+            "https://registry.npmjs.org/playwright-core/-/playwright-core-$PW_VERSION.tgz"
+          digest=$(openssl dgst -sha512 -binary "$cli/core.tgz" | openssl base64 -A)
+          if [[ "sha512-$digest" != "$PW_INTEGRITY" ]]; then
+            echo "Playwright CLI integrity check failed" >&2
+            exit 1
           fi
+          tar -xzf "$cli/core.tgz" -C "$cli"
+
+          mkfifo "$RUNNER_TEMP/browser-bin-status"
+          mkfifo "$RUNNER_TEMP/browser-deps-status"
           (
             set +e
             (
               set -eo pipefail
-              cli=$(mktemp -d)
-              curl --fail --silent --show-error --location --output "$cli/core.tgz" \
-                "https://registry.npmjs.org/playwright-core/-/playwright-core-$PW_VERSION.tgz"
-              digest=$(openssl dgst -sha512 -binary "$cli/core.tgz" | openssl base64 -A)
-              if [[ "sha512-$digest" != "$PW_INTEGRITY" ]]; then
-                echo "Playwright CLI integrity check failed" >&2
-                exit 1
-              fi
-              tar -xzf "$cli/core.tgz" -C "$cli"
+              echo "[$(date -u +%H:%M:%S.%3N)] browser-bin start"
               engines=("$TOOL")
               if [[ ",$TARGET," == *,webkit,* ]]; then engines=(webkit "$TOOL"); fi
-              node "$cli/package/cli.js" install --only-shell --no-progress "${engines[@]}"
-              if [[ ",$TARGET," != *,webkit,* ]]; then
-                read -r status < "$RUNNER_TEMP/chromium-font-status"
-                cat "$RUNNER_TEMP/chromium-font.log"
-                if [[ "$status" != 0 ]]; then exit "$status"; fi
-                node --input-type=module - "$cli/package/index.mjs" <<'NODE'
-          const { chromium } = await import(process.argv[2]);
-          const browser = await chromium.launch();
-          console.log(`Chromium ${browser.version()} launched`);
-          await browser.close();
-          NODE
-              fi
+              PLAYWRIGHT_SKIP_VALIDATE_HOST_REQUIREMENTS=1 \
+                node "$cli/package/cli.js" install --only-shell --no-progress "${engines[@]}"
+              echo "[$(date -u +%H:%M:%S.%3N)] browser-bin done"
             )
-            echo "$?" > "$RUNNER_TEMP/browser-tools-status"
-          ) </dev/null > "$RUNNER_TEMP/browser-tools.log" 2>&1 &
+            echo "$?" > "$RUNNER_TEMP/browser-bin-status"
+          ) </dev/null > "$RUNNER_TEMP/browser-bin.log" 2>&1 &
 
-          if [[ ",$TARGET," == *,webkit,* ]]; then
-            export DOCKER_HOST=unix:///run/ci-browser.sock
-            echo "DOCKER_HOST=$DOCKER_HOST" >> "$GITHUB_ENV"
-            mkfifo "$RUNNER_TEMP/browser-start-status"
+          (
+            set +e
             (
-              set +e
-              (
-                set -eo pipefail
-                IMAGE_PROFILE=$(python3 scripts/ci-playwright-images.py)
-                PLAYWRIGHT_IMAGE=$(jq -r .image <<< "$IMAGE_PROFILE")
-                jq -r .version <<< "$IMAGE_PROFILE" > "$RUNNER_TEMP/browser-image-version"
-                echo "Compressed image size: $(jq -r .bytes <<< "$IMAGE_PROFILE") bytes"
-                data=/run/ci-browser-data
-                sudo mkdir -p "$data"
-                sudo mount -t tmpfs -o size=4G,mode=0700 tmpfs "$data"
-                echo '{"features":{"containerd-snapshotter":false}}' > "$RUNNER_TEMP/browser-daemon.json"
-                sudo dockerd --config-file "$RUNNER_TEMP/browser-daemon.json" \
-                  --host "$DOCKER_HOST" --data-root "$data" --storage-driver overlay2 \
-                  --exec-root /run/ci-browser-engine --pidfile /run/ci-browser.pid \
-                  --containerd-namespace ci-browser --containerd-plugins-namespace ci-browser-plugins \
-                  --bridge none --iptables=false --ip6tables=false --ip-masq=false --ip-forward=false \
-                  > "$RUNNER_TEMP/browser-daemon.log" 2>&1 &
-                for attempt in {1..100}; do
-                  if docker info --format '{{.Driver}} {{.DockerRootDir}}' > "$RUNNER_TEMP/browser-store" 2>/dev/null; then break; fi
-                  sleep 0.1
-                done
-                if ! grep -Fxq "overlay2 $data" "$RUNNER_TEMP/browser-store"; then
-                  cat "$RUNNER_TEMP/browser-daemon.log" >&2
-                  exit 1
+              set -eo pipefail
+              echo "[$(date -u +%H:%M:%S.%3N)] browser-deps start"
+              if [[ ",$TARGET," == *,webkit,* ]]; then
+                if [[ "$WEBKIT_SYSROOT_HIT" != "true" ]]; then
+                  bash scripts/ci-install-webkit-deps.sh build "$RUNNER_TEMP/webkit-sysroot"
                 fi
-                jq -r .nginx <<< "$IMAGE_PROFILE" | base64 --decode > "$RUNNER_TEMP/browser-registry.conf"
-                nginx -p "$RUNNER_TEMP/" -c "$RUNNER_TEMP/browser-registry.conf" -e stderr
-                docker pull --platform linux/amd64 "$PLAYWRIGHT_IMAGE"
-                toolchain="$HOME/.local/share/vite-plus"
-                toolcache="$HOME/.cache/vite-plus"
-                mkdir -p "$RUNNER_TEMP/browser-home" "$RUNNER_TEMP/container-tools" "$toolchain" "$toolcache"
-                docker run --detach --pull=never --name ci-browser --ipc=host --network host \
-                  --env PLAYWRIGHT_BROWSERS_PATH=/ci-browser-tools \
-                  --volume "$RUNNER_TEMP/container-tools:/ci-browser-tools:ro" \
-                  --user "$(id -u):$(id -g)" --env HOME --env CI --env SITE_URL \
-                  --env PATH="$toolchain/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin" \
-                  --volume "$RUNNER_TEMP/browser-home:$HOME" \
-                  --volume "$toolchain:$toolchain" --volume "$toolcache:$toolcache" \
-                  --volume "$GITHUB_WORKSPACE:$GITHUB_WORKSPACE" --workdir "$GITHUB_WORKSPACE" \
-                  "$PLAYWRIGHT_IMAGE" sleep infinity
-              )
-              status=$?
-              echo "$status" > "$RUNNER_TEMP/browser-start-status"
-            ) </dev/null > "$RUNNER_TEMP/browser-start.log" 2>&1 &
-          fi
+                bash scripts/ci-install-webkit-deps.sh apply "$RUNNER_TEMP/webkit-sysroot"
+              else
+                bash scripts/ci-install-chromium-font.sh
+              fi
+              echo "[$(date -u +%H:%M:%S.%3N)] browser-deps done"
+            )
+            echo "$?" > "$RUNNER_TEMP/browser-deps-status"
+          ) </dev/null > "$RUNNER_TEMP/browser-deps.log" 2>&1 &
       - uses: ./.github/actions/dependencies
         with:
           environment: ubuntu-24.04
-      - name: Wait for the browser tools
+      - name: Wait for the browser environment
+        timeout-minutes: 4
         run: |
-          read -r status < "$RUNNER_TEMP/browser-tools-status"
-          cat "$RUNNER_TEMP/browser-tools.log"
-          exit "$status"
-      - name: Wait for the browser container
-        if: contains(matrix.target, 'webkit')
-        run: |
-          read -r status < "$RUNNER_TEMP/browser-start-status"
-          cat "$RUNNER_TEMP/browser-start.log"
-          if [ "$status" != 0 ]; then exit "$status"; fi
+          read -r bin_status < "$RUNNER_TEMP/browser-bin-status"
+          echo "=== browser-bin.log ==="
+          cat "$RUNNER_TEMP/browser-bin.log"
+          read -r deps_status < "$RUNNER_TEMP/browser-deps-status"
+          echo "=== browser-deps.log ==="
+          cat "$RUNNER_TEMP/browser-deps.log"
+          if [[ "$bin_status" != 0 ]]; then exit "$bin_status"; fi
+          if [[ "$deps_status" != 0 ]]; then exit "$deps_status"; fi
+      - name: Save WebKit sysroot cache on miss
+        if: >-
+          matrix.variant == 'rendering' &&
+          steps.webkit_sysroot.outputs.cache-hit != 'true' &&
+          (github.event_name == 'workflow_dispatch' ||
+          (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository))
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/webkit-sysroot
+          key: ${{ steps.webkit_sysroot.outputs.cache-primary-key }}
       - id: browsers
-        name: Verify preinstalled browser versions
-        if: contains(matrix.target, 'webkit')
+        name: Verify host browser versions and launch
         env:
           TARGET: ${{ matrix.target }}
         run: |
-          IMAGE_VERSION=$(cat "$RUNNER_TEMP/browser-image-version")
-          docker exec ci-browser vp exec node scripts/verify-ci-browsers.ts container \
-            --expected "$IMAGE_VERSION" --lock-expected "$PW_VERSION" --target "$TARGET" --check-launch
-      - name: Verify the restored host Playwright version
-        if: ${{ !contains(matrix.target, 'webkit') }}
-        env:
-          PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/container-tools
-        run: |
-          echo "PLAYWRIGHT_BROWSERS_PATH=$PLAYWRIGHT_BROWSERS_PATH" >> "$GITHUB_ENV"
-          vp exec node scripts/verify-ci-browsers.ts version --expected "$PW_VERSION"
+          vp exec node scripts/verify-ci-browsers.ts host \
+            --expected "$PW_VERSION" --target "$TARGET" --check-launch
       - name: Run browser shard
         env:
           VARIANT: ${{ matrix.variant }}
@@ -283,10 +249,6 @@ jobs:
           GOOGLE_GENERATIVE_AI_API_KEY: ${{ secrets.GOOGLE_GENERATIVE_AI_API_KEY }}
           CHANGED_SINCE: ${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || '' }}
         run: |
-          runner=()
-          if [[ ",$TARGET," == *,webkit,* ]]; then
-            runner=(docker exec -e E2E_TELEMETRY_DISABLED -e GOOGLE_GENERATIVE_AI_API_KEY ci-browser)
-          fi
           extra=()
           if [[ -n "$SHARD" ]]; then
             extra+=(--shard "$SHARD")
@@ -294,7 +256,7 @@ jobs:
           if [[ -n "$CHANGED_SINCE" ]]; then
             extra+=(--changed-since "$CHANGED_SINCE" --pass-with-no-tests)
           fi
-          "${runner[@]}" vp run --no-cache test:e2e --variant "$VARIANT" --target "$TARGET" --strict-cache "${extra[@]}"
+          vp run --no-cache test:e2e --variant "$VARIANT" --target "$TARGET" --strict-cache "${extra[@]}"
       - name: Publish browser summary
         if: ${{ !cancelled() }}
         env:

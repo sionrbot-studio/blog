@@ -141,9 +141,6 @@ jobs:
     needs: admit
     runs-on: ubuntu-24.04
     timeout-minutes: 25
-    container:
-      image: &playwright_image mcr.microsoft.com/playwright:v1.65.1-noble@sha256:1507cbfc550a63a6b7396791ca4f00df17beb56342d2447b3f106c306f525579
-      options: --ipc=host
     strategy:
       fail-fast: false
       matrix:
@@ -168,13 +165,39 @@ jobs:
       - id: browser_dependencies
         uses: ./.github/actions/dependencies
         with:
-          environment: *playwright_image
+          environment: ubuntu-24.04
+      - id: browser_sysroot_meta
+        if: contains(matrix.target, 'webkit')
+        run: echo "image=${ImageVersion:-ubuntu-24.04}" >> "$GITHUB_OUTPUT"
+      - id: browser_sysroot
+        if: contains(matrix.target, 'webkit')
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/webkit-sysroot
+          key: webkit-sysroot-v1-${{ runner.os }}-${{ runner.arch }}-ubuntu-24.04-${{ steps.browser_sysroot_meta.outputs.image }}-${{ hashFiles('scripts/ci-install-webkit-deps.sh') }}
       - id: browsers
-        name: Verify preinstalled browser versions
+        name: Install and verify host browsers
         env:
-          PLAYWRIGHT_IMAGE: *playwright_image
           TARGET: ${{ matrix.target }}
-        run: vp exec node scripts/verify-ci-browsers.ts container --image "$PLAYWRIGHT_IMAGE" --target "$TARGET"
+          WEBKIT_SYSROOT_HIT: ${{ steps.browser_sysroot.outputs.cache-hit }}
+        run: |
+          if [[ ",$TARGET," == *,webkit,* ]]; then
+            (
+              if [[ "$WEBKIT_SYSROOT_HIT" != "true" ]]; then
+                bash scripts/ci-install-webkit-deps.sh build "$RUNNER_TEMP/webkit-sysroot"
+              fi
+              bash scripts/ci-install-webkit-deps.sh apply "$RUNNER_TEMP/webkit-sysroot"
+            ) &
+            deps_pid=$!
+            PLAYWRIGHT_SKIP_VALIDATE_HOST_REQUIREMENTS=1 vp exec e2e-web install webkit chromium
+            wait "$deps_pid"
+          else
+            bash scripts/ci-install-chromium-font.sh &
+            deps_pid=$!
+            vp exec e2e-web install chromium
+            wait "$deps_pid"
+          fi
+          vp exec node scripts/verify-ci-browsers.ts host --from-lockfile --target "$TARGET" --check-launch
       - id: browser_suite
         name: Run browser regression suite
         env:

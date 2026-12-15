@@ -87,7 +87,7 @@ test('contracts runs a 2-shard build contract matrix with failure diagnostics', 
   expect(contractsJob).toContain('name: Preserve diagnostic reports');
 });
 
-test('browser shards use a static 8-row matrix, enforce --strict-cache, skip timings cache, and protect model keys', () => {
+test('browser shards use a static 8-row host-native matrix, enforce --strict-cache, and skip timings cache', () => {
   const browserJob = jobBlock(workflow, 'browser');
   expect(browserJob).toContain('timeout-minutes: 20');
   expect(browserJob).toContain("E2E_TELEMETRY_DISABLED: '1'");
@@ -107,8 +107,15 @@ test('browser shards use a static 8-row matrix, enforce --strict-cache, skip tim
   }
   expect(browserJob.match(/- variant:/g)).toHaveLength(expectedRows.length);
 
+  expect(browserJob).toContain('bash scripts/ci-install-webkit-deps.sh apply');
+  expect(browserJob).toContain('bash scripts/ci-install-chromium-font.sh');
   expect(browserJob).toContain(
-    '"${runner[@]}" vp run --no-cache test:e2e --variant "$VARIANT" --target "$TARGET" --strict-cache "${extra[@]}"',
+    "webkit-sysroot-v1-${{ runner.os }}-${{ runner.arch }}-ubuntu-24.04-${{ steps.webkit_sysroot_meta.outputs.image }}-${{ hashFiles('scripts/ci-install-webkit-deps.sh') }}",
+  );
+  expect(browserJob).toContain('timeout-minutes: 4');
+  expect(browserJob).toContain('scripts/verify-ci-browsers.ts host');
+  expect(browserJob).toContain(
+    'vp run --no-cache test:e2e --variant "$VARIANT" --target "$TARGET" --strict-cache "${extra[@]}"',
   );
   expect(browserJob).toContain('SHARD: ${{ matrix.shard }}');
   expect(browserJob).toContain('extra+=(--shard "$SHARD")');
@@ -116,16 +123,10 @@ test('browser shards use a static 8-row matrix, enforce --strict-cache, skip tim
     "CHANGED_SINCE: ${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || '' }}",
   );
   expect(browserJob).toContain('extra+=(--changed-since "$CHANGED_SINCE" --pass-with-no-tests)');
-  expect(browserJob).toContain(
-    'runner=(docker exec -e E2E_TELEMETRY_DISABLED -e GOOGLE_GENERATIVE_AI_API_KEY ci-browser)',
-  );
+  expect(browserJob).not.toMatch(/dockerd|docker pull|docker run|docker exec|ci-playwright-images/);
   expect(browserJob).not.toMatch(/e2e-timings|timings_meta|timings_cache|--timings/);
   expect(browserJob).toContain('>> "$GITHUB_STEP_SUMMARY"');
   expect(browserJob).toContain('name: Upload E2E report');
-
-  // Never pass GOOGLE_GENERATIVE_AI_API_KEY into the long-lived docker run container environment.
-  const dockerRunBlock = browserJob.split('docker run ')[1].split('sleep infinity')[0];
-  expect(dockerRunBlock).not.toContain('GOOGLE_GENERATIVE_AI_API_KEY');
 });
 
 test('E2E AI workflow adapts the web e2e workflow to vp, Playwright caching, and Gemini credentials', () => {
@@ -162,13 +163,16 @@ test('a cold installation must succeed before saving the exact dependency tree',
   expect(action.indexOf('vp install')).toBeLessThan(action.indexOf('uses: actions/cache/save'));
 });
 
-test('warm-ci-cache limits the container warmer to release while warming host caches on both branches', () => {
-  const containerJob = jobBlock(warmCacheWorkflow, 'dependencies');
+test('warm-ci-cache warms host dependency and WebKit sysroot caches on both branches without any Playwright container job', () => {
   const hostJob = jobBlock(warmCacheWorkflow, 'host');
-  expect(containerJob).toContain("if: github.ref == 'refs/heads/release'");
-  expect(containerJob).toContain('runs-on: ubuntu-24.04');
+  expect(warmCacheWorkflow).not.toContain('\n  dependencies:\n');
+  expect(warmCacheWorkflow).not.toContain('container:');
   expect(hostJob).not.toMatch(/^    if:/m);
   expect(hostJob).toContain('runs-on: ubuntu-24.04');
+  expect(hostJob).toContain(
+    "webkit-sysroot-v1-${{ runner.os }}-${{ runner.arch }}-ubuntu-24.04-${{ steps.webkit_sysroot_meta.outputs.image }}-${{ hashFiles('scripts/ci-install-webkit-deps.sh') }}",
+  );
+  expect(hostJob).toContain('bash scripts/ci-install-webkit-deps.sh build');
 });
 
 test('pnpm/update replaces Dependabot with SHA-pinned weekly update and daily audit workflows', () => {
