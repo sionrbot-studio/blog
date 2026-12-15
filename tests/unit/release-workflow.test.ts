@@ -272,7 +272,7 @@ describe('fixed-source release wiring', () => {
   test('builds, verifies and transfers only this run’s Workers v1 output', () => {
     const build = steps.find((step) => step.id === 'workers_build')!.body;
     expect(build).toMatch(
-      /rm -rf \.cloudflare\/output\s+vp exec cf build\s+test -d \.cloudflare\/output\/v1\s+vp exec cf deploy --prebuilt --dry-run/,
+      /rm -rf \.cloudflare\/output\s+vp exec cf deploy \.\/dist --dry-run\s+test -d \.cloudflare\/output\/v1\s+vp exec cf deploy --prebuilt --dry-run/,
     );
     const upload = steps.find((step) => step.id === 'workers_upload')!.body;
     const download = steps.find((step) => step.id === 'workers_download')!.body;

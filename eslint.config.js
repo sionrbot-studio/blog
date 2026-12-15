@@ -105,6 +105,7 @@ export default [
       'dist/',
       '.astro/',
       '.cloudflare/',
+      '**/.cloudflare/',
       'node_modules/',
       'tests/test-results/',
       '.vitest/',
