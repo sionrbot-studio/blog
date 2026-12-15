@@ -1,62 +1,52 @@
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, test } from 'vite-plus/test';
-import {
-  parsePlaywrightImageVersion,
-  resolveLockedPlaywrightVersion,
-} from '../../scripts/verify-ci-browsers.ts';
+import { resolveLockedPlaywrightVersion } from '../../scripts/verify-ci-browsers.ts';
 import { projectRoot } from '../support/build-fixture.ts';
 
 function readRepoFile(relativePath: string): string {
   return readFileSync(join(projectRoot, relativePath), 'utf8');
 }
 
-function extractPlaywrightImage(workflowText: string): string {
-  const match = /image:\s*&playwright_image\s+(\S+)/u.exec(workflowText);
-  if (!match) throw new Error('Missing &playwright_image anchor');
-  return match[1]!;
-}
-
-describe('Playwright CI/Release pins stay synchronized', () => {
-  test('lockfile, OCI layer profile, release workflow, and cache warmer agree on Playwright version and image', () => {
+describe('Host-native Playwright browser setup stays locked and container-free', () => {
+  test('lockfile resolves a semver playwright-core version and obsolete container scripts are removed', () => {
     const lockedVersion = resolveLockedPlaywrightVersion(readRepoFile('pnpm-lock.yaml'));
-    const imageScript = readRepoFile('scripts/ci-playwright-images.py');
-    const scriptVersionMatch = /^PLAYWRIGHT_VERSION\s*=\s*"([^"]+)"/mu.exec(imageScript);
-    expect(scriptVersionMatch).not.toBeNull();
-    const scriptVersion = scriptVersionMatch![1]!;
-
-    const releaseImage = extractPlaywrightImage(readRepoFile('.github/workflows/release.yml'));
-    const warmCacheImage = extractPlaywrightImage(
-      readRepoFile('.github/workflows/warm-ci-cache.yml'),
-    );
-    const snapshotsImage = extractPlaywrightImage(
-      readRepoFile('.github/workflows/update-snapshots.yml'),
-    );
-
-    expect(releaseImage).toBe(warmCacheImage);
-    expect(releaseImage).toBe(snapshotsImage);
-    expect(parsePlaywrightImageVersion(releaseImage)).toBe(lockedVersion);
-    expect(scriptVersion).toBe(lockedVersion);
+    expect(lockedVersion).toMatch(/^\d+\.\d+\.\d+$/u);
+    expect(existsSync(join(projectRoot, 'scripts/ci-playwright-images.py'))).toBe(false);
+    expect(existsSync(join(projectRoot, 'scripts/ci-install-webkit-deps.sh'))).toBe(true);
+    expect(existsSync(join(projectRoot, 'scripts/ci-install-chromium-font.sh'))).toBe(true);
   });
 
-  test('CI and Release workflows delegate browser checks to verify-ci-browsers.ts without hardcoded semver checks', () => {
-    const ci = readRepoFile('.github/workflows/ci.yml');
-    const release = readRepoFile('.github/workflows/release.yml');
-    expect(ci).toContain('scripts/verify-ci-browsers.ts container');
-    expect(ci).toContain('scripts/verify-ci-browsers.ts version');
-    expect(release).toContain('scripts/verify-ci-browsers.ts container');
-    expect(ci).not.toMatch(/version !== ['"]\d+\.\d+\.\d+['"]/u);
-    expect(release).not.toMatch(/version !== ['"]\d+\.\d+\.\d+['"]/u);
+  test('CI, Release, Snapshots, and Cache Warmer workflows never pull Playwright Docker images', () => {
+    for (const relPath of [
+      '.github/workflows/ci.yml',
+      '.github/workflows/release.yml',
+      '.github/workflows/update-snapshots.yml',
+      '.github/workflows/warm-ci-cache.yml',
+    ]) {
+      const text = readRepoFile(relPath);
+      expect(text, `${relPath} must not reference mcr.microsoft.com/playwright`).not.toContain(
+        'mcr.microsoft.com/playwright',
+      );
+      expect(text, `${relPath} must not start dockerd or docker exec`).not.toMatch(
+        /\b(?:dockerd|docker exec|docker pull|docker run)\b/u,
+      );
+      expect(text, `${relPath} must not reference ci-playwright-images.py`).not.toContain(
+        'ci-playwright-images.py',
+      );
+    }
   });
 
-  test('parsePlaywrightImageVersion rejects unpinned or malformed image references', () => {
-    expect(
-      parsePlaywrightImageVersion(
-        `mcr.microsoft.com/playwright:v1.65.1-noble@sha256:${'a'.repeat(64)}`,
-      ),
-    ).toBe('1.65.1');
-    expect(() => parsePlaywrightImageVersion('mcr.microsoft.com/playwright:v1.65.1-noble')).toThrow(
-      /Expected digest-pinned Playwright image reference/,
-    );
+  test('CI, Release, and Snapshots workflows delegate browser checks to verify-ci-browsers.ts host mode without hardcoded semver checks', () => {
+    for (const relPath of [
+      '.github/workflows/ci.yml',
+      '.github/workflows/release.yml',
+      '.github/workflows/update-snapshots.yml',
+    ]) {
+      const text = readRepoFile(relPath);
+      expect(text, relPath).toContain('scripts/verify-ci-browsers.ts host');
+      expect(text, relPath).toContain('scripts/ci-install-webkit-deps.sh');
+      expect(text, relPath).not.toMatch(/version !== ['"]\d+\.\d+\.\d+['"]/u);
+    }
   });
 });

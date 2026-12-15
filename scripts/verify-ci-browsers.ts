@@ -1,17 +1,9 @@
 import { execFileSync } from 'node:child_process';
-import { accessSync, constants } from 'node:fs';
+import { accessSync, constants, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { pathToFileURL } from 'node:url';
 
 const EXPECTED_FONT_PATH = '/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc';
-
-export function parsePlaywrightImageVersion(imageRef: string): string {
-  const match = /:v(\d+\.\d+\.\d+)-[a-z0-9]+@sha256:[a-f0-9]{64}$/u.exec(imageRef.trim());
-  if (!match) {
-    throw new Error(`Expected digest-pinned Playwright image reference, got: ${imageRef}`);
-  }
-  return match[1]!;
-}
 
 export function resolveLockedPlaywrightVersion(lockfileText: string): string {
   const webMatch = /'@e2e-dev\/web':\s*\n\s*specifier:[^\n]*\n\s*version:\s*([^\s]+)/u.exec(
@@ -68,15 +60,15 @@ function verifyFont() {
 
 async function main(argv: string[]) {
   const mode = argv[0];
-  if (mode !== 'version' && mode !== 'container') {
-    throw new Error('Usage: node scripts/verify-ci-browsers.ts <version|container> [options]');
+  if (mode !== 'version' && mode !== 'host') {
+    throw new Error('Usage: node scripts/verify-ci-browsers.ts <version|host> [options]');
   }
-  const expectedImage = readFlag(argv, '--image');
-  const expectedVersion = expectedImage
-    ? parsePlaywrightImageVersion(expectedImage)
+  const fromLockfile = argv.includes('--from-lockfile');
+  const expectedVersion = fromLockfile
+    ? resolveLockedPlaywrightVersion(readFileSync('pnpm-lock.yaml', 'utf8'))
     : readFlag(argv, '--expected');
   if (!expectedVersion) {
-    throw new Error('Pass --expected <version> or --image <pinned-playwright-image>');
+    throw new Error('Pass --expected <version> or --from-lockfile');
   }
   const { version, playwright } = installedPlaywright();
   if (version !== expectedVersion) {
