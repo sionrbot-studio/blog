@@ -109,6 +109,7 @@ export default [
       'node_modules/',
       'tests/test-results/',
       '.vitest/',
+      '.e2e/',
     ],
   },
   ...tseslint.configs.recommended,

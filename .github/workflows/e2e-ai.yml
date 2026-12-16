@@ -31,6 +31,7 @@ concurrency:
   cancel-in-progress: false
 
 env:
+  SITE_URL: https://sionrbot.xyz/
   E2E_TELEMETRY_DISABLED: '1'
 
 jobs:
@@ -60,21 +61,17 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: steps.secret_check.outputs.configured == 'true'
 
-      - uses: ./.github/actions/dependencies
+      - uses: voidzero-dev/setup-vp@12ac3887d08942687c0a9b09c59b320aacd7bf11 # v1.22.1
         if: steps.secret_check.outputs.configured == 'true'
         with:
-          environment: ubuntu-24.04
+          cache: true
+          cache-toolchain: true
 
-      - name: Cache Playwright browsers
+      - uses: ./.github/actions/browsers
         if: steps.secret_check.outputs.configured == 'true'
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml') }}
-
-      - name: Install Chromium and system libraries
-        if: steps.secret_check.outputs.configured == 'true'
-        run: vp exec e2e-web install chromium --with-deps
+          target: desktop,narrow
+          verify-launch: 'true'
 
       - name: Restore E2E timings history
         id: timings_cache
@@ -87,23 +84,23 @@ jobs:
             e2e-ai-timings-${{ github.ref_name }}-
             e2e-ai-timings-main-
 
-      - name: Build static search index for dev server
+      - name: Build static search index for live suite
         if: steps.secret_check.outputs.configured == 'true' && (inputs.suite == '' || inputs.suite == 'all' || inputs.suite == 'live')
-        run: vp run build
+        run: SITE_URL=https://sionrbot.xyz/ vp run build
 
       - name: Run live E2E suite
         if: steps.secret_check.outputs.configured == 'true' && (inputs.suite == '' || inputs.suite == 'all' || inputs.suite == 'live')
         env:
           GOOGLE_GENERATIVE_AI_API_KEY: ${{ secrets.GOOGLE_GENERATIVE_AI_API_KEY }}
           E2E_MODEL: ${{ vars.E2E_MODEL }}
-        run: vp exec e2e run --reporter list,junit,markdown --timings .e2e/timings-ai.json
+        run: vp run test:e2e:live:ci --timings .e2e/timings-ai.json
 
       - name: Run AI visual legibility suite
         if: steps.secret_check.outputs.configured == 'true' && (inputs.suite == '' || inputs.suite == 'all' || inputs.suite == 'visual')
         env:
           GOOGLE_GENERATIVE_AI_API_KEY: ${{ secrets.GOOGLE_GENERATIVE_AI_API_KEY }}
           E2E_MODEL: ${{ vars.E2E_MODEL }}
-        run: vp run --no-cache test:e2e:ai
+        run: vp run test:e2e:ai
 
       - name: Save E2E timings history
         if: ${{ !cancelled() && steps.secret_check.outputs.configured == 'true' && steps.timings_cache.outputs.cache-primary-key != '' }}

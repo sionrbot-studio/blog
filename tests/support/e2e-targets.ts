@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { availableParallelism } from 'node:os';
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
@@ -32,27 +32,48 @@ function configuredSiteUrl(): string {
   return match[1];
 }
 
-/** Direct CLI, MCP, doctor, and explore config when no isolated fixture manifest is active. */
+/** Fail loudly before running local live checks against a missing build output. */
+export function assertBuiltDist(root: string = projectRoot): string {
+  const indexHtml = join(root, 'dist', 'index.html');
+  if (!existsSync(indexHtml)) {
+    throw new Error(
+      `Missing built site at ${indexHtml}. Run "vp run build" first, or set APP_URL to test a deployed preview URL.`,
+    );
+  }
+  return indexHtml;
+}
+
+/** Direct CLI, MCP, doctor, live, and explore config when no isolated fixture manifest is active. */
 export function directE2EConfig(
   overrides: {
     readonly tests?: string;
     readonly workers?: number;
     readonly fullyParallel?: boolean;
+    readonly requireDist?: boolean;
   } = {},
 ): E2EConfig {
-  // Share one dev server across desktop and narrow targets (Astro allows one per project).
+  const rawAppUrl = process.env.APP_URL?.trim();
+  if (overrides.requireDist && !rawAppUrl) {
+    assertBuiltDist();
+  }
+  // Share one preview server across desktop and narrow targets when running locally;
+  // when APP_URL is provided (e.g. Cloudflare Preview URL), drive it directly without spawning a server.
   const deployment = new URL(process.env.SITE_URL ?? configuredSiteUrl());
-  const url = new URL(process.env.APP_URL ?? `http://127.0.0.1:4321${deployment.pathname}`);
+  const url = new URL(rawAppUrl || `http://127.0.0.1:4321${deployment.pathname}`);
   const app = {
     url: url.href,
-    command: {
-      executable: 'vp',
-      args: ['run', 'dev', '--host', url.hostname, '--port', '{port}'],
-      inheritEnv: ['SITE_URL'],
-      ...(url.port === '0' ? {} : { reuseExisting: true }),
-      log: '.e2e/logs/dev.log',
-    },
-    identity: 'sionrbot-e2e:dev',
+    ...(rawAppUrl
+      ? {}
+      : {
+          command: {
+            executable: 'vp',
+            args: ['run', 'preview', '--host', url.hostname, '--port', '{port}'],
+            inheritEnv: ['SITE_URL'],
+            ...(url.port === '0' ? {} : { reuseExisting: true }),
+            log: '.e2e/logs/preview.log',
+          },
+        }),
+    identity: 'sionrbot-e2e:live',
     environment: 'test' as const,
   };
   return {
@@ -81,7 +102,7 @@ export function directE2EConfig(
 
 export interface E2EManifest {
   mode: 'deterministic' | 'ai';
-  variant: 'default' | 'rendering' | 'configured-forms' | 'i18n' | 'production-path';
+  variant: 'default' | 'rendering' | 'configured-forms' | 'i18n';
   siteUrl: string;
   sourceSha: string;
   sourceDirty: boolean;
@@ -107,8 +128,7 @@ export function validateE2EManifest(input: unknown): E2EManifest {
     (variant !== 'default' &&
       variant !== 'rendering' &&
       variant !== 'configured-forms' &&
-      variant !== 'i18n' &&
-      variant !== 'production-path') ||
+      variant !== 'i18n') ||
     (mode === 'ai' && variant !== 'rendering') ||
     typeof siteUrl !== 'string' ||
     !/^https?:\/\//.test(siteUrl) ||
@@ -124,9 +144,7 @@ export function validateE2EManifest(input: unknown): E2EManifest {
     testsGlob !== `tests/e2e/${mode}/${variant}/**/*.e2e.ts`
   )
     throw new Error('Invalid E2E manifest');
-  const deployment = new URL(siteUrl);
-  if (variant === 'production-path' && deployment.href !== 'https://fixture.example/blog/')
-    throw new Error('production-path requires the production fixture deployment URL');
+  new URL(siteUrl);
   return manifest as E2EManifest;
 }
 
@@ -193,7 +211,7 @@ export function e2eConfiguration(): E2EConfig {
         }),
         app,
       },
-    ].filter((target) => variant !== 'production-path' || target.name === 'desktop'),
+    ],
     // Static preview serves read-only dist; deterministic tests parallelize across contexts,
     // and AI visual checks run desktop and narrow targets concurrently.
     workers: mode === 'deterministic' ? deterministicWorkers() : 2,

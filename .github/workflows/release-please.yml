@@ -23,9 +23,10 @@ jobs:
         with:
           ref: release
           persist-credentials: false
-      - uses: ./.github/actions/dependencies
+      - uses: voidzero-dev/setup-vp@12ac3887d08942687c0a9b09c59b320aacd7bf11 # v1.22.1
         with:
-          environment: ubuntu-24.04
+          cache: true
+          cache-toolchain: true
       - name: Maintain version PR without publishing
         run: node scripts/release.ts pr
         env:

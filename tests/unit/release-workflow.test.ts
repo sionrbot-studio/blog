@@ -11,22 +11,27 @@ const maintenance = readFileSync(
   new URL('../../.github/workflows/release-please.yml', import.meta.url),
   'utf8',
 );
+
+const SETUP_VP_REF = 'voidzero-dev/setup-vp@12ac3887d08942687c0a9b09c59b320aacd7bf11';
+
 const jobOrder = [
   'admit',
-  'verify_checks',
-  'verify_build',
-  'verify_browser',
-  'build_pages',
-  'build_workers',
+  'stage_quality',
+  'stage_test_unit',
+  'stage_build',
+  'verify_contracts',
+  'verify_e2e',
+  'verify_e2e_ai',
+  'verify_lighthouse',
+  'verify_security',
   'prepare',
-  'pages',
-  'mirror',
-  'workers',
+  'deploy_workers',
   'refresh',
 ] as const;
+
 const jobs = [
   ...template.matchAll(
-    new RegExp(`^  (${jobOrder.join('|')}):\\n([\\s\\S]*?)(?=^  [a-z_]+:|$(?![\\s\\S]))`, 'gm'),
+    new RegExp(`^  (${jobOrder.join('|')}):\\n([\\s\\S]*?)(?=^  [a-z0-9_]+:|$(?![\\s\\S]))`, 'gm'),
   ),
 ].map((match) => ({
   id: match[1]!,
@@ -41,15 +46,20 @@ const jobs = [
 }));
 const steps = jobs.flatMap((job) => job.steps);
 
+function parseJobNeeds(jobBody: string): string[] {
+  const match = /^    needs:\s*\[([\s\S]*?)\]/m.exec(jobBody);
+  return match ? (match[1]!.match(/[a-z0-9_]+/g) ?? []) : [];
+}
+
 // Evaluate actual template conditions with the Actions default success() guard.
 // External operations are controlled outcomes, not live deployment calls. This
-// verifies job/step wiring; GitHub's native scheduler is separately documented.
+// verifies job/step wiring across all 5 sequential stages.
 function execute(failingStep?: string, supersededGates: readonly string[] = [], kind = 'software') {
   const results: Record<string, { outcome: string; outputs: Record<string, string> }> = {};
   const attempted: string[] = [];
   const jobResults: Record<string, { result: string; outputs: Record<string, string> }> = {};
   for (const job of jobs) {
-    const dependencies = job.body.match(/^    needs: (.+)$/m)?.[1].match(/\w+/g) ?? [];
+    const dependencies = parseJobNeeds(job.body);
     const condition = job.body.match(/^    if: \$\{\{ (.*) \}\}$/m)?.[1];
     if (
       dependencies.some((dependency) => jobResults[dependency]?.result !== 'success') ||
@@ -87,7 +97,9 @@ function execute(failingStep?: string, supersededGates: readonly string[] = [], 
             ? { kind }
             : step.id.endsWith('_latest')
               ? { deploy: String(!supersededGates.includes(step.id)) }
-              : {},
+              : step.id === 'workers_deploy'
+                ? { tag: kind === 'software' ? 'v1.12.0' : 'content-aaaaaaa' }
+                : {},
       };
     }
     const outputs = job.body.match(/^    outputs:\n((?:^      \S.*\n)+)/m)?.[1] ?? '';
@@ -117,174 +129,153 @@ function execute(failingStep?: string, supersededGates: readonly string[] = [], 
   };
 }
 
-describe('fixed-source release wiring', () => {
-  test('publishes only after checks, browser contracts and both independent builds', () => {
+describe('fixed-source 5-stage release wiring', () => {
+  test('declares strict 5-stage sequential needs and single Cloudflare Workers target', () => {
+    const declarations = [...template.split('\njobs:\n')[1].matchAll(/^  ([a-z0-9_]+):$/gm)].map(
+      (match) => match[1],
+    );
+    expect(declarations).toEqual([...jobOrder, 'summary']);
+
+    const expectedNeeds: Record<(typeof jobOrder)[number], string[]> = {
+      admit: [],
+      stage_quality: ['admit'],
+      stage_test_unit: ['admit', 'stage_quality'],
+      stage_build: ['admit', 'stage_test_unit'],
+      verify_contracts: ['admit', 'stage_build'],
+      verify_e2e: ['admit', 'stage_build'],
+      verify_e2e_ai: ['admit', 'stage_build'],
+      verify_lighthouse: ['admit', 'stage_build'],
+      verify_security: ['admit', 'stage_build'],
+      prepare: [
+        'admit',
+        'stage_build',
+        'verify_contracts',
+        'verify_e2e',
+        'verify_e2e_ai',
+        'verify_lighthouse',
+        'verify_security',
+      ],
+      deploy_workers: ['prepare', 'stage_build'],
+      refresh: ['prepare'],
+    };
+
+    for (const id of jobOrder) {
+      expect(parseJobNeeds(jobs.find((job) => job.id === id)!.body), `${id} needs`).toEqual(
+        expectedNeeds[id],
+      );
+    }
+
+    expect(template).toContain('SITE_URL: https://sionrbot.xyz/');
+    expect(template).not.toContain('build_pages');
+    expect(template).not.toContain('github-pages');
+    expect(template).not.toContain('pages: write');
+    expect(template).not.toContain('id-token: write');
+    expect(template).not.toContain('check-live-pages.ts');
+    expect(template).not.toContain('verify-personal-pages.sh');
+    expect(template).not.toContain('stage-personal-pages.py');
+    expect(template).not.toContain('production-path');
+    expect(template).not.toContain('./.github/actions/dependencies');
+    expect(template).not.toContain('actions/setup-node');
+  });
+
+  test('publishes and deploys only after all sequential quality, test, build, and verification gates pass', () => {
     const result = execute();
     expect(result.failed).toBe(false);
     const publishedAt = result.attempted.indexOf('publish');
     for (const prerequisite of [
       'candidate',
-      'checks',
-      'baseline_build',
-      'build_tests',
-      'browsers',
-      'browser_suite',
-      'pages_build',
-      'pages_upload',
-      'workers_build',
+      'quality_checks',
+      'unit_tests',
+      'production_build',
+      'dist_upload',
       'workers_upload',
+      'contracts_tests',
+      'e2e_browsers',
+      'e2e_suite',
+      'ai_secret_check',
+      'ai_browsers',
+      'ai_suite',
+      'lh_browsers',
+      'lh_run',
+      'sec_audit',
       'prepare_attempt',
     ]) {
       expect(result.attempted.indexOf(prerequisite), prerequisite).toBeGreaterThan(-1);
       expect(result.attempted.indexOf(prerequisite), prerequisite).toBeLessThan(publishedAt);
     }
-    expect(result.attempted).toContain('pages_smoke');
-    expect(result.attempted).toContain('workers_smoke');
+    expect(result.attempted.indexOf('publish')).toBeLessThan(
+      result.attempted.indexOf('workers_deploy'),
+    );
+    expect(result.attempted.indexOf('workers_deploy')).toBeLessThan(
+      result.attempted.indexOf('workers_smoke'),
+    );
   });
 
   test.each([
-    'checks',
-    'baseline_build',
-    'build_tests',
-    'browsers',
-    'browser_suite',
-    'pages_build',
-    'workers_build',
-    'pages_upload',
+    'quality_checks',
+    'unit_tests',
+    'production_build',
+    'dist_upload',
     'workers_upload',
+    'contracts_tests',
+    'e2e_browsers',
+    'e2e_suite',
+    'ai_secret_check',
+    'ai_suite',
+    'lh_run',
+    'sec_audit',
     'prepare_attempt',
-  ])('%s failure prevents publication and deployment', (step) => {
+  ])('%s failure prevents publication and Workers deployment', (step) => {
     const result = execute(step);
     expect(result.failed).toBe(true);
     expect(result.attempted).not.toContain('publish');
-    expect(result.attempted).not.toContain('pages_deploy');
     expect(result.attempted).not.toContain('workers_deploy');
-  });
-
-  test.each(['pages_latest', 'pages_deploy', 'pages_smoke'])(
-    '%s failure still attempts Workers and keeps the run failed',
-    (step) => {
-      const result = execute(step);
-      expect(result.failed).toBe(true);
-      expect(result.attempted).toContain('workers_latest');
-      expect(result.attempted).toContain('workers_deploy');
-      expect(result.attempted).toContain('workers_smoke');
-    },
-  );
-
-  test.each(['workers_deploy', 'workers_smoke'])(
-    '%s failure preserves completed Pages smoke and fails the run',
-    (step) => {
-      const result = execute(step);
-      expect(result.failed).toBe(true);
-      expect(result.results.pages_smoke.outcome).toBe('success');
-    },
-  );
-
-  test('mirrors the deployed Pages artifact only after smoke and a fresh release gate', () => {
-    const artifact = 'github-pages-${{ github.run_id }}-${{ github.run_attempt }}';
-    for (const id of ['pages_upload', 'pages_deploy', 'mirror_download']) {
-      expect(steps.find((step) => step.id === id)?.body).toContain(artifact);
-    }
-    const mirror = jobs.find((job) => job.id === 'mirror')!;
-    expect(mirror.steps[0].id).toBe('mirror_attempt');
-    expect(mirror.steps[0].body).toContain(
-      'PREPARED_ATTEMPT: ${{ needs.prepare.outputs.attempt }}',
-    );
-    const { attempted } = execute();
-    expect(attempted.indexOf('pages_smoke')).toBeLessThan(attempted.indexOf('mirror_attempt'));
-    expect(attempted.indexOf('mirror_latest')).toBeLessThan(attempted.indexOf('mirror_push'));
-    expect(attempted).toContain('mirror_verify');
-    for (const prerequisite of ['pages_deploy', 'pages_smoke']) {
-      expect(execute(prerequisite).attempted).not.toContain('mirror_attempt');
-    }
-    expect(execute(undefined, ['pages_latest']).attempted).not.toContain('mirror_attempt');
-  });
-
-  test('supersession after project Pages smoke skips only the mirror push and verification', () => {
-    const result = execute(undefined, ['mirror_latest']);
-    expect(result.failed).toBe(false);
-    expect(result.results.pages_smoke.outcome).toBe('success');
-    expect(result.results.workers_smoke.outcome).toBe('success');
-    expect(result.results.mirror_latest.outputs.deploy).toBe('false');
-    expect(result.attempted).not.toContain('mirror_push');
-    expect(result.attempted).not.toContain('mirror_verify');
-  });
-
-  test('mirror failures keep the run failed without blocking either source deployment', () => {
-    for (const prerequisite of [
-      'mirror_attempt',
-      'mirror_download',
-      'mirror_stage',
-      'mirror_latest',
-    ]) {
-      const result = execute(prerequisite);
-      expect(result.failed).toBe(true);
-      expect(result.results.pages_smoke.outcome).toBe('success');
-      expect(result.results.workers_smoke.outcome).toBe('success');
-      expect(result.attempted).not.toContain('mirror_push');
-      expect(result.attempted).not.toContain('mirror_verify');
-    }
-    expect(execute('mirror_attempt').attempted).not.toContain('mirror_download');
-    expect(execute('mirror_push').attempted).not.toContain('mirror_verify');
-    const failed = execute('mirror_verify');
-    expect(failed.failed).toBe(true);
-    expect(failed.results.pages_smoke.outcome).toBe('success');
-    expect(failed.results.workers_smoke.outcome).toBe('success');
-    expect(execute('workers_smoke').results.mirror_verify.outcome).toBe('success');
-  });
-
-  test('superseded candidates skip both deployments', () => {
-    const result = execute(undefined, ['pages_latest', 'workers_latest']);
-    expect(result.failed).toBe(false);
-    expect(result.attempted).not.toContain('pages_deploy');
-    expect(result.attempted).not.toContain('workers_deploy');
-    expect(result.attempted).not.toContain('pages_smoke');
     expect(result.attempted).not.toContain('workers_smoke');
   });
 
-  test('a retry repeats validation and both builds before using this run outputs', () => {
-    execute('workers_smoke');
-    const retry = execute();
-    expect(retry.attempted.indexOf('workers_build')).toBeLessThan(
-      retry.attempted.indexOf('publish'),
-    );
-    expect(steps.find((step) => step.id === 'pages_upload')?.body).toContain(
-      'path: release-output/pages',
-    );
-    expect(steps.find((step) => step.id === 'pages_build')?.body).toContain(
-      'cp -R dist release-output/pages',
-    );
+  test('superseded candidates skip Workers deployment and smoke while succeeding', () => {
+    const result = execute(undefined, ['workers_latest']);
+    expect(result.failed).toBe(false);
+    expect(result.attempted).not.toContain('workers_deploy');
+    expect(result.attempted).not.toContain('workers_smoke');
   });
 
-  test('verifies the deployed Pages URL before checking the personal mirror', () => {
-    const source = steps.find((step) => step.id === 'pages_smoke')!.body;
-    expect(source).toContain('PAGE_URL: ${{ steps.pages_deploy.outputs.page_url }}');
-    expect(source).toContain('node scripts/check-live-pages.ts source "$PAGE_URL"');
-    expect(source).toContain('node scripts/smoke-site.ts "$PAGE_URL"');
-    const mirror = steps.find((step) => step.id === 'mirror_verify')!.body;
-    expect(mirror).toContain('MIRROR_BLOG_DIR: ${{ runner.temp }}/personal-site/blog');
-    expect(mirror).toMatch(
-      /verify-personal-pages\.sh "\$TARGET_SHA"\s+node scripts\/check-live-pages\.ts personal https:\/\/sionrbot\.github\.io\/blog\//,
-    );
+  test('workers_deploy failure skips smoke and fails the run', () => {
+    const result = execute('workers_deploy');
+    expect(result.failed).toBe(true);
+    expect(result.attempted).not.toContain('workers_smoke');
   });
 
-  test('builds, verifies and transfers only this run’s Workers v1 output', () => {
-    const build = steps.find((step) => step.id === 'workers_build')!.body;
+  test('builds, verifies and transfers a single https://sionrbot.xyz/ Workers v1 prebuilt output', () => {
+    const build = steps.find((step) => step.id === 'production_build')!.body;
+    expect(build).toContain('SITE_URL: https://sionrbot.xyz/');
     expect(build).toMatch(
-      /rm -rf \.cloudflare\/output\s+vp exec cf deploy \.\/dist --dry-run\s+test -d \.cloudflare\/output\/v1\s+vp exec cf deploy --prebuilt --dry-run/,
+      /vp run --no-cache build\s+node scripts\/check-production-output\.ts dist "\$SITE_URL"\s+rm -rf \.cloudflare\/output\s+vp exec cf deploy \.\/dist --dry-run\s+test -d \.cloudflare\/output\/v1\s+vp exec cf deploy --prebuilt --dry-run/,
     );
+    const distUpload = steps.find((step) => step.id === 'dist_upload')!.body;
+    expect(distUpload).toContain(
+      'name: release-dist-${{ github.run_id }}-${{ github.run_attempt }}',
+    );
+    expect(distUpload).toContain('path: dist/');
+
     const upload = steps.find((step) => step.id === 'workers_upload')!.body;
     const download = steps.find((step) => step.id === 'workers_download')!.body;
     expect(upload).toContain('path: .cloudflare/output/v1/');
     expect(download).toContain('path: .cloudflare/output/v1/');
     expect(download).toContain('artifact-ids: ${{ needs.prepare.outputs.workers-artifact }}');
-    expect(steps.find((step) => step.id === 'workers_deploy')?.body).toContain(
-      'vp exec cf deploy --prebuilt',
+
+    const deploy = steps.find((step) => step.id === 'workers_deploy')!.body;
+    expect(deploy).toContain(
+      'vp exec cf deploy --prebuilt --tag "$DEPLOY_TAG" --message "$DEPLOY_MESSAGE"',
     );
+    expect(deploy).toContain('DEPLOY_TAG="$CANDIDATE_TAG"');
+    expect(deploy).toContain('DEPLOY_TAG="content-${CANDIDATE_SHA:0:7}"');
+
+    const smoke = steps.find((step) => step.id === 'workers_smoke')!.body;
+    expect(smoke).toContain('node scripts/smoke-site.ts --check-headers https://sionrbot.xyz/');
   });
 
-  test.each(['prepare', 'pages', 'mirror', 'workers'])(
+  test.each(['prepare', 'workers'])(
     '%s rejects deployment-only retries with stale outputs',
     (platform) => {
       const body = steps.find((step) => step.id === `${platform}_attempt`)!.body;
@@ -306,72 +297,100 @@ describe('fixed-source release wiring', () => {
     },
   );
 
-  test('keeps all browser targets, reuses dependency cache, and scopes Pages permission away from verification', () => {
-    const browser = jobs.find((job) => job.id === 'verify_browser')!.body;
-    for (const variant of ['default', 'i18n', 'configured-forms', 'rendering']) {
-      expect(browser).toContain(`- variant: ${variant}\n            target: desktop,narrow,webkit`);
+  test('verify_e2e_ai fails fast without API key and runs blocking AI visual + live suites', () => {
+    const secretStep = steps.find((step) => step.id === 'ai_secret_check')!.body;
+    const script = secretStep
+      .split('        run: |\n')[1]
+      .split('\n')
+      .map((line) => line.replace(/^          /, ''))
+      .join('\n');
+    const missing = spawnSync('bash', ['-e', '-c', script], {
+      env: { ...process.env, GOOGLE_GENERATIVE_AI_API_KEY: '' },
+      encoding: 'utf8',
+    });
+    expect(missing.status).toBe(1);
+    expect(missing.stdout).toContain('GOOGLE_GENERATIVE_AI_API_KEY');
+
+    const aiJob = jobs.find((job) => job.id === 'verify_e2e_ai')!.body;
+    expect(aiJob).toContain('name: release-dist-${{ github.run_id }}-${{ github.run_attempt }}');
+    expect(aiJob).toContain('uses: ./.github/actions/browsers');
+    expect(aiJob).toContain('target: desktop,narrow');
+    expect(aiJob).toContain('vp run test:e2e:ai --retries 1');
+    expect(aiJob).toContain('vp run test:e2e:live:ci --retries 1');
+    expect(aiJob).toContain('.e2e/results/');
+    expect(aiJob).toContain('.e2e/runs/');
+  });
+
+  test('verify_e2e uses 7 shards without production-path and all jobs unify on setup-vp', () => {
+    const browser = jobs.find((job) => job.id === 'verify_e2e')!.body;
+    const expectedRows = [
+      '- variant: default\n            target: desktop',
+      '- variant: default\n            target: narrow',
+      "- variant: default\n            target: webkit\n            shard: '1/2'",
+      "- variant: default\n            target: webkit\n            shard: '2/2'",
+      '- variant: i18n\n            target: desktop,narrow,webkit',
+      '- variant: configured-forms\n            target: desktop,narrow,webkit',
+      '- variant: rendering\n            target: desktop,narrow,webkit',
+    ];
+    for (const row of expectedRows) {
+      expect(browser).toContain(row);
     }
-    expect(browser).toContain('- variant: production-path\n            target: desktop');
-    expect(steps.find((step) => step.id === 'browser_suite')?.body).toContain(
-      'run: vp run --no-cache test:e2e --variant "$VARIANT" --target "$TARGET" --strict-cache',
+    expect(browser.match(/- variant:/g)).toHaveLength(expectedRows.length);
+    expect(browser).toContain('uses: ./.github/actions/browsers');
+    expect(steps.find((step) => step.id === 'e2e_suite')?.body).toContain(
+      'vp run test:e2e --variant "$VARIANT" --target "$TARGET" --strict-cache "${extra[@]}"',
     );
-    for (const id of [
-      'verify_checks',
-      'verify_build',
-      'verify_browser',
-      'build_pages',
-      'build_workers',
-      'workers',
-      'refresh',
-    ]) {
-      expect(jobs.find((job) => job.id === id)!.body).toContain(
-        'uses: ./.github/actions/dependencies',
-      );
+
+    const lighthouse = jobs.find((job) => job.id === 'verify_lighthouse')!.body;
+    expect(lighthouse).toContain('uses: ./.github/actions/browsers');
+    expect(lighthouse).toContain('run: vp run lighthouse:ci');
+
+    const security = jobs.find((job) => job.id === 'verify_security')!.body;
+    expect(security).toContain('run: vp run audit');
+
+    for (const id of jobOrder) {
+      expect(jobs.find((job) => job.id === id)!.body, id).toContain(`uses: ${SETUP_VP_REF}`);
     }
-    expect(maintenance).toContain('uses: ./.github/actions/dependencies');
-    for (const id of [
-      'admit',
-      'verify_checks',
-      'verify_build',
-      'verify_browser',
-      'build_pages',
-      'build_workers',
-      'prepare',
-    ]) {
-      const body = jobs.find((job) => job.id === id)!.body;
-      expect(body).not.toContain('pages: write');
-      expect(body).not.toContain('id-token: write');
-    }
-    expect(jobs.find((job) => job.id === 'pages')!.body).toContain('pages: write');
+    expect(maintenance).toContain(`uses: ${SETUP_VP_REF}`);
+    expect(maintenance).not.toContain('./.github/actions/dependencies');
     expect(jobs.find((job) => job.id === 'refresh')!.body).toContain('group: release-pr-release');
     expect(jobs.find((job) => job.id === 'refresh')!.body).toContain('node scripts/release.ts pr');
   });
 
-  test('content runs the same validation and both deployments without software publication', () => {
+  test('content runs all validation stages and Workers deployment without software publication or refresh', () => {
     const software = execute();
     const content = execute(undefined, [], 'content');
     expect(content.failed).toBe(false);
     expect(content.attempted).not.toContain('publish');
     expect(content.attempted).not.toContain('publish_checkout');
+    expect(content.attempted).not.toContain('publish_setup_vp');
+    expect(content.attempted).not.toContain('refresh_pr');
     for (const id of software.attempted.filter(
-      (id) => !['publish', 'publish_checkout'].includes(id),
+      (id) =>
+        ![
+          'publish',
+          'publish_checkout',
+          'publish_setup_vp',
+          'refresh_checkout',
+          'refresh_setup_vp',
+          'refresh_pr',
+        ].includes(id),
     )) {
       expect(content.attempted).toContain(id);
     }
     expect(content.attempted).toContain('admission');
-    expect(content.attempted).toContain('pages_smoke');
+    expect(content.attempted).toContain('workers_deploy');
     expect(content.attempted).toContain('workers_smoke');
     expect(jobs.find((job) => job.id === 'refresh')!.body).toContain(
       "if: ${{ needs.prepare.outputs.kind == 'software' }}",
     );
   });
 
-  test.each(['candidate', 'checks', 'workers_build', 'pages_upload'])(
-    'content %s failure prevents both deployments',
+  test.each(['candidate', 'quality_checks', 'production_build', 'ai_suite', 'lh_run', 'sec_audit'])(
+    'content %s failure prevents Workers deployment',
     (step) => {
       const result = execute(step, [], 'content');
       expect(result.failed).toBe(true);
-      expect(result.attempted).not.toContain('pages_deploy');
       expect(result.attempted).not.toContain('workers_deploy');
     },
   );
@@ -384,7 +403,7 @@ describe('fixed-source release wiring', () => {
     expect(admission).toContain('^[a-f0-9]{40}$');
     expect(admission).toContain('"$CANDIDATE_SHA" != "$GITHUB_SHA"');
     expect(admission).toContain('/git/ref/heads/release');
-    expect(admission).toContain('ref.object.sha !== process.env.CANDIDATE_SHA');
+    expect(admission).toContain('"$live_sha" != "$CANDIDATE_SHA"');
     expect(admit.steps.find((step) => step.id === 'checkout')!.body).toContain('fetch-depth: 0');
   });
 
@@ -397,7 +416,7 @@ describe('fixed-source release wiring', () => {
     const script = steps
       .find((step) => step.id === 'admission')!
       .body.split('        run: |\n')[1]
-      .split("          node --input-type=module <<'NODE'")[0]
+      .split('          live_sha="$(curl')[0]
       .split('\n')
       .map((line) => line.replace(/^          /, ''))
       .join('\n');
@@ -411,99 +430,91 @@ describe('fixed-source release wiring', () => {
 
   test.each([
     [
-      { result: 'skipped', outputs: {} },
-      'skipped (eligible: not established, push: not run, verification: not run, target commit: none)',
+      'content',
+      {
+        result: 'success',
+        outputs: { gate: 'false', deploy: 'skipped', smoke: 'skipped', 'deploy-tag': '' },
+      },
+      'Software publication: not applicable (content)',
+      '| cloudflare-workers (https://sionrbot.xyz/) | success | superseded; deployment skipped | skipped | skipped | none |',
+      'gh workflow run rollback.yml -f version_ref=v1.12.0 -f reason="Describe incident"',
     ],
     [
-      { result: 'success', outputs: { gate: 'false', push: 'skipped', verify: 'skipped' } },
-      'success (eligible: false, push: skipped, verification: skipped, target commit: none)',
-    ],
-    [
-      { result: 'failure', outputs: { gate: 'true', push: 'failure', verify: 'skipped' } },
-      'failure (eligible: true, push: failure, verification: skipped, target commit: none)',
-    ],
-    [
+      'software',
       {
         result: 'failure',
-        outputs: { gate: 'true', push: 'success', verify: 'failure', sha: 'c'.repeat(40) },
+        outputs: { gate: 'true', deploy: 'success', smoke: 'failure', 'deploy-tag': 'v1.12.0' },
       },
-      `failure (eligible: true, push: success, verification: failure, target commit: ${'c'.repeat(40)})`,
+      'Software publication: success',
+      '| cloudflare-workers (https://sionrbot.xyz/) | failure | eligible | success | failure | v1.12.0 |',
+      'gh workflow run rollback.yml -f version_ref=v1.12.0 -f reason="Describe incident"',
     ],
-  ])('summary distinguishes each target outcome (%j)', (mirror, mirrorSummary) => {
-    const pagesSkipped = mirror.result === 'skipped';
-    const pages = pagesSkipped
-      ? { gate: 'false', deploy: 'skipped', smoke: 'skipped' }
-      : { gate: 'true', deploy: 'success', smoke: 'success' };
-    const block = template.split('      - id: delivery_summary\n')[1];
-    const script = block
-      .split("          node --input-type=module <<'NODE'\n")[1]
-      .split('          NODE')[0]
-      .split('\n')
-      .map((line) => line.replace(/^          /, ''))
-      .join('\n')
-      .replace("import { appendFileSync } from 'node:fs';", '');
-    let output = '';
-    runInNewContext(script, {
-      process: {
-        env: {
-          JOB_RESULTS: JSON.stringify({
-            admit: {
-              result: 'success',
-              outputs: { version: '1.9.1', tag: 'v1.9.1', 'tag-sha': 'b'.repeat(40) },
-            },
-            verify_checks: { result: 'success' },
-            verify_build: { result: 'success' },
-            verify_browser: { result: 'success' },
-            build_pages: { result: 'success' },
-            build_workers: { result: 'success' },
-            prepare: { result: 'success', outputs: { publish: 'skipped' } },
-            pages: { result: 'success', outputs: pages },
-            mirror,
-            workers: {
-              result: 'failure',
-              outputs: { gate: 'true', deploy: 'success', smoke: 'failure' },
-            },
-            refresh: { result: 'skipped' },
-          }),
-          CANDIDATE_KIND: 'content',
-          CANDIDATE_SHA: 'a'.repeat(40),
-          GITHUB_RUN_ID: '42',
-          GITHUB_RUN_ATTEMPT: '2',
+  ])(
+    'summary distinguishes %s publication, Workers outcome, and rollback command',
+    (kind, deployWorkers, expectedPub, expectedRow, expectedRollback) => {
+      const block = template.split('      - id: delivery_summary\n')[1];
+      const script = block
+        .split("          node --input-type=module <<'NODE'\n")[1]
+        .split('          NODE')[0]
+        .split('\n')
+        .map((line) => line.replace(/^          /, ''))
+        .join('\n')
+        .replace("import { appendFileSync } from 'node:fs';", '');
+      let output = '';
+      runInNewContext(script, {
+        process: {
+          env: {
+            JOB_RESULTS: JSON.stringify({
+              admit: {
+                result: 'success',
+                outputs: { version: '1.12.0', tag: 'v1.12.0', 'tag-sha': 'b'.repeat(40) },
+              },
+              stage_quality: { result: 'success' },
+              stage_test_unit: { result: 'success' },
+              stage_build: { result: 'success' },
+              verify_contracts: { result: 'success' },
+              verify_e2e: { result: 'success' },
+              verify_e2e_ai: { result: 'success' },
+              verify_lighthouse: { result: 'success' },
+              verify_security: { result: 'success' },
+              prepare: {
+                result: 'success',
+                outputs: { publish: kind === 'software' ? 'success' : 'skipped' },
+              },
+              deploy_workers: deployWorkers,
+              refresh: { result: kind === 'software' ? 'success' : 'skipped' },
+            }),
+            CANDIDATE_KIND: kind,
+            CANDIDATE_SHA: 'a'.repeat(40),
+            GITHUB_RUN_ID: '42',
+            GITHUB_RUN_ATTEMPT: '2',
+          },
         },
-      },
-      appendFileSync: (_path: string, text: string) => {
-        output += text;
-      },
-    });
-    expect(output).toContain('Software publication: not applicable (content)');
-    expect(output).toContain(
-      pagesSkipped
-        ? '| pages | success | superseded; deployment skipped | skipped | skipped |'
-        : '| pages | success | eligible | success | success |',
-    );
-    expect(output).toContain('| workers | failure | eligible | success | failure |');
-    expect(output).toContain(`Personal Pages mirror: ${mirrorSummary}`);
-    expect(output).toContain('Run / attempt: 42 / 2');
-  });
+        appendFileSync: (_path: string, text: string) => {
+          output += text;
+        },
+      });
+      expect(output).toContain(expectedPub);
+      expect(output).toContain(expectedRow);
+      expect(output).toContain(expectedRollback);
+      expect(output).toContain('Run / attempt: 42 / 2');
+    },
+  );
 
-  test('each target gate receives the prepared tag SHA and summaries preserve separate results', () => {
-    for (const target of ['pages', 'mirror', 'workers']) {
-      expect(steps.find((step) => step.id === `${target}_latest`)!.body).toContain(
-        'EXPECTED_TAG_SHA: ${{ needs.prepare.outputs.tag-sha }}',
-      );
-    }
-    for (const target of ['pages', 'workers']) {
-      expect(jobs.find((job) => job.id === target)!.body).toContain(
-        `smoke: \${{ steps.${target}_smoke.outcome }}`,
-      );
-    }
+  test('Workers gate receives the prepared tag SHA and summary covers all jobs', () => {
+    expect(steps.find((step) => step.id === 'workers_latest')!.body).toContain(
+      'EXPECTED_TAG_SHA: ${{ needs.prepare.outputs.tag-sha }}',
+    );
+    expect(jobs.find((job) => job.id === 'deploy_workers')!.body).toContain(
+      'smoke: ${{ steps.workers_smoke.outcome }}',
+    );
     const summaryNeeds =
       template
         .split('\n  summary:\n')[1]!
         .match(/^\s+needs:\s*\[([\s\S]*?)\]/m)?.[1]
-        .match(/[a-z_]+/g) ?? [];
+        .match(/[a-z0-9_]+/g) ?? [];
     expect(summaryNeeds).toEqual([...jobOrder]);
-    expect(template).toContain("output.gate === 'false' ? 'superseded; deployment skipped'");
+    expect(template).toContain("deployOut.gate === 'false' ? 'superseded; deployment skipped'");
     expect(template).toContain('not applicable (content)');
   });
 
@@ -525,14 +536,8 @@ describe('fixed-source release wiring', () => {
     expect(jobs.find((job) => job.id === 'refresh')!.body).toContain(
       'environment:\n      name: release-automation\n      deployment: false',
     );
-    expect(jobs.find((job) => job.id === 'workers')!.body).toContain(
-      'environment:\n      name: cloudflare-workers',
-    );
-    expect(jobs.find((job) => job.id === 'pages')!.body).toContain(
-      'environment:\n      name: github-pages',
-    );
-    expect(jobs.find((job) => job.id === 'mirror')!.body).toContain(
-      'environment:\n      name: github-pages\n      deployment: false',
+    expect(jobs.find((job) => job.id === 'deploy_workers')!.body).toContain(
+      'environment:\n      name: cloudflare-workers\n      url: https://sionrbot.xyz/',
     );
     expect(maintenance).toContain('branches: [release]');
     expect(maintenance).toContain('ref: release');

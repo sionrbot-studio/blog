@@ -6,6 +6,64 @@ export interface SmokeOptions {
   timeoutMs?: number;
   requestTimeoutMs?: number;
   retryDelayMs?: number;
+  checkHeaders?: boolean;
+}
+
+export interface ParsedSmokeArgs {
+  url: string;
+  checkHeaders: boolean;
+}
+
+export function parseSmokeArgs(argv: readonly string[]): ParsedSmokeArgs {
+  let checkHeaders = false;
+  const positionals: string[] = [];
+  for (const arg of argv) {
+    if (arg === '--check-headers') {
+      checkHeaders = true;
+    } else if (arg.startsWith('-')) {
+      throw new Error(`Unsupported option: ${arg}`);
+    } else {
+      positionals.push(arg);
+    }
+  }
+  if (positionals.length !== 1 || !positionals[0]) {
+    throw new Error('Usage: node scripts/smoke-site.ts [--check-headers] <site-url>');
+  }
+  return { url: positionals[0], checkHeaders };
+}
+
+export function validateSecurityHeaders(headers: Headers): void {
+  const hsts = headers.get('strict-transport-security')?.trim() ?? '';
+  if (!hsts || !/max-age=\d+/i.test(hsts)) {
+    throw new Error(
+      `missing or invalid strict-transport-security header (got ${JSON.stringify(hsts)})`,
+    );
+  }
+  const contentTypeOptions = headers.get('x-content-type-options')?.trim().toLowerCase() ?? '';
+  if (contentTypeOptions !== 'nosniff') {
+    throw new Error(
+      `expected x-content-type-options: nosniff, got ${JSON.stringify(headers.get('x-content-type-options'))}`,
+    );
+  }
+  const frameOptions = headers.get('x-frame-options')?.trim().toUpperCase() ?? '';
+  if (frameOptions !== 'DENY') {
+    throw new Error(
+      `expected x-frame-options: DENY, got ${JSON.stringify(headers.get('x-frame-options'))}`,
+    );
+  }
+  const csp = headers.get('content-security-policy')?.trim() ?? '';
+  if (!csp || !csp.includes('wasm-unsafe-eval')) {
+    throw new Error(
+      `expected content-security-policy containing wasm-unsafe-eval, got ${JSON.stringify(csp)}`,
+    );
+  }
+}
+
+export function discoverAstroAssetPath(html: string): string | null {
+  const match = /(?:href|src)=["']([^"'?#]*\/_astro\/[^"'?#]+\.(?:css|js))(?:\?[^"']*)?["']/i.exec(
+    html,
+  );
+  return match?.[1] ?? null;
 }
 
 /** A hosting check: GET only, with one deadline shared by all propagation retries. */
@@ -26,6 +84,7 @@ export async function smokeSite(baseUrl: string, options: SmokeOptions = {}): Pr
   const timeoutMs = options.timeoutMs ?? 120_000;
   const requestTimeoutMs = options.requestTimeoutMs ?? 10_000;
   const retryDelayMs = options.retryDelayMs ?? 5_000;
+  const checkHeaders = options.checkHeaders ?? false;
   for (const value of [timeoutMs, requestTimeoutMs, retryDelayMs]) {
     if (!Number.isSafeInteger(value) || value <= 0)
       throw new Error('Smoke timeouts must be positive integers');
@@ -70,6 +129,33 @@ export async function smokeSite(baseUrl: string, options: SmokeOptions = {}): Pr
           ) {
             throw new Error(`expected JavaScript without HTML fallback, got ${contentType}`);
           }
+          if (checkHeaders && path === '') {
+            validateSecurityHeaders(response.headers);
+            const assetPath = discoverAstroAssetPath(body);
+            if (!assetPath) {
+              throw new Error(
+                'could not discover /_astro/*.css or /_astro/*.js asset from root HTML',
+              );
+            }
+            const assetUrl = new URL(assetPath, base);
+            const assetRemaining = Math.max(1, Math.ceil(deadline - performance.now()));
+            const assetResponse = await fetch(assetUrl, {
+              method: 'GET',
+              redirect: 'manual',
+              cache: 'no-store',
+              signal: AbortSignal.timeout(Math.min(requestTimeoutMs, assetRemaining)),
+            });
+            await assetResponse.text();
+            if (assetResponse.status !== 200) {
+              throw new Error(`${assetUrl.pathname}: expected 200, got ${assetResponse.status}`);
+            }
+            const cacheControl = assetResponse.headers.get('cache-control')?.toLowerCase() ?? '';
+            if (!cacheControl.includes('immutable')) {
+              throw new Error(
+                `${assetUrl.pathname}: expected immutable cache-control, got ${JSON.stringify(assetResponse.headers.get('cache-control'))}`,
+              );
+            }
+          }
           return null;
         } catch (error) {
           return `${url.href}: ${error instanceof Error ? error.message : String(error)}`;
@@ -89,13 +175,19 @@ export async function smokeSite(baseUrl: string, options: SmokeOptions = {}): Pr
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const url = process.argv[2];
-  if (!url || process.argv.length !== 3) {
-    console.error('Usage: node scripts/smoke-site.ts <site-url>');
+  let parsed: ParsedSmokeArgs;
+  try {
+    parsed = parseSmokeArgs(process.argv.slice(2));
+  } catch (error: unknown) {
+    console.error(error instanceof Error ? error.message : String(error));
     process.exitCode = 1;
-  } else {
-    smokeSite(url)
-      .then(() => console.log(`GET smoke passed: ${url}`))
+    parsed = { url: '', checkHeaders: false };
+  }
+  if (parsed.url) {
+    smokeSite(parsed.url, { checkHeaders: parsed.checkHeaders })
+      .then(() =>
+        console.log(`GET smoke${parsed.checkHeaders ? ' (+headers)' : ''} passed: ${parsed.url}`),
+      )
       .catch((error: unknown) => {
         console.error(error instanceof Error ? error.message : String(error));
         process.exitCode = 1;

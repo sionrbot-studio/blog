@@ -9,22 +9,24 @@
     "runtime": {
       "name": "node",
       "version": "26.15.0",
-      "onFail": "ignore"
+      "onFail": "error"
     }
   },
   "scripts": {
     "prepare": "vp config --no-agent",
     "dev": "astro dev",
-    "build": "astro build",
     "preview": "astro preview",
-    "lint": "vp lint . && vp run lint:astro",
-    "i18n:check": "x18n check --strict",
-    "format": "vp fmt .",
     "astro": "astro",
-    "test:build": "vp test --project build",
+    "format": "vp fmt .",
+    "audit": "vp pm audit --level high",
     "test:e2e": "node tests/support/run-e2e.ts deterministic",
     "test:e2e:ai": "node tests/support/run-e2e.ts ai",
-    "test:e2e:visual": "node tests/support/run-e2e.ts visual"
+    "test:e2e:live:ci": "node tests/support/run-e2e.ts live",
+    "test:build:ci": "vp test --project build",
+    "lighthouse:ci": "node scripts/run-lighthouse.ts",
+    "links:check:ci": "vp exec linkinator dist --recurse --skip '^https?://(?!(localhost|127\\.0\\.0\\.1|\\[::1\\])[:/])'",
+    "verify:preview:browser": "node scripts/verify-preview-browser.ts",
+    "verify:pins": "node scripts/verify-release-pins.ts"
   },
   "dependencies": {
     "@astrojs/markdown-satteri": "^0.5.0",
@@ -39,15 +41,13 @@
     "sharp": "^0.35.6",
     "tailwindcss": "^4.3.5"
   },
-  "allowScripts": {
-    "esbuild": true
-  },
   "packageManager": "pnpm@11.29.1",
   "devDependencies": {
     "@ai-sdk/google": "4.0.139",
     "@astrojs/ts-content-mapper": "0.2.1",
     "@e2e-dev/decision": "^0.3.4",
     "@e2e-dev/web": "0.17.2",
+    "@lhci/cli": "^0.17.0",
     "@typescript-eslint/parser": "^8.75.0",
     "@typescript/native": "npm:typescript@7.1.0-beta",
     "@x18n/cli": "0.2.0",
@@ -58,14 +58,15 @@
     "eslint": "^10.17.0",
     "eslint-plugin-astro": "^3.2.3",
     "fast-xml-parser": "5.12.1",
+    "linkinator": "^8.1.0",
     "pagefind": "^1.6.0",
     "release-please": "17.12.0",
     "typescript": "npm:@typescript/typescript6@6.0.2",
     "typescript-eslint": "^8.75.0",
     "vite": "catalog:",
     "vite-plus": "catalog:",
-    "zod": "^4.6.7",
-    "vitest": "catalog:"
+    "vitest": "catalog:",
+    "zod": "^4.6.7"
   },
   "private": true,
   "license": "MIT",
