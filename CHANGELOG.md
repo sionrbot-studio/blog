@@ -6,6 +6,17 @@ Versions 1.0.0–1.4.1 below describe the upstream
 [Pilcrow theme](https://github.com/ondelva/astro-theme-pilcrow/releases).
 Sionrbot personal blog's own releases start at 1.5.0; upstream tags and releases are not republished here.
 
+## [1.12.1](https://github.com/sionrbot-studio/blog/compare/v1.12.0...v1.12.1) (2026-12-16)
+
+### Bug Fixes
+
+- **deps:** update vulnerable dependencies ([#234](https://github.com/sionrbot-studio/blog/issues/234)) ([572a1a1](https://github.com/sionrbot-studio/blog/commit/572a1a1ff085ce721763d7f9d2e4f295f8b0801f))
+
+### Performance Improvements
+
+- **ci:** eliminate serial gates, balance shards, and fix cache misses ([#223](https://github.com/sionrbot-studio/blog/issues/223)) ([f0d5083](https://github.com/sionrbot-studio/blog/commit/f0d50838cf6e1528254efb9b8863bc41682bfafb))
+- **ci:** run all WebKit browser shards natively on ubuntu-24.04 host ([#238](https://github.com/sionrbot-studio/blog/issues/238)) ([4c675d8](https://github.com/sionrbot-studio/blog/commit/4c675d8414c66b6b945b5d1ed4560360a0fbc67a))
+
 ## [1.12.0](https://github.com/sionrbot-studio/blog/compare/v1.11.0...v1.12.0) (2026-12-13)
 
 ### Features
