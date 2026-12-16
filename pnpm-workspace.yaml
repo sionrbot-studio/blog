@@ -9,8 +9,9 @@ allowBuilds:
   sharp: true
   workerd: true
 catalog:
-  vite: npm:@voidzero-dev/vite-plus-core@8.4.0
-  vite-plus: 1.9.0
+  vite: npm:@voidzero-dev/vite-plus-core@8.4.2000
+  vite-plus: 1.10.0
+  vitest: 5.1.2
 overrides:
   vite@*: 'catalog:'
   # x18n UI pins agentic separately from devframe; their peer versions must match.
@@ -18,6 +19,7 @@ overrides:
   # GHSA-37g9-w4hg-h9qr: remove once this miniflare version stops pinning ws@8.21.0.
   'miniflare@5.20261127.1-beta>ws': 8.23.1
   css-what@>=2.0.0 <8.1.0: ^8.1.0
+  vitest@*: 'catalog:'
 minimumReleaseAgeExclude:
   - '@cloudflare/build-output-utils@0.9.10'
   - '@cloudflare/config@0.30.2'
@@ -35,3 +37,4 @@ update:
     # Vite+ catalog entries must move together via `vp upgrade`.
     - vite
     - vite-plus
+    - vitest
