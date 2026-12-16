@@ -83,9 +83,7 @@ export function releaseRunSnapshot(run: ReleaseRun, jobs: ReleaseJob[]) {
     candidate: { kind: identity[1], sha: identity[2], identitySource: 'workflow run-name' },
     executionSha: run.head_sha,
     preparation: job('prepare'),
-    pages: job('pages'),
-    mirror: job('mirror'),
-    workers: job('workers'),
+    workers: job('deploy_workers'),
     jobs,
   };
 }

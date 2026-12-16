@@ -91,11 +91,14 @@ describe('repository structural invariants', () => {
     expect(rootEntries.filter((name) => name.startsWith('tailwind.config.'))).toEqual([]);
   });
 
-  test('public/ holds only favicon assets', () => {
+  test('public/ holds only favicon assets and Cloudflare _headers', () => {
     const publicFiles = walkFiles(join(projectRoot, 'public'));
     expect(publicFiles.length).toBeGreaterThan(0);
+    expect(publicFiles).toContain('_headers');
     for (const file of publicFiles) {
-      expect(file, `unexpected file in public/: ${file}`).toMatch(/^favicon\.(?:ico|svg|png)$/u);
+      expect(file, `unexpected file in public/: ${file}`).toMatch(
+        /^(?:favicon\.(?:ico|svg|png)|_headers)$/u,
+      );
     }
   });
 
@@ -126,14 +129,21 @@ describe('repository structural invariants', () => {
 
   test('linked toolchain pins and analytics host configuration stay aligned', () => {
     const pkg = JSON.parse(readFileSync(join(projectRoot, 'package.json'), 'utf8')) as {
-      devEngines?: { runtime?: { version?: string } };
+      devEngines?: { runtime?: { name?: string; version?: string; onFail?: string } };
+      packageManager?: string;
       devDependencies?: Record<string, string>;
     };
     const workspace = readFileSync(join(projectRoot, 'pnpm-workspace.yaml'), 'utf8');
-    const nodeVersionMatch = /^nodeVersion:\s*(\S+)/mu.exec(workspace);
 
-    expect(nodeVersionMatch).not.toBeNull();
-    expect(pkg.devEngines?.runtime?.version).toBe(nodeVersionMatch![1]);
+    expect(pkg.devEngines?.runtime?.name).toBe('node');
+    expect(pkg.devEngines?.runtime?.version).toMatch(/^\d+\.\d+\.\d+$/u);
+    expect(pkg.devEngines?.runtime?.onFail).toBe('error');
+    expect(pkg.packageManager).toMatch(/^pnpm@\d+\.\d+\.\d+$/u);
+    expect(workspace).toMatch(/^packages:\r?\n  - '\.'\r?\n/u);
+    expect(workspace).not.toMatch(/^  - 'workers\//mu);
+    expect(workspace).not.toMatch(/^nodeVersion:/mu);
+    expect(workspace).not.toMatch(/^runtimeOnFail:/mu);
+    expect(workspace).toMatch(/^pmOnFail:\s*ignore\s*$/mu);
     expect(pkg.devDependencies?.vite).toBe('catalog:');
     expect(pkg.devDependencies?.['vite-plus']).toBe('catalog:');
     expect(workspace).toMatch(/^\s+vite:\s+npm:@voidzero-dev\/vite-plus-core@/mu);

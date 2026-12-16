@@ -16,10 +16,7 @@ const areaRules: readonly {
       'src/scripts/search-dialog.ts',
       'src/integrations/search.ts',
     ],
-    tests: [
-      'tests/e2e/deterministic/default/search.e2e.ts',
-      'tests/e2e/deterministic/production-path/navigation.e2e.ts',
-    ],
+    tests: ['tests/e2e/deterministic/default/search.e2e.ts'],
   },
   {
     prefixes: ['src/components/common/ThemeToggle.astro'],
@@ -39,7 +36,6 @@ const areaRules: readonly {
       'src/templates/Contact.astro',
       'src/pages/contact.astro',
       'src/pages/zh/contact.astro',
-      'workers/contact/',
     ],
     tests: [
       'tests/e2e/deterministic/default/forms.e2e.ts',
@@ -68,7 +64,6 @@ const areaRules: readonly {
       'tests/e2e/deterministic/default/layout.e2e.ts',
       'tests/e2e/deterministic/default/search.e2e.ts',
       'tests/e2e/deterministic/configured-forms/submission.e2e.ts',
-      'tests/e2e/deterministic/production-path/navigation.e2e.ts',
     ],
   },
 ];

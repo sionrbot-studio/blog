@@ -187,9 +187,47 @@ export default defineConfig({
     tasks: {
       check: 'astro sync && tsc --noEmit --runExternalCode',
       'lint:astro': 'eslint "**/*.astro"',
+      lint: ['vp lint .', 'vp run lint:astro'],
+      'i18n:check': 'x18n check --strict',
+      quality: ['vp run check', 'vp check', 'vp run lint:astro', 'vp run i18n:check'],
       'test:unit': 'vp test --project unit',
       'test:unit:tz': 'node tests/support/run-date-timezones.ts',
+      build: {
+        command: 'astro build',
+        cache: {
+          env: ['SITE_URL'],
+          input: [{ auto: true }, '!dist/**'],
+          output: ['dist/**'],
+        },
+      },
+      'test:build': {
+        command: 'vp test --project build',
+        dependsOn: ['build'],
+        cache: false,
+      },
+      'test:e2e:live': {
+        command: 'node tests/support/run-e2e.ts live',
+        dependsOn: ['build'],
+        cache: false,
+      },
+      lighthouse: {
+        command: 'node scripts/run-lighthouse.ts',
+        dependsOn: ['build'],
+        cache: false,
+      },
+      'links:check': {
+        command:
+          "vp exec linkinator dist --recurse --skip '^https?://(?!(localhost|127\\.0\\.0\\.1|\\[::1\\])[:/])'",
+        dependsOn: ['build'],
+        cache: false,
+      },
     },
+  },
+  staged: {
+    // Keep .astro files disjoint from !(*.astro) so lint-staged never writes them concurrently.
+    '*.astro': ['vp check --fix', 'vp exec eslint --fix'],
+    '!(*.astro)': 'vp check --fix',
+    'src/{i18n/**,*.{astro,ts},**/*.{astro,ts}}': () => 'vp run i18n:check',
   },
   test: {
     sequence: { shuffle: { files: true }, sequencer: BuildBalancedSequencer },

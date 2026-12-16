@@ -1,0 +1,152 @@
+name: Setup Playwright browsers
+description: Restore and verify locked Playwright browser binaries and host dependencies
+inputs:
+  target:
+    description: Comma-separated E2E targets (e.g. desktop, narrow, webkit, desktop,narrow)
+    required: true
+  save-webkit-cache:
+    description: Save the WebKit host sysroot cache on miss
+    required: false
+    default: 'false'
+  verify-launch:
+    description: Launch each required browser during verification
+    required: false
+    default: 'true'
+runs:
+  using: composite
+  steps:
+    - id: meta
+      name: Resolve locked Playwright version and browser engines
+      shell: bash
+      env:
+        TARGET: ${{ inputs.target }}
+      run: |
+        pw_version="$(node --input-type=module -e "
+          import { readFileSync } from 'node:fs';
+          import { resolveLockedPlaywrightVersion } from './scripts/verify-ci-browsers.ts';
+          console.log(resolveLockedPlaywrightVersion(readFileSync('pnpm-lock.yaml', 'utf8')));
+        ")"
+        if [[ -z "$pw_version" ]]; then
+          echo "::error::Failed to resolve locked playwright-core version from pnpm-lock.yaml"
+          exit 1
+        fi
+
+        needs_webkit=false
+        needs_chromium=false
+        IFS=',' read -ra raw_targets <<< "$TARGET"
+        for entry in "${raw_targets[@]}"; do
+          entry="${entry// /}"
+          [[ -z "$entry" ]] && continue
+          if [[ "$entry" == "webkit" ]]; then
+            needs_webkit=true
+          else
+            needs_chromium=true
+          fi
+        done
+
+        engines=()
+        cache_parts=()
+        if [[ "$needs_chromium" == "true" ]]; then
+          engines+=(chromium)
+          cache_parts+=(chromium)
+        fi
+        if [[ "$needs_webkit" == "true" ]]; then
+          engines+=(webkit)
+          cache_parts+=(webkit)
+        fi
+        if [[ ${#engines[@]} -eq 0 ]]; then
+          echo "::error::No valid browser targets parsed from '$TARGET'"
+          exit 1
+        fi
+
+        cache_engines="$(IFS='-'; echo "${cache_parts[*]}")"
+        {
+          echo "pw_version=$pw_version"
+          echo "needs_webkit=$needs_webkit"
+          echo "needs_chromium=$needs_chromium"
+          echo "engines=${engines[*]}"
+          echo "cache_engines=$cache_engines"
+          echo "image=${ImageVersion:-ubuntu-24.04}"
+        } >> "$GITHUB_OUTPUT"
+
+    - id: playwright_cache
+      name: Cache Playwright browser binaries
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/.cache/ms-playwright
+        key: playwright-browsers-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.meta.outputs.pw_version }}-${{ steps.meta.outputs.cache_engines }}
+
+    - id: webkit_sysroot
+      name: Restore WebKit host sysroot cache
+      if: steps.meta.outputs.needs_webkit == 'true'
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ runner.temp }}/webkit-sysroot
+        key: webkit-sysroot-v1-${{ runner.os }}-${{ runner.arch }}-ubuntu-24.04-${{ steps.meta.outputs.image }}-${{ hashFiles('scripts/ci-install-webkit-deps.sh') }}
+
+    - id: install
+      name: Install browser binaries and host dependencies
+      shell: bash
+      env:
+        NEEDS_WEBKIT: ${{ steps.meta.outputs.needs_webkit }}
+        ENGINES: ${{ steps.meta.outputs.engines }}
+        PLAYWRIGHT_CACHE_HIT: ${{ steps.playwright_cache.outputs.cache-hit }}
+        WEBKIT_SYSROOT_HIT: ${{ steps.webkit_sysroot.outputs.cache-hit }}
+      run: |
+        install_deps() {
+          if [[ "$NEEDS_WEBKIT" == "true" ]]; then
+            if [[ "$WEBKIT_SYSROOT_HIT" != "true" ]]; then
+              bash scripts/ci-install-webkit-deps.sh build "$RUNNER_TEMP/webkit-sysroot"
+            fi
+            bash scripts/ci-install-webkit-deps.sh apply "$RUNNER_TEMP/webkit-sysroot"
+          else
+            bash scripts/ci-install-chromium-font.sh
+          fi
+        }
+
+        if [[ "$PLAYWRIGHT_CACHE_HIT" == "true" ]]; then
+          install_deps
+        else
+          install_deps &
+          deps_pid=$!
+
+          bin_status=0
+          read -ra engine_args <<< "$ENGINES"
+          if [[ "$NEEDS_WEBKIT" == "true" ]]; then
+            PLAYWRIGHT_SKIP_VALIDATE_HOST_REQUIREMENTS=1 vp exec e2e-web install "${engine_args[@]}" || bin_status=$?
+          else
+            vp exec e2e-web install "${engine_args[@]}" || bin_status=$?
+          fi
+
+          deps_status=0
+          wait "$deps_pid" || deps_status=$?
+          if [[ "$bin_status" != "0" ]]; then exit "$bin_status"; fi
+          if [[ "$deps_status" != "0" ]]; then exit "$deps_status"; fi
+        fi
+
+    - id: save_webkit_sysroot
+      name: Save WebKit host sysroot cache on miss
+      if: >-
+        inputs.save-webkit-cache == 'true' &&
+        steps.meta.outputs.needs_webkit == 'true' &&
+        steps.webkit_sysroot.outputs.cache-hit != 'true' &&
+        (github.event_name == 'workflow_dispatch' ||
+        github.event_name == 'push' ||
+        (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository))
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ runner.temp }}/webkit-sysroot
+        key: ${{ steps.webkit_sysroot.outputs.cache-primary-key }}
+
+    - id: verify
+      name: Verify locked browser binaries and host launch
+      shell: bash
+      env:
+        TARGET: ${{ inputs.target }}
+        VERIFY_LAUNCH: ${{ inputs.verify-launch }}
+      run: |
+        args=(host --from-lockfile --target "$TARGET")
+        if [[ "$VERIFY_LAUNCH" == "true" ]]; then
+          args+=(--check-launch)
+        fi
+        vp exec node scripts/verify-ci-browsers.ts "${args[@]}"

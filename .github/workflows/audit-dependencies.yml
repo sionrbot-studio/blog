@@ -13,7 +13,7 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  # Prevent local .vite-hooks/pre-push (re-registered by `prepare`) from running on force-pushes in shallow CI checkouts.
+  # Prevent local .vite-hooks/pre-commit (re-registered by `prepare`) from running during automated dependency commits in CI.
   GIT_CONFIG_COUNT: '1'
   GIT_CONFIG_KEY_0: core.hooksPath
   GIT_CONFIG_VALUE_0: /dev/null

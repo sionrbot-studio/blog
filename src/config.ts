@@ -6,7 +6,7 @@ import defaultOgImage from './assets/og-default.png';
 export const site = {
   name: 'Sionrbot personal blog',
   description: 'Sionrbot personal blog',
-  url: 'https://sionrbot.github.io/blog/',
+  url: 'https://sionrbot.xyz/',
   locale: defaultLocale, // URL selects the UI language; registry lives in src/i18n/locales.ts
   author: 'sionrbot', // Site author, also used in SEO structured data
   defaultOgImage, // 1200×630. A post's heroImage takes precedence
@@ -57,7 +57,7 @@ export const features = {
 // Forms post to static-friendly endpoints. With an empty action the form still renders but won't submit.
 export const forms = {
   contact: {
-    action: 'https://contact.sionrbot.xyz/', // /contact — Cloudflare Worker endpoint URL (see workers/contact/)
+    action: '', // /contact — static-friendly form endpoint URL
   },
   newsletter: {
     action: '', // subscribe URL that accepts a single `email` field

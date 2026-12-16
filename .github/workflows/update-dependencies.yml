@@ -13,8 +13,8 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  SITE_URL: https://sionrbot.github.io
-  # Prevent local .vite-hooks/pre-push (re-registered by `prepare`) from running on force-pushes in shallow CI checkouts.
+  SITE_URL: https://sionrbot.xyz/
+  # Prevent local .vite-hooks/pre-commit (re-registered by `prepare`) from running during automated dependency commits in CI.
   GIT_CONFIG_COUNT: '1'
   GIT_CONFIG_KEY_0: core.hooksPath
   GIT_CONFIG_VALUE_0: /dev/null
@@ -52,19 +52,7 @@ jobs:
           changesets: false
           commit-message: 'chore(deps): update dependencies'
           pr-title: 'chore(deps): update dependencies'
-          post-update: |
-            node --input-type=module <<'NODE'
-            import { readFileSync, writeFileSync } from 'node:fs';
-            const version = JSON.parse(readFileSync('package.json', 'utf8')).devEngines?.runtime?.version;
-            if (!version) throw new Error('Missing devEngines.runtime.version in package.json');
-            const workspace = readFileSync('pnpm-workspace.yaml', 'utf8');
-            const updated = workspace.replace(/^nodeVersion:\s*\S+/m, `nodeVersion: ${version}`);
-            if (updated !== workspace) writeFileSync('pnpm-workspace.yaml', updated);
-            NODE
           verify: |
-            vp run --no-cache check
-            vp check
-            vp run --no-cache lint:astro
-            vp run i18n:check
+            vp run --no-cache quality
             vp run --no-cache test:unit
-            vp run build
+            vp run --no-cache build
