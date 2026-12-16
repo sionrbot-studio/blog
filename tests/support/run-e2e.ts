@@ -1,6 +1,6 @@
 import { execFileSync, spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { existsSync, realpathSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
 import { access, appendFile, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { createServer } from 'node:net';
@@ -9,11 +9,20 @@ import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { projectRoot, type BuildFixture } from './build-fixture.ts';
 import { prepareE2EVariant } from './e2e-variants.ts';
-import { targetExcludeTags, type E2EManifest, type E2ETargetName } from './e2e-targets.ts';
+import {
+  assertBuiltDist,
+  e2eRoutingTags,
+  targetExcludeTags,
+  type E2EManifest,
+  type E2ERoutingTag,
+  type E2ETargetName,
+} from './e2e-targets.ts';
+
+export type E2ERunMode = E2EManifest['mode'] | 'live';
 
 export interface ParsedE2EArgs {
-  mode: E2EManifest['mode'];
-  variant: E2EManifest['variant'];
+  mode: E2ERunMode;
+  variant?: E2EManifest['variant'];
   list: boolean;
   archive: boolean;
   forwarded: string[];
@@ -67,25 +76,25 @@ const switches = new Set([
 
 export function parseE2EArgs(argv: readonly string[]): ParsedE2EArgs {
   const args = [...argv];
-  const entry = args.shift();
-  const mode = entry === 'visual' ? 'ai' : entry;
-  if (args[0] === '--') args.shift();
-  if (mode !== 'ai' && mode !== 'deterministic')
-    throw new Error('Expected deterministic, ai or visual');
-  let variant: E2EManifest['variant'] = mode === 'ai' ? 'rendering' : 'default';
+  const mode = args.shift();
+  if (mode !== 'ai' && mode !== 'deterministic' && mode !== 'live')
+    throw new Error('Expected deterministic, ai or live');
+  let variant: E2EManifest['variant'] | undefined =
+    mode === 'live' ? undefined : mode === 'ai' ? 'rendering' : 'default';
   const forwarded: string[] = [];
   let list = false;
   let archive = false;
   for (let i = 0; i < args.length; i++) {
     const arg = args[i]!;
+    if (arg === '--') continue;
     if (arg === '--variant') {
+      if (mode === 'live') throw new Error('live mode does not support --variant');
       const value = args[++i];
       if (
         value !== 'default' &&
         value !== 'rendering' &&
         value !== 'configured-forms' &&
-        value !== 'i18n' &&
-        value !== 'production-path'
+        value !== 'i18n'
       )
         throw new Error('Unknown variant');
       variant = value;
@@ -102,33 +111,57 @@ export function parseE2EArgs(argv: readonly string[]): ParsedE2EArgs {
       forwarded.push(arg);
     else throw new Error(`Unsupported argument: ${arg}`);
   }
-  if (entry === 'visual' && variant !== 'rendering')
-    throw new Error('The visual entry supports only the rendering variant');
   if (mode === 'ai' && variant !== 'rendering')
     throw new Error(`${variant} is a deterministic-only variant`);
   // WebKit is explicitly selectable; the everyday default is Chromium at two widths.
-  if (!forwarded.includes('--target'))
-    forwarded.push('--target', variant === 'production-path' ? 'desktop' : 'desktop,narrow');
-  if (
-    variant === 'production-path' &&
-    forwarded.some((arg, index) => arg === '--target' && forwarded[index + 1] !== 'desktop')
-  )
-    throw new Error('production-path supports only the desktop target');
-  return { mode, variant, list, archive, forwarded };
+  if (!forwarded.includes('--target')) forwarded.push('--target', 'desktop,narrow');
+  return mode === 'live'
+    ? { mode, list, archive, forwarded }
+    : { mode, variant, list, archive, forwarded };
 }
 
 function isKnownTarget(value: string): value is E2ETargetName {
   return Object.hasOwn(targetExcludeTags, value);
 }
 
+const routingTagSet = new Set<string>(e2eRoutingTags);
+
+/** Scan a deterministic variant's spec files for viewport/engine routing tags. */
+export function detectVariantRoutingTags(
+  variant: E2EManifest['variant'],
+  root = projectRoot,
+): ReadonlySet<E2ERoutingTag> {
+  const dir = join(root, 'tests/e2e/deterministic', variant);
+  const found = new Set<E2ERoutingTag>();
+  if (!existsSync(dir)) return found;
+  const walk = (current: string) => {
+    for (const entry of readdirSync(current, { withFileTypes: true })) {
+      const full = join(current, entry.name);
+      if (entry.isDirectory()) walk(full);
+      else if (entry.isFile() && entry.name.endsWith('.e2e.ts')) {
+        const source = readFileSync(full, 'utf8');
+        for (const [, tag] of source.matchAll(/['"]([\w-]+-only|desktop-or-webkit)['"]/g)) {
+          if (tag && routingTagSet.has(tag)) found.add(tag as E2ERoutingTag);
+        }
+      }
+    }
+  };
+  walk(dir);
+  return found;
+}
+
 /**
  * Split multi-target deterministic runs by distinct tag-exclusion rules so every target
  * enforces `targetExcludeTags` consistently across local and CI invocations.
+ * When `activeRoutingTags` is provided, variants with no routing tags stay in one shared-preview pass.
  */
 export function planTargetRuns(
-  mode: E2EManifest['mode'],
+  mode: E2ERunMode,
   forwarded: readonly string[],
-  options: { readonly list?: boolean } = {},
+  options: {
+    readonly list?: boolean;
+    readonly activeRoutingTags?: ReadonlySet<E2ERoutingTag>;
+  } = {},
 ): PlannedTargetRun[] {
   if (mode !== 'deterministic') {
     return [{ key: 'all', targets: [], excludeTags: [], args: [...forwarded] }];
@@ -156,7 +189,11 @@ export function planTargetRuns(
   }
   const grouped = new Map<string, { targets: string[]; excludeTags: readonly string[] }>();
   for (const target of targets) {
-    const excludeTags = isKnownTarget(target) ? targetExcludeTags[target] : [];
+    const rawExclude = isKnownTarget(target) ? targetExcludeTags[target] : [];
+    const excludeTags =
+      options.activeRoutingTags === undefined
+        ? rawExclude
+        : rawExclude.filter((tag) => options.activeRoutingTags!.has(tag));
     const signature = excludeTags.join(',');
     const existing = grouped.get(signature);
     if (existing) existing.targets.push(target);
@@ -204,7 +241,11 @@ async function readSelectedCount(reportDir: string): Promise<number> {
 
 async function main() {
   const { mode, variant, list, archive, forwarded } = parseE2EArgs(process.argv.slice(2));
-  const plannedRuns = planTargetRuns(mode, forwarded, { list });
+  const plannedRuns = planTargetRuns(mode, forwarded, {
+    list,
+    activeRoutingTags:
+      mode === 'deterministic' && variant ? detectVariantRoutingTags(variant) : undefined,
+  });
   // Container checkout ownership may differ; trust only this invocation's project root.
   // Git 2.43 compares this literally, so resolve symlinks and the URL's trailing slash.
   const gitArgs = ['-c', `safe.directory=${realpathSync(projectRoot)}`];
@@ -218,7 +259,9 @@ async function main() {
       encoding: 'utf8',
     }).trim() !== '';
   const runFolder = archive ? `${Date.now()}-${randomUUID()}` : 'latest';
-  const reportDir = join(projectRoot, '.e2e', 'runs', runFolder, mode, variant);
+  const reportDir = variant
+    ? join(projectRoot, '.e2e', 'runs', runFolder, mode, variant)
+    : join(projectRoot, '.e2e', 'runs', runFolder, mode);
   await mkdir(reportDir, { recursive: true });
   await rm(join(reportDir, 'orchestrator.log'), { force: true });
   console.log(`E2E diagnostics: ${reportDir}`);
@@ -235,7 +278,79 @@ async function main() {
     })());
   };
   const started = performance.now();
+  const require = createRequire(import.meta.url);
+  const cli = join(dirname(require.resolve('e2e')), 'cli/bin.js');
+
+  if (mode === 'live') {
+    const appUrl = process.env.APP_URL?.trim();
+    const onSignal = () => {
+      void stopRunner();
+    };
+    process.once('SIGINT', onSignal);
+    process.once('SIGTERM', onSignal);
+    try {
+      if (!list && !appUrl) assertBuiltDist();
+      const env = { ...process.env };
+      delete env.E2E_RUN_MANIFEST;
+      const command = [cli, list ? 'list' : 'run', '--config', 'e2e.config.ts', ...forwarded];
+      runner = spawn(process.execPath, command, {
+        cwd: projectRoot,
+        env,
+        stdio: ['ignore', 'pipe', 'pipe'],
+      });
+      let combinedOutput = '';
+      for (const [stream, destination] of [
+        [runner.stdout!, process.stdout],
+        [runner.stderr!, process.stderr],
+      ] as const) {
+        stream.setEncoding('utf8').on('data', (chunk: string) => {
+          combinedOutput += chunk;
+          destination.write(chunk);
+        });
+      }
+      runnerDone = new Promise<number>((resolve, reject) => {
+        runner!.once('error', reject);
+        runner!.once('close', (code, signal) => resolve(code ?? (signal ? 130 : 3)));
+      });
+      const exitCode = await runnerDone;
+      await writeFile(join(reportDir, 'runner.log'), combinedOutput);
+      process.exitCode = exitCode;
+    } catch (error) {
+      await appendFile(join(reportDir, 'orchestrator.log'), `${String(error)}\n`);
+      console.error(error);
+      process.exitCode = 3;
+    } finally {
+      process.off('SIGINT', onSignal);
+      process.off('SIGTERM', onSignal);
+      try {
+        await stopRunner();
+      } catch (error) {
+        await appendFile(join(reportDir, 'orchestrator.log'), `${String(error)}\n`);
+        console.error(error);
+        process.exitCode = 3;
+      } finally {
+        await writeFile(
+          join(reportDir, 'result.json'),
+          JSON.stringify(
+            {
+              code: process.exitCode,
+              durationMs: performance.now() - started,
+              node: process.version,
+              sourceSha,
+              sourceDirty,
+              appUrl: appUrl || undefined,
+            },
+            null,
+            2,
+          ),
+        );
+      }
+    }
+    return;
+  }
+
   try {
+    if (!variant) throw new Error(`Expected variant for ${mode} mode`);
     fixture = await prepareE2EVariant(variant);
     fixture.beforeDispose(stopRunner);
     const root = fixture.root;
@@ -243,8 +358,6 @@ async function main() {
     const siteUrl = fixture.env.SITE_URL;
     if (!siteUrl) throw new Error('The E2E fixture must declare its deployment URL');
     if (shuttingDown) throw new Error('E2E invocation interrupted');
-    const require = createRequire(import.meta.url);
-    const cli = join(dirname(require.resolve('e2e')), 'cli/bin.js');
     const multiPass = plannedRuns.length > 1;
     let combinedOutput = '';
     const summaries: string[] = [];

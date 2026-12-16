@@ -43,23 +43,9 @@ export async function prepareE2EVariant(variant: E2EManifest['variant']): Promis
     `e2e-${variant}`,
     variant === 'default'
       ? { posts: defaultE2EPosts }
-      : variant === 'production-path'
-        ? {
-            siteUrl: 'https://fixture.example/blog/',
-            posts: [
-              {
-                id: 'production-path',
-                title: 'Production path article',
-                pubDate: '2026-01-01',
-                tags: [],
-                lang: 'en',
-                body: 'The original article contains pathconnectiontoken.',
-              },
-            ],
-          }
-        : variant === 'i18n'
-          ? { posts: i18nPosts }
-          : {},
+      : variant === 'i18n'
+        ? { posts: i18nPosts }
+        : {},
   );
   try {
     if (variant === 'default') {

@@ -1,25 +1,37 @@
 packages:
   - '.'
-nodeVersion: 26.13.0
-runtimeOnFail: ignore
+# package.json#devEngines.runtime is the single source of truth for Node version and onFail ("error");
+# keep pmOnFail: ignore so Vite+ manages pnpm via packageManager without pnpm self-managing.
 pmOnFail: ignore
 allowBuilds:
   esbuild: true
   sharp: true
   workerd: true
 catalog:
-  vite: npm:@voidzero-dev/vite-plus-core@8.4.0
-  vite-plus: 1.9.0
+  vite: npm:@voidzero-dev/vite-plus-core@8.4.2000
+  vite-plus: 1.10.0
+  vitest: 5.1.2
 overrides:
   vite@*: 'catalog:'
   # x18n UI pins agentic separately from devframe; their peer versions must match.
   '@x18n/ui@0.1.14>@devframes/agentic': 1.3.2
-  # GHSA-37g9-w4hg-h9qr: remove once this miniflare version stops pinning ws@8.21.0.
-  'miniflare@5.20261127.1-beta>ws': 8.23.1
+  css-what@>=2.0.0 <8.1.0: ^8.1.0
+  vitest@*: 'catalog:'
 minimumReleaseAgeExclude:
   - '@cloudflare/build-output-utils@0.9.10'
   - '@cloudflare/config@0.30.2'
   - '@cloudflare/runtime-types@0.1.23'
   - cf@1.0.0-beta.28
   - miniflare@5.20261104.0-beta
-  - wrangler@4.158.0
+update:
+  ignoreDeps:
+    # Pinned to keep Playwright browser binaries and visual snapshots in sync.
+    - '@e2e-dev/web'
+    - e2e
+    # Dual TypeScript 6 / 7-beta npm aliases are managed manually.
+    - typescript
+    - '@typescript/native'
+    # Vite+ catalog entries must move together via `vp upgrade`.
+    - vite
+    - vite-plus
+    - vitest

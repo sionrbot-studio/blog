@@ -1,14 +1,18 @@
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
 import { describe, expect, test, vi } from 'vite-plus/test';
 import e2eDefaultConfig from '../../e2e.config.ts';
+import { buildLighthousePasses, runLighthouse } from '../../scripts/run-lighthouse.ts';
+import { resolvePreviewUrl } from '../../scripts/verify-preview-browser.ts';
 import { projectRoot } from '../support/build-fixture.ts';
 import { areasFilter, prDecisionFilter } from '../support/e2e-filters.ts';
 import { contactAction, newsletterAction } from '../support/e2e-forms.ts';
 import {
+  assertBuiltDist,
   deterministicWorkers,
+  directE2EConfig,
   e2eCacheDir,
   e2eConfiguration,
   e2eProjectId,
@@ -18,7 +22,7 @@ import {
   type E2EManifest,
 } from '../support/e2e-targets.ts';
 import { configureFormsConfig } from '../support/e2e-variants.ts';
-import { parseE2EArgs, planTargetRuns } from '../support/run-e2e.ts';
+import { detectVariantRoutingTags, parseE2EArgs, planTargetRuns } from '../support/run-e2e.ts';
 
 function validManifest(overrides: Partial<E2EManifest> = {}): E2EManifest {
   const mode = overrides.mode ?? 'deterministic';
@@ -27,10 +31,7 @@ function validManifest(overrides: Partial<E2EManifest> = {}): E2EManifest {
   return {
     mode,
     variant,
-    siteUrl:
-      variant === 'production-path'
-        ? 'https://fixture.example/blog/'
-        : 'https://sionrbot.github.io/',
+    siteUrl: 'https://sionrbot.xyz/',
     sourceSha: 'a'.repeat(40),
     sourceDirty: false,
     root,
@@ -43,7 +44,7 @@ function validManifest(overrides: Partial<E2EManifest> = {}): E2EManifest {
 }
 
 describe('parseE2EArgs', () => {
-  test('selects expected defaults for deterministic, ai, visual and production-path entries', () => {
+  test('selects expected defaults for deterministic, ai, and live entries', () => {
     expect(parseE2EArgs(['deterministic'])).toEqual({
       mode: 'deterministic',
       variant: 'default',
@@ -58,19 +59,25 @@ describe('parseE2EArgs', () => {
       archive: false,
       forwarded: ['--target', 'desktop,narrow'],
     });
-    expect(parseE2EArgs(['visual', '--', '--no-cache'])).toEqual({
-      mode: 'ai',
-      variant: 'rendering',
+    expect(parseE2EArgs(['live'])).toEqual({
+      mode: 'live',
       list: false,
       archive: false,
-      forwarded: ['--no-cache', '--target', 'desktop,narrow'],
+      forwarded: ['--target', 'desktop,narrow'],
     });
-    expect(parseE2EArgs(['deterministic', '--variant', 'production-path'])).toEqual({
-      mode: 'deterministic',
-      variant: 'production-path',
+    expect(parseE2EArgs(['live', '--', '--retries', '1', '--no-cache'])).toEqual({
+      mode: 'live',
       list: false,
       archive: false,
-      forwarded: ['--target', 'desktop'],
+      forwarded: ['--retries', '1', '--no-cache', '--target', 'desktop,narrow'],
+    });
+    expect(
+      parseE2EArgs(['live', '--target', 'desktop', 'tests/e2e/live/core-reading-flow.e2e.ts']),
+    ).toEqual({
+      mode: 'live',
+      list: false,
+      archive: false,
+      forwarded: ['--target', 'desktop', 'tests/e2e/live/core-reading-flow.e2e.ts'],
     });
   });
 
@@ -128,12 +135,15 @@ describe('parseE2EArgs', () => {
   });
 
   test('rejects invalid modes, disallowed variant/target pairs, unknown flags, and traversal paths', () => {
-    expect(() => parseE2EArgs(['unknown'])).toThrow(/Expected deterministic, ai or visual/);
-    expect(() => parseE2EArgs(['visual', '--variant', 'default'])).toThrow(/only the rendering/);
+    expect(() => parseE2EArgs(['unknown'])).toThrow(/Expected deterministic, ai or live/);
+    expect(() => parseE2EArgs(['visual'])).toThrow(/Expected deterministic, ai or live/);
+    expect(() => parseE2EArgs(['live', '--variant', 'default'])).toThrow(
+      /does not support --variant/,
+    );
     expect(() => parseE2EArgs(['ai', '--variant', 'i18n'])).toThrow(/deterministic-only/);
-    expect(() =>
-      parseE2EArgs(['deterministic', '--variant', 'production-path', '--target', 'desktop,narrow']),
-    ).toThrow(/only the desktop target/);
+    expect(() => parseE2EArgs(['deterministic', '--variant', 'production-path'])).toThrow(
+      /Unknown variant/,
+    );
     expect(() => parseE2EArgs(['deterministic', '--variant', 'bogus'])).toThrow(/Unknown variant/);
     expect(() => parseE2EArgs(['deterministic', '--workers'])).toThrow(/Missing value/);
     expect(() => parseE2EArgs(['deterministic', '--cache-dir'])).toThrow(/Missing value/);
@@ -162,10 +172,6 @@ describe('validateE2EManifest', () => {
       mode: 'ai',
       variant: 'rendering',
     });
-    expect(validateE2EManifest(validManifest({ variant: 'production-path' }))).toMatchObject({
-      variant: 'production-path',
-      siteUrl: 'https://fixture.example/blog/',
-    });
   });
 
   test('rejects malformed or out-of-bounds manifest fields', () => {
@@ -177,6 +183,11 @@ describe('validateE2EManifest', () => {
     expect(() => validateE2EManifest(validManifest({ mode: 'ai', variant: 'i18n' }))).toThrow(
       /Invalid E2E manifest/,
     );
+    expect(() =>
+      validateE2EManifest(
+        validManifest({ variant: 'production-path' as unknown as E2EManifest['variant'] }),
+      ),
+    ).toThrow(/Invalid E2E manifest/);
     expect(() => validateE2EManifest(validManifest({ siteUrl: 'ftp://example.com/' }))).toThrow(
       /Invalid E2E manifest/,
     );
@@ -197,11 +208,6 @@ describe('validateE2EManifest', () => {
     expect(() =>
       validateE2EManifest(validManifest({ testsGlob: 'tests/e2e/deterministic/i18n/**/*.e2e.ts' })),
     ).toThrow(/Invalid E2E manifest/);
-    expect(() =>
-      validateE2EManifest(
-        validManifest({ variant: 'production-path', siteUrl: 'https://sionrbot.github.io/' }),
-      ),
-    ).toThrow(/production fixture deployment URL/);
   });
 });
 
@@ -288,16 +294,44 @@ describe('E2E replay cache configuration', () => {
 });
 
 describe('E2E direct configs, parallelism, and test filters', () => {
-  test('unified e2e config exposes desktop and narrow targets, live tests, and default/explore agents without requiring a manifest', () => {
+  test('unified e2e config exposes desktop and narrow targets, live tests, preview server, and default/explore agents without requiring a manifest', () => {
     expect(e2eDefaultConfig.tests).toBe('tests/e2e/live/**/*.e2e.ts');
     expect(e2eDefaultConfig.targets.map((target) => target.name)).toEqual(['desktop', 'narrow']);
     expect(e2eDefaultConfig.fullyParallel).toBe(true);
     expect(e2eDefaultConfig.workers).toBe(deterministicWorkers());
     expect(e2eDefaultConfig.filters?.map((filter) => filter.name)).toEqual(['areas', 'decision']);
-    expect(e2eDefaultConfig.targets[0]?.app?.command?.reuseExisting).toBe(true);
+    expect(e2eDefaultConfig.targets[0]?.app?.command).toMatchObject({
+      executable: 'vp',
+      args: ['run', 'preview', '--host', '127.0.0.1', '--port', '{port}'],
+      reuseExisting: true,
+      log: '.e2e/logs/preview.log',
+    });
+    expect(e2eDefaultConfig.targets[0]?.app?.identity).toBe('sionrbot-e2e:live');
     expect(e2eDefaultConfig.targets[0]?.app?.url).toBe(e2eDefaultConfig.targets[1]?.app?.url);
     expect(e2eDefaultConfig.agents?.default).toBeDefined();
     expect(e2eDefaultConfig.agents?.explore?.maxSteps).toBe(40);
+  });
+
+  test('directE2EConfig omits app.command when APP_URL is set and assertBuiltDist requires dist/index.html locally', () => {
+    vi.stubEnv('APP_URL', 'https://preview-abc.sionrbot-blog.workers.dev/');
+    try {
+      const remote = directE2EConfig();
+      expect(remote.targets[0]?.app?.url).toBe('https://preview-abc.sionrbot-blog.workers.dev/');
+      expect(remote.targets[0]?.app?.command).toBeUndefined();
+      expect(remote.targets[1]?.app?.command).toBeUndefined();
+    } finally {
+      vi.unstubAllEnvs();
+    }
+
+    const dir = mkdtempSync(join(tmpdir(), 'e2e-dist-check-'));
+    try {
+      expect(() => assertBuiltDist(dir)).toThrow(/vp run build.*APP_URL/);
+      mkdirSync(join(dir, 'dist'), { recursive: true });
+      writeFileSync(join(dir, 'dist', 'index.html'), '<!doctype html><html></html>');
+      expect(assertBuiltDist(dir)).toBe(join(dir, 'dist', 'index.html'));
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   test('manifest config enables full parallelism for deterministic runs, concurrent AI targets, and markdown reports', () => {
@@ -499,11 +533,100 @@ describe('deterministic target tag routing and spec guardrails', () => {
         args: ['--target', 'desktop,narrow'],
       },
     ]);
+
+    expect(planTargetRuns('live', ['--target', 'desktop,narrow', '--retries', '1'])).toEqual([
+      {
+        key: 'all',
+        targets: [],
+        excludeTags: [],
+        args: ['--target', 'desktop,narrow', '--retries', '1'],
+      },
+    ]);
+  });
+
+  test('detectVariantRoutingTags and activeRoutingTags keep zero-tag variants in one shared-preview pass while auto-splitting tagged variants', () => {
+    expect([...detectVariantRoutingTags('default')].toSorted()).toEqual([
+      'desktop-only',
+      'desktop-or-webkit',
+      'narrow-only',
+    ]);
+    for (const variant of ['i18n', 'configured-forms', 'rendering'] as const) {
+      expect([...detectVariantRoutingTags(variant)]).toEqual([]);
+    }
+
+    expect(
+      planTargetRuns('deterministic', ['--target', 'desktop,narrow,webkit', '--strict-cache'], {
+        activeRoutingTags: new Set(),
+      }),
+    ).toEqual([
+      {
+        key: 'desktop-narrow-webkit',
+        targets: ['desktop', 'narrow', 'webkit'],
+        excludeTags: [],
+        args: ['--strict-cache', '--target', 'desktop,narrow,webkit'],
+      },
+    ]);
+
+    // If a variant only uses desktop-only, narrow and webkit share the same exclusion and group together.
+    expect(
+      planTargetRuns('deterministic', ['--target', 'desktop,narrow,webkit'], {
+        activeRoutingTags: new Set(['desktop-only']),
+      }),
+    ).toEqual([
+      {
+        key: 'desktop',
+        targets: ['desktop'],
+        excludeTags: [],
+        args: ['--target', 'desktop', '--pass-with-no-tests'],
+      },
+      {
+        key: 'narrow-webkit',
+        targets: ['narrow', 'webkit'],
+        excludeTags: ['desktop-only'],
+        args: [
+          '--target',
+          'narrow,webkit',
+          '--exclude-tag',
+          'desktop-only',
+          '--pass-with-no-tests',
+        ],
+      },
+    ]);
+  });
+
+  test('forwards --shard through parseE2EArgs and planTargetRuns for single-target webkit shards', () => {
+    const parsed = parseE2EArgs([
+      'deterministic',
+      '--variant',
+      'default',
+      '--target',
+      'webkit',
+      '--shard',
+      '1/2',
+      '--strict-cache',
+    ]);
+    expect(parsed.forwarded).toEqual(['--target', 'webkit', '--shard', '1/2', '--strict-cache']);
+    expect(planTargetRuns('deterministic', parsed.forwarded)).toEqual([
+      {
+        key: 'webkit',
+        targets: ['webkit'],
+        excludeTags: targetExcludeTags.webkit,
+        args: [
+          '--shard',
+          '1/2',
+          '--strict-cache',
+          '--target',
+          'webkit',
+          '--exclude-tag',
+          'desktop-only',
+        ],
+      },
+    ]);
   });
 
   test('every deterministic E2E spec declares a top-level describe and avoids sniffing or raw fetch', () => {
     const specs = listDeterministicSpecs(join(projectRoot, 'tests/e2e/deterministic'));
-    expect(specs.length).toBeGreaterThanOrEqual(12);
+    expect(specs.length).toBeGreaterThanOrEqual(11);
     const knownRouting = new Set<string>(e2eRoutingTags);
 
     for (const file of specs) {
@@ -524,6 +647,64 @@ describe('deterministic target tag routing and spec guardrails', () => {
       for (const [, tag] of source.matchAll(/['"]([\w-]+-only|desktop-or-webkit)['"]/g)) {
         expect(knownRouting.has(tag!), `${rel} uses unknown routing tag: ${tag}`).toBe(true);
       }
+    }
+  });
+});
+
+describe('preview browser check and Lighthouse CI helpers', () => {
+  test('resolvePreviewUrl reads positional arg, APP_URL, or PREVIEW_URL and normalizes trailing slash', () => {
+    expect(resolvePreviewUrl(['https://preview.sionrbot.workers.dev'], {}).href).toBe(
+      'https://preview.sionrbot.workers.dev/',
+    );
+    expect(resolvePreviewUrl(['--', 'https://preview.sionrbot.workers.dev/'], {}).href).toBe(
+      'https://preview.sionrbot.workers.dev/',
+    );
+    expect(resolvePreviewUrl([], { APP_URL: 'https://app.sionrbot.workers.dev' }).href).toBe(
+      'https://app.sionrbot.workers.dev/',
+    );
+    expect(
+      resolvePreviewUrl([], { PREVIEW_URL: 'https://fallback.sionrbot.workers.dev' }).href,
+    ).toBe('https://fallback.sionrbot.workers.dev/');
+    expect(() => resolvePreviewUrl([], {})).toThrow(/Missing preview URL/);
+    expect(() => resolvePreviewUrl(['https://preview.sionrbot.workers.dev/?x=1'], {})).toThrow(
+      /without credentials, query, or fragment/,
+    );
+  });
+
+  test('buildLighthousePasses builds sequential mobile and desktop lhci autorun passes and runLighthouse requires dist', () => {
+    expect(buildLighthousePasses({ chromePath: '/usr/bin/chromium', ci: true })).toEqual([
+      {
+        name: 'mobile',
+        args: [
+          'exec',
+          'lhci',
+          'autorun',
+          '--config=lighthouserc.cjs',
+          '--upload.outputDir=.lighthouseci/mobile',
+          '--collect.chromePath=/usr/bin/chromium',
+          '--collect.settings.chromeFlags=--no-sandbox',
+        ],
+      },
+      {
+        name: 'desktop',
+        args: [
+          'exec',
+          'lhci',
+          'autorun',
+          '--config=lighthouserc.cjs',
+          '--collect.settings.preset=desktop',
+          '--upload.outputDir=.lighthouseci/desktop',
+          '--collect.chromePath=/usr/bin/chromium',
+          '--collect.settings.chromeFlags=--no-sandbox',
+        ],
+      },
+    ]);
+
+    const dir = mkdtempSync(join(tmpdir(), 'lhci-dist-check-'));
+    try {
+      expect(() => runLighthouse(dir, {})).toThrow(/vp run build/);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
     }
   });
 });

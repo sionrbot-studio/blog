@@ -1,321 +1,304 @@
-import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { expect, test } from 'vite-plus/test';
+import { existsSync, readFileSync } from 'node:fs';
+import { describe, expect, test } from 'vite-plus/test';
 
 const workflow = readFileSync(new URL('../../.github/workflows/ci.yml', import.meta.url), 'utf8');
-const gate = workflow.split('\n  verify:\n')[1];
-const script = gate.split("<<'NODE'\n")[1].split('\n          NODE')[0];
-const names = [
-  'scope',
-  'branch_gate',
-  'format',
-  'lint',
-  'types',
-  'unit',
-  'build',
-  'contracts',
-  'browser',
-];
-const dependencyWorkers = ['format', 'lint', 'types', 'unit', 'build', 'contracts', 'browser'];
-const fullBrowserMatrix = [
-  { variant: 'default', target: 'desktop' },
-  { variant: 'default', target: 'narrow' },
-  { variant: 'default', target: 'webkit' },
-  { variant: 'i18n', target: 'desktop,narrow,webkit' },
-  { variant: 'configured-forms', target: 'desktop,narrow,webkit' },
-  { variant: 'rendering', target: 'desktop,narrow,webkit' },
-  { variant: 'production-path', target: 'desktop' },
-];
+const previewCleanupWorkflow = readFileSync(
+  new URL('../../.github/workflows/preview-cleanup.yml', import.meta.url),
+  'utf8',
+);
+const aiWorkflow = readFileSync(
+  new URL('../../.github/workflows/e2e-ai.yml', import.meta.url),
+  'utf8',
+);
+const updateDependenciesWorkflow = readFileSync(
+  new URL('../../.github/workflows/update-dependencies.yml', import.meta.url),
+  'utf8',
+);
+const auditDependenciesWorkflow = readFileSync(
+  new URL('../../.github/workflows/audit-dependencies.yml', import.meta.url),
+  'utf8',
+);
 
-function browserMatrix(scope: string) {
-  return JSON.stringify({
-    include: fullBrowserMatrix.filter(({ variant }) => scope === 'full' || variant === scope),
+const SETUP_VP_REF = 'voidzero-dev/setup-vp@12ac3887d08942687c0a9b09c59b320aacd7bf11';
+
+const ciJobs = [
+  'stage_quality',
+  'stage_test_unit',
+  'stage_build',
+  'verify_contracts',
+  'verify_e2e',
+  'verify_lighthouse',
+  'verify_security',
+  'verify_preview',
+] as const;
+
+function jobBlock(text: string, name: string): string {
+  const after = text.split(`\n  ${name}:\n`)[1];
+  expect(after, `Missing job ${name}`).toBeDefined();
+  return after.split(/\n  [a-z0-9_-]+:\n/)[0];
+}
+
+function parseNeeds(jobBody: string): string[] {
+  const match = /^    needs:\s*\[([\s\S]*?)\]/m.exec(jobBody);
+  return match ? (match[1]!.match(/[a-z0-9_-]+/g) ?? []) : [];
+}
+
+describe('CI 4-stage sequential workflow contract', () => {
+  test('declares 4 sequential stages with native setup-vp and no custom dependency cache', () => {
+    const declarations = [...workflow.split('\njobs:\n')[1].matchAll(/^  ([a-z0-9_-]+):$/gm)].map(
+      (match) => match[1],
+    );
+    expect(declarations).toEqual([...ciJobs]);
+    expect(workflow).not.toMatch(/^\s+paths(?:-ignore)?:/m);
+    expect(workflow).not.toContain('ci-scope.ts');
+    expect(workflow).not.toContain('./.github/actions/dependencies');
+    expect(workflow).not.toContain('actions/setup-node');
+    expect(workflow).toContain('SITE_URL: https://sionrbot.xyz/');
+    expect(workflow).toContain(
+      '  merge_group:\n    types: [checks_requested]\n    branches: [main]',
+    );
+    expect(workflow).toContain('  pull_request:');
+    expect(workflow).toContain('  workflow_dispatch:');
+
+    expect(existsSync(new URL('../../.github/workflows/warm-ci-cache.yml', import.meta.url))).toBe(
+      false,
+    );
+    expect(
+      existsSync(new URL('../../.github/actions/dependencies/action.yml', import.meta.url)),
+    ).toBe(false);
+
+    const expectedNeeds: Record<(typeof ciJobs)[number], string[]> = {
+      stage_quality: [],
+      stage_test_unit: ['stage_quality'],
+      stage_build: ['stage_test_unit'],
+      verify_contracts: ['stage_build'],
+      verify_e2e: ['stage_build'],
+      verify_lighthouse: ['stage_build'],
+      verify_security: ['stage_build'],
+      verify_preview: ['stage_build'],
+    };
+
+    for (const name of ciJobs) {
+      const job = jobBlock(workflow, name);
+      const header = job.split('    steps:')[0];
+      expect(header, name).toContain('runs-on: ubuntu-24.04');
+      expect(header, name).toMatch(/^    timeout-minutes: \d+$/m);
+      expect(parseNeeds(header), `${name} needs`).toEqual(expectedNeeds[name]);
+      if (name !== 'verify_preview') {
+        expect(header, name).not.toMatch(/^    if:/m);
+      }
+      expect(job, name).toContain('fetch-depth: 0');
+      expect(job, name).toContain('filter: blob:none');
+      expect(job, name).toContain(`uses: ${SETUP_VP_REF}`);
+      expect(job, name).toContain('cache: true');
+      expect(job, name).toContain('cache-toolchain: true');
+    }
   });
-}
 
-function verify(
-  scope: string,
-  overrides: Record<string, string | null> = {},
-  event = 'pull_request',
-  matrix = browserMatrix(scope),
-  refs: { baseRef?: string; headRef?: string } = { baseRef: 'main', headRef: 'feat/example' },
-) {
-  const needsBranchGate =
-    event === 'pull_request' &&
-    (refs.baseRef === 'release' ||
-      (refs.baseRef === 'main' &&
-        (refs.headRef === 'release' || (refs.headRef ?? '').startsWith('back-merge/'))));
-  const selected = ['scope', 'format'];
-  if (needsBranchGate) selected.push('branch_gate');
-  if (scope !== 'docs') selected.push('lint', 'types');
-  if (scope === 'unit' || scope === 'release-meta') selected.push('unit');
-  if (scope === 'contracts') selected.push('contracts');
-  if (fullBrowserMatrix.some(({ variant }) => variant === scope)) selected.push('browser');
-  const jobs = Object.fromEntries(
-    names
-      .filter((name) => overrides[name] !== null)
-      .map((name) => [
-        name,
-        {
-          outputs: name === 'scope' ? { scope, browser_matrix: matrix } : {},
-          result:
-            overrides[name] ??
-            (name === 'branch_gate'
-              ? needsBranchGate
-                ? 'success'
-                : 'skipped'
-              : scope === 'full' || selected.includes(name)
-                ? 'success'
-                : 'skipped'),
-        },
-      ]),
-  );
-  return spawnSync(process.execPath, ['--input-type=module', '-e', script], {
-    env: {
-      GITHUB_EVENT_NAME: event,
-      BASE_REF: refs.baseRef ?? '',
-      HEAD_REF: refs.headRef ?? '',
-      NEEDS: JSON.stringify(jobs),
-    },
-  }).status;
-}
+  test('Stage 2.1 runs release-gate policy, unified quality gate, and release pin verification', () => {
+    const qualityJob = jobBlock(workflow, 'stage_quality');
+    expect(qualityJob).toContain('permissions:\n      contents: read\n      pull-requests: read');
+    expect(qualityJob).toContain('run: node scripts/release-gate.ts');
+    expect(qualityJob).toContain('GITHUB_TOKEN: ${{ github.token }}');
+    expect(qualityJob).toContain("github.base_ref == 'release'");
+    expect(qualityJob).toContain("startsWith(github.head_ref, 'back-merge/')");
+    expect(qualityJob).toContain('run: vp run --no-cache quality');
+    expect(qualityJob).toContain('run: vp run verify:pins');
+  });
 
-test.each([
-  'docs',
-  'unit',
-  'release-meta',
-  'contracts',
-  'default',
-  'i18n',
-  'configured-forms',
-  'rendering',
-  'production-path',
-  'full',
-])('%s requires all selected jobs and successful formatting', (scope) => {
-  expect(verify(scope)).toBe(0);
-  expect(verify(scope, { format: 'failure' })).toBe(1);
-  expect(verify(scope, { scope: 'cancelled' })).toBe(1);
+  test('Stage 2.2 runs both unit and timezone suites without the Vite+ task cache', () => {
+    const unitJob = jobBlock(workflow, 'stage_test_unit');
+    expect(unitJob).toContain('run: vp run --no-cache test:unit\n');
+    expect(unitJob).toContain(
+      "if: ${{ !cancelled() && steps.unit_tests.outcome != 'skipped' }}\n" +
+        '        name: Run timezone unit tests\n' +
+        '        run: vp run --no-cache test:unit:tz\n',
+    );
+  });
+
+  test('Stage 2.3 builds a single root-path production site and uploads dist artifact', () => {
+    const buildJob = jobBlock(workflow, 'stage_build');
+    expect(buildJob).toContain('run: SITE_URL=https://sionrbot.xyz/ vp run --no-cache build');
+    expect(buildJob).toContain(
+      'run: node scripts/check-production-output.ts dist https://sionrbot.xyz/',
+    );
+    expect(buildJob).toContain(
+      'dist-artifact: ci-dist-${{ github.run_id }}-${{ github.run_attempt }}',
+    );
+    expect(buildJob).toContain('name: ci-dist-${{ github.run_id }}-${{ github.run_attempt }}');
+    expect(buildJob).toContain('path: dist/');
+    expect(buildJob).toContain('if-no-files-found: error');
+  });
+
+  test('Stage 2.4 verify_contracts reuses built dist across 2 shards and runs links:check:ci once', () => {
+    const contractsJob = jobBlock(workflow, 'verify_contracts');
+    expect(contractsJob).toContain('shard: [1, 2]');
+    expect(contractsJob).toContain('name: ${{ needs.stage_build.outputs.dist-artifact }}');
+    expect(contractsJob).toContain('run: vp run test:build:ci --shard=${{ matrix.shard }}/2');
+    expect(contractsJob).toContain('if: matrix.shard == 1');
+    expect(contractsJob).toContain('run: vp run links:check:ci');
+    expect(contractsJob).toContain('name: Preserve diagnostic reports');
+  });
+
+  test('Stage 2.4 verify_e2e uses a 7-shard matrix without production-path via ./.github/actions/browsers', () => {
+    const browserJob = jobBlock(workflow, 'verify_e2e');
+    expect(browserJob).toContain('timeout-minutes: 20');
+    expect(browserJob).toContain("E2E_TELEMETRY_DISABLED: '1'");
+
+    const expectedRows = [
+      '- variant: default\n            target: desktop',
+      '- variant: default\n            target: narrow',
+      "- variant: default\n            target: webkit\n            shard: '1/2'",
+      "- variant: default\n            target: webkit\n            shard: '2/2'",
+      '- variant: i18n\n            target: desktop,narrow,webkit',
+      '- variant: configured-forms\n            target: desktop,narrow,webkit',
+      '- variant: rendering\n            target: desktop,narrow,webkit',
+    ];
+    for (const row of expectedRows) {
+      expect(browserJob).toContain(row);
+    }
+    expect(browserJob.match(/- variant:/g)).toHaveLength(expectedRows.length);
+    expect(browserJob).not.toContain('production-path');
+
+    expect(browserJob).toContain('uses: ./.github/actions/browsers');
+    expect(browserJob).toContain('target: ${{ matrix.target }}');
+    expect(browserJob).toContain("save-webkit-cache: ${{ matrix.variant == 'rendering' }}");
+    expect(browserJob).toContain(
+      'vp run test:e2e --variant "$VARIANT" --target "$TARGET" --strict-cache "${extra[@]}"',
+    );
+    expect(browserJob).toContain('SHARD: ${{ matrix.shard }}');
+    expect(browserJob).toContain('extra+=(--shard "$SHARD")');
+    expect(browserJob).toContain(
+      "CHANGED_SINCE: ${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || '' }}",
+    );
+    expect(browserJob).toContain('extra+=(--changed-since "$CHANGED_SINCE" --pass-with-no-tests)');
+    expect(browserJob).not.toMatch(
+      /dockerd|docker pull|docker run|docker exec|ci-playwright-images/,
+    );
+    expect(browserJob).not.toMatch(/e2e-timings|timings_meta|timings_cache|--timings/);
+    expect(browserJob).toContain('>> "$GITHUB_STEP_SUMMARY"');
+    expect(browserJob).toContain('name: Upload E2E report');
+  });
+
+  test('Stage 2.4 verify_lighthouse and verify_security reuse stage_build and run Lighthouse CI + audit', () => {
+    const lighthouseJob = jobBlock(workflow, 'verify_lighthouse');
+    expect(lighthouseJob).toContain('name: ${{ needs.stage_build.outputs.dist-artifact }}');
+    expect(lighthouseJob).toContain('uses: ./.github/actions/browsers');
+    expect(lighthouseJob).toContain('target: desktop');
+    expect(lighthouseJob).toContain('run: vp run lighthouse:ci');
+    expect(lighthouseJob).toContain('path: .lighthouseci/');
+
+    const securityJob = jobBlock(workflow, 'verify_security');
+    expect(securityJob).toContain('run: vp run audit');
+  });
+
+  test('Stage 2.4 verify_preview deploys non-indexable same-repo PR Previews and verifies HTTP + browser', () => {
+    const previewJob = jobBlock(workflow, 'verify_preview');
+    expect(previewJob).toContain(
+      "if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository",
+    );
+    expect(previewJob).toContain('permissions:\n      contents: read\n      pull-requests: write');
+    expect(previewJob).toContain('name: ${{ needs.stage_build.outputs.dist-artifact }}');
+    expect(previewJob).toContain('X-Robots-Tag: noindex');
+    expect(previewJob).toContain(
+      'vp exec cf previews deploy ./dist --preview-name "pr-${PR_NUMBER}"',
+    );
+    expect(previewJob).toContain('run: node scripts/smoke-site.ts --check-headers "$PREVIEW_URL"');
+    expect(previewJob).toContain('uses: ./.github/actions/browsers');
+    expect(previewJob).toContain('run: vp run verify:preview:browser "$PREVIEW_URL"');
+    expect(previewJob).toContain("const marker = '<!-- sionrbot-preview-url -->';");
+  });
 });
 
-test('documentation verification keeps the formatting job and skips full-only checks', () => {
-  const formatJob = workflow.split('\n  format:\n')[1].split('\n  lint:\n')[0];
-  expect(formatJob).toContain('run: vp fmt --check');
-  expect(formatJob).not.toMatch(/^    if:/m);
-  expect(verify('docs', { unit: 'success' })).toBe(1);
-});
+describe('Supporting CI workflows', () => {
+  test('preview-cleanup deletes PR Previews on PR close and tolerates missing previews', () => {
+    expect(previewCleanupWorkflow).toContain('pull_request:\n    types: [closed]');
+    expect(previewCleanupWorkflow).toContain(
+      'if: github.event.pull_request.head.repo.full_name == github.repository',
+    );
+    expect(previewCleanupWorkflow).toContain(`uses: ${SETUP_VP_REF}`);
+    expect(previewCleanupWorkflow).toContain(
+      'vp exec cf previews delete "pr-${PR_NUMBER}" --worker sionrbot-blog --force',
+    );
+    expect(previewCleanupWorkflow).toMatch(/not found\|does not exist\|404\|no preview/);
+  });
 
-test.each(['merge_group', 'workflow_dispatch'])(
-  '%s selects the complete browser matrix without pull request data',
-  (event) => {
-    expect(workflow).toContain('- id: select\n        run: node scripts/ci-scope.ts');
-    const script = fileURLToPath(new URL('../../scripts/ci-scope.ts', import.meta.url));
-    const directory = mkdtempSync(join(tmpdir(), 'ci-scope-'));
-    const output = join(directory, 'output');
-    try {
-      const result = spawnSync(process.execPath, [script], {
-        cwd: directory,
-        encoding: 'utf8',
-        env: {
-          ...process.env,
-          GITHUB_EVENT_NAME: event,
-          GITHUB_EVENT_PATH: join(directory, 'missing-event.json'),
-          GITHUB_OUTPUT: output,
-        },
-      });
-      expect(result.status, result.stderr).toBe(0);
-      expect(readFileSync(output, 'utf8')).toBe(
-        `scope=full\nbrowser_matrix=${browserMatrix('full')}\n`,
+  test('E2E AI workflow unifies on setup-vp, ./.github/actions/browsers, and built live preview', () => {
+    expect(aiWorkflow).toContain(`uses: ${SETUP_VP_REF}`);
+    expect(aiWorkflow).toContain('uses: ./.github/actions/browsers');
+    expect(aiWorkflow).toContain('target: desktop,narrow');
+    expect(aiWorkflow).toContain('SITE_URL: https://sionrbot.xyz/');
+    expect(aiWorkflow).toContain('run: SITE_URL=https://sionrbot.xyz/ vp run build');
+    expect(aiWorkflow).toContain('run: vp run test:e2e:live:ci --timings .e2e/timings-ai.json');
+    expect(aiWorkflow).toContain('run: vp run test:e2e:ai');
+    expect(aiWorkflow).toContain(
+      'GOOGLE_GENERATIVE_AI_API_KEY: ${{ secrets.GOOGLE_GENERATIVE_AI_API_KEY }}',
+    );
+    expect(aiWorkflow).toContain("E2E_TELEMETRY_DISABLED: '1'");
+    expect(aiWorkflow).toContain('name: Upload E2E report');
+    expect(aiWorkflow).toContain('name: Upload E2E artifacts');
+  });
+
+  test('pnpm/update replaces Dependabot with SHA-pinned weekly update and daily audit workflows', () => {
+    expect(existsSync(new URL('../../.github/dependabot.yml', import.meta.url))).toBe(false);
+
+    for (const [name, content] of [
+      ['update-dependencies.yml', updateDependenciesWorkflow],
+      ['audit-dependencies.yml', auditDependenciesWorkflow],
+    ] as const) {
+      expect(content, `${name} resets default token permissions`).toContain('permissions: {}');
+      expect(content, `${name} guards against forks`).toContain(
+        "if: github.repository == 'sionrbot-studio/blog'",
       );
-    } finally {
-      rmSync(directory, { recursive: true });
-    }
-    expect(verify('full', {}, event)).toBe(0);
-    for (const scope of ['docs', 'unit', 'contracts', 'i18n']) {
-      expect(verify(scope, {}, event)).toBe(1);
-    }
-  },
-);
+      expect(content, `${name} avoids cancelling active runs`).toContain(
+        'cancel-in-progress: false',
+      );
+      expect(content, `${name} uses client-id instead of deprecated app-id`).toContain(
+        'client-id: ${{ vars.PNPM_UPDATE_APP_CLIENT_ID }}',
+      );
+      expect(content, `${name} does not use deprecated app-id`).not.toContain('app-id:');
+      expect(content, `${name} disables local git hooks during CI force-push`).toContain(
+        "GIT_CONFIG_COUNT: '1'\n  GIT_CONFIG_KEY_0: core.hooksPath\n  GIT_CONFIG_VALUE_0: /dev/null",
+      );
+      expect(content, `${name} references pre-commit hook`).toContain('.vite-hooks/pre-commit');
+      expect(content, `${name} does not reference retired pre-push hook`).not.toContain('pre-push');
+      expect(content, `${name} uses setup-vp`).toContain(`uses: ${SETUP_VP_REF}`);
 
-test.each([
-  ['contracts', 'contracts'],
-  ['default', 'browser'],
-])('%s rejects unsuccessful or missing %s results', (scope, name) => {
-  for (const status of ['failure', 'cancelled', 'skipped', null]) {
-    expect(verify(scope, { [name]: status })).toBe(1);
-  }
-});
+      const usesRefs = [...content.matchAll(/^\s+(?:-\s+)?uses:\s*(\S+)/gm)].map(
+        (match) => match[1],
+      );
+      expect(usesRefs.length, `${name} uses pinned actions`).toBeGreaterThan(0);
+      for (const ref of usesRefs) {
+        expect(ref, `${name} pins ${ref} to a full SHA`).toMatch(/@[0-9a-f]{40}$/u);
+      }
+    }
 
-test('the gate rejects an incomplete, duplicated, or extraneous browser matrix', () => {
-  const missing = JSON.stringify({ include: fullBrowserMatrix.slice(0, -1) });
-  const duplicated = JSON.stringify({
-    include: [{ variant: 'default', target: 'desktop' }, ...fullBrowserMatrix.slice(0, 2)],
+    expect(updateDependenciesWorkflow).toContain("- cron: '0 18 * * 1'");
+    expect(updateDependenciesWorkflow).toContain('SITE_URL: https://sionrbot.xyz/');
+    expect(updateDependenciesWorkflow).toContain('permission-contents: write');
+    expect(updateDependenciesWorkflow).toContain('permission-pull-requests: write');
+    expect(updateDependenciesWorkflow).toContain('permission-workflows: write');
+    expect(updateDependenciesWorkflow).toContain('update-deps: latest');
+    expect(updateDependenciesWorkflow).toContain('github-actions: true');
+    expect(updateDependenciesWorkflow).toContain('changesets: false');
+    expect(updateDependenciesWorkflow).toContain("pr-title: 'chore(deps): update dependencies'");
+    expect(updateDependenciesWorkflow).not.toContain('post-update:');
+    expect(updateDependenciesWorkflow).not.toContain('nodeVersion:');
+    expect(updateDependenciesWorkflow).toContain('verify: |');
+    expect(updateDependenciesWorkflow).toContain('vp run --no-cache quality');
+    expect(updateDependenciesWorkflow).toContain('vp run --no-cache test:unit');
+    expect(updateDependenciesWorkflow).toContain('vp run --no-cache build');
+
+    expect(auditDependenciesWorkflow).toContain("- cron: '0 19 * * *'");
+    expect(auditDependenciesWorkflow).toContain('permission-contents: write');
+    expect(auditDependenciesWorkflow).toContain('permission-pull-requests: write');
+    expect(auditDependenciesWorkflow).not.toContain('permission-workflows:');
+    expect(auditDependenciesWorkflow).toContain('update-deps: audit');
+    expect(auditDependenciesWorkflow).toContain('audit-fix: both');
+    expect(auditDependenciesWorkflow).toContain('changesets: false');
+    expect(auditDependenciesWorkflow).toContain(
+      "pr-title: 'fix(deps): update vulnerable dependencies'",
+    );
+    expect(auditDependenciesWorkflow).not.toContain('verify:');
   });
-  expect(verify('full', {}, 'merge_group', missing)).toBe(1);
-  expect(verify('default', {}, 'pull_request', duplicated)).toBe(1);
-  expect(verify('contracts', {}, 'pull_request', browserMatrix('default'))).toBe(1);
 });
-
-test.each(['failure', 'cancelled', 'skipped', null])(
-  'full merge-group verification rejects browser result %s',
-  (result) => {
-    expect(verify('full', { browser: result }, 'merge_group')).toBe(1);
-  },
-);
-
-test('both unit suites run without the Vite+ task cache', () => {
-  const unitJob = workflow.split('\n  unit:\n')[1].split('\n  build:\n')[0];
-  expect(unitJob).toContain('run: vp run --no-cache test:unit\n');
-  expect(unitJob).toContain(
-    "if: ${{ !cancelled() && steps.unit_tests.outcome != 'skipped' }}\n" +
-      '        run: vp run --no-cache test:unit:tz\n',
-  );
-});
-
-test('browser shards enforce --strict-cache, cache timings history, and upload reports without leaking model keys into the container', () => {
-  const browserJob = workflow.split('\n  browser:\n')[1].split('\n  verify:\n')[0];
-  expect(browserJob).toContain('timeout-minutes: 20');
-  expect(browserJob).toContain(
-    '"${runner[@]}" vp run --no-cache test:e2e --variant "$VARIANT" --target "$TARGET" --strict-cache',
-  );
-  expect(browserJob).toContain('extra=(--timings "$TIMINGS_PATH")');
-  expect(browserJob).toContain('safe_target="${TARGET//,/-}"');
-  expect(browserJob).toContain('path: ${{ steps.timings_meta.outputs.path }}');
-  expect(browserJob).toContain("E2E_TELEMETRY_DISABLED: '1'");
-  expect(browserJob).toContain(
-    "CHANGED_SINCE: ${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || '' }}",
-  );
-  expect(browserJob).toContain('extra+=(--changed-since "$CHANGED_SINCE" --pass-with-no-tests)');
-  expect(browserJob).toContain(
-    'runner=(docker exec -e E2E_TELEMETRY_DISABLED -e GOOGLE_GENERATIVE_AI_API_KEY ci-browser)',
-  );
-  expect(browserJob).toContain('>> "$GITHUB_STEP_SUMMARY"');
-  expect(browserJob).toContain('name: Upload E2E report');
-  // Never pass GOOGLE_GENERATIVE_AI_API_KEY into the long-lived docker run container environment.
-  const dockerRunBlock = browserJob.split('docker run ')[1].split('sleep infinity')[0];
-  expect(dockerRunBlock).not.toContain('GOOGLE_GENERATIVE_AI_API_KEY');
-});
-
-test('E2E AI workflow adapts the web e2e workflow to vp, Playwright caching, and Gemini credentials', () => {
-  const aiWorkflow = readFileSync(
-    new URL('../../.github/workflows/e2e-ai.yml', import.meta.url),
-    'utf8',
-  );
-  expect(aiWorkflow).toContain('uses: ./.github/actions/dependencies');
-  expect(aiWorkflow).toContain('path: ~/.cache/ms-playwright');
-  expect(aiWorkflow).toContain('vp exec e2e-web install chromium --with-deps');
-  expect(aiWorkflow).toContain('run: vp run build');
-  expect(aiWorkflow).toContain(
-    'run: vp exec e2e run --reporter list,junit,markdown --timings .e2e/timings-ai.json',
-  );
-  expect(aiWorkflow).toContain('run: vp run --no-cache test:e2e:ai');
-  expect(aiWorkflow).toContain(
-    'GOOGLE_GENERATIVE_AI_API_KEY: ${{ secrets.GOOGLE_GENERATIVE_AI_API_KEY }}',
-  );
-  expect(aiWorkflow).toContain("E2E_TELEMETRY_DISABLED: '1'");
-  expect(aiWorkflow).toContain('name: Upload E2E report');
-  expect(aiWorkflow).toContain('name: Upload E2E artifacts');
-});
-
-test('unknown scope cannot satisfy the gate', () => expect(verify('')).toBe(1));
-
-test('all worker jobs feed the unconditional required gate', () => {
-  const declarations = [...workflow.split('\njobs:\n')[1].matchAll(/^  (\w+):$/gm)].map(
-    (match) => match[1],
-  );
-  const dependencies = gate.match(/^    needs: \[(.+)\]$/m)![1].split(', ');
-  expect(dependencies.sort()).toEqual([...names].sort());
-  expect(declarations.sort()).toEqual([...names, 'verify'].sort());
-  expect(gate).toContain('if: always()');
-  expect(workflow).not.toMatch(/^\s+paths(?:-ignore)?:/m);
-  expect(workflow).toContain('  merge_group:\n    types: [checks_requested]\n    branches: [main]');
-  expect(workflow).toContain('  pull_request:');
-  expect(workflow).toContain('  workflow_dispatch:');
-  expect(workflow).toContain('fetch-depth: 0');
-  expect(workflow).toContain('filter: blob:none');
-  const browserScopes =
-    'contains(fromJSON(\'["default","i18n","configured-forms","rendering","production-path","full"]\'), ';
-  const workers = {
-    lint: "needs.scope.outputs.scope != 'docs'",
-    types: "needs.scope.outputs.scope != 'docs'",
-    unit:
-      "needs.scope.outputs.scope == 'unit' ||\n" +
-      "      needs.scope.outputs.scope == 'release-meta' ||\n" +
-      "      needs.scope.outputs.scope == 'full'",
-    build: "needs.scope.outputs.scope == 'full'",
-    contracts: "needs.scope.outputs.scope == 'contracts' || needs.scope.outputs.scope == 'full'",
-    browser: browserScopes + 'needs.scope.outputs.scope)',
-  };
-  for (const [name, condition] of Object.entries(workers))
-    expect(workflow.split('\n  ' + name + ':\n')[1].split('    steps:')[0]).toContain(condition);
-  expect(workflow).toContain('matrix: ${{ fromJSON(needs.scope.outputs.browser_matrix) }}');
-  expect(workflow).toContain(`if: ${browserScopes}steps.select.outputs.scope)`);
-});
-
-test('a cold installation must succeed before saving the exact dependency tree', () => {
-  const action = readFileSync(
-    new URL('../../.github/actions/dependencies/action.yml', import.meta.url),
-    'utf8',
-  );
-  expect(action).toContain('run: vp install --frozen-lockfile');
-  expect(action).toContain('path: node_modules');
-  expect(action).not.toMatch(/continue-on-error|restore-keys/);
-  expect(action.indexOf('vp install')).toBeLessThan(action.indexOf('uses: actions/cache/save'));
-});
-
-test('each verification worker prepares its dependencies', () => {
-  for (const name of dependencyWorkers) {
-    const job = workflow.split(`\n  ${name}:\n`)[1].split(/\n  \w+:\n/)[0];
-    expect(job).toContain('uses: ./.github/actions/dependencies');
-  }
-});
-
-test('branch_gate is required on release PRs and main back-merge PRs, and skipped elsewhere', () => {
-  expect(
-    verify('full', {}, 'pull_request', browserMatrix('full'), {
-      baseRef: 'release',
-      headRef: 'promote/batch',
-    }),
-  ).toBe(0);
-  expect(
-    verify('full', { branch_gate: 'skipped' }, 'pull_request', browserMatrix('full'), {
-      baseRef: 'release',
-      headRef: 'promote/batch',
-    }),
-  ).toBe(1);
-  expect(
-    verify('full', { branch_gate: 'failure' }, 'pull_request', browserMatrix('full'), {
-      baseRef: 'main',
-      headRef: 'back-merge/v1.10.2',
-    }),
-  ).toBe(1);
-  expect(
-    verify('full', {}, 'pull_request', browserMatrix('full'), {
-      baseRef: 'main',
-      headRef: 'release',
-    }),
-  ).toBe(0);
-  expect(
-    verify('full', { branch_gate: 'success' }, 'pull_request', browserMatrix('full'), {
-      baseRef: 'main',
-      headRef: 'feat/ordinary',
-    }),
-  ).toBe(1);
-});
-
-test.each(['lint', 'types', 'unit'])('unit-only changes require %s to run', (job) => {
-  expect(verify('unit', { [job]: 'skipped' })).toBe(1);
-});
-
-test.each(['build', 'contracts', 'browser'])('full scope rejects a skipped %s job', (job) => {
-  expect(verify('full', { [job]: 'skipped' })).toBe(1);
-});
-
-test.each(['success', 'failure', 'cancelled', null])(
-  'unit-only verification requires an explicit skip for omitted browser work, got %s',
-  (result) => {
-    expect(verify('unit', { browser: result })).toBe(1);
-  },
-);

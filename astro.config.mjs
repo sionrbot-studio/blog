@@ -35,6 +35,7 @@ const base = deploymentUrl.pathname.replace(/\/$/, '') || '/';
 
 // https://astro.build/config
 export default defineConfig({
+  output: 'static',
   // SITE_URL overrides config.ts at build time for alternate deployments.
   site: deploymentUrl.origin,
   base,

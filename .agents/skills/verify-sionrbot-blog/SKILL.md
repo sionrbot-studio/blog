@@ -10,7 +10,7 @@ Run the cheapest layer that catches the risk first, then escalate to browser and
 ## 1. Fast static gate (always required)
 
 ```bash
-vp run check && vp check && vp run lint && vp run i18n:check && vp run test:unit && vp run build
+vp run quality && vp run test:unit && vp run test:unit:tz && vp run build
 ```
 
 ## 2. Deterministic browser verification (`e2e`)
@@ -32,7 +32,6 @@ vp run test:e2e --variant default
 vp run test:e2e --variant i18n
 vp run test:e2e --variant configured-forms
 vp run test:e2e --variant rendering
-vp run test:e2e --variant production-path
 ```
 
 On failure, read `.e2e/runs/latest/deterministic/<variant>/results/<test>/trace.md` and `summary.md` before re-running.
@@ -49,7 +48,7 @@ On failure, read `.e2e/runs/latest/deterministic/<variant>/results/<test>/trace.
 - **AI vision legibility checks** (requires `GOOGLE_GENERATIVE_AI_API_KEY` in `.env.e2e`):
   ```bash
   vp exec e2e doctor --check-model
-  vp run test:e2e:visual
+  vp run test:e2e:ai
   ```
 
 ## 4. Live UI inspection over `e2e mcp`

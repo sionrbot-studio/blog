@@ -15,14 +15,14 @@ permissions:
   contents: read
   pull-requests: read
 
-# Covers validation, publication and both deployments. Maintenance has its own group.
+# Covers validation, publication, deployment, and rollback (shared with rollback.yml).
 concurrency:
   group: release-production
   queue: max
   cancel-in-progress: false
 
 env:
-  SITE_URL: https://sionrbot.github.io
+  SITE_URL: https://sionrbot.xyz/
   CF_SEND_TELEMETRY: 'false'
 
 jobs:
@@ -55,21 +55,27 @@ jobs:
             echo '::error::Content deployment requires the release ref and its complete event SHA.'
             exit 1
           fi
-          node --input-type=module <<'NODE'
-          const response = await fetch(`https://api.github.com/repos/${process.env.GITHUB_REPOSITORY}/git/ref/heads/release`, {
-            headers: { Authorization: `Bearer ${process.env.GITHUB_TOKEN}`, Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28' },
-            signal: AbortSignal.timeout(30000),
-          });
-          if (!response.ok) throw new Error(`Cannot verify release HEAD: ${response.status}`);
-          const ref = await response.json();
-          if (ref.object?.type !== 'commit' || ref.object.sha !== process.env.CANDIDATE_SHA) throw new Error('Content candidate must equal live release HEAD');
-          NODE
+          live_sha="$(curl --fail --silent --show-error --max-time 30 \
+            -H "Authorization: Bearer ${GITHUB_TOKEN}" \
+            -H "Accept: application/vnd.github+json" \
+            -H "X-GitHub-Api-Version: 2022-11-28" \
+            "https://api.github.com/repos/${GITHUB_REPOSITORY}/git/ref/heads/release" \
+            | jq -r 'if .object.type == "commit" then .object.sha else empty end')"
+          if [[ "$live_sha" != "$CANDIDATE_SHA" ]]; then
+            echo '::error::Content candidate must equal live release HEAD.'
+            exit 1
+          fi
       - id: checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.event_name == 'workflow_dispatch' && inputs.sha || github.sha }}
           fetch-depth: 0
           persist-credentials: false
+      - id: setup_vp
+        uses: voidzero-dev/setup-vp@12ac3887d08942687c0a9b09c59b320aacd7bf11 # v1.22.1
+        with:
+          cache-toolchain: true
+          run-install: false
       - id: candidate
         name: Fix and validate the software or content candidate
         run: node scripts/release-fixed.ts candidate
@@ -78,115 +84,196 @@ jobs:
       - id: prepared
         run: echo "attempt=$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
 
-  verify_checks:
-    needs: admit
+  stage_quality:
+    needs: [admit]
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 10
     steps:
-      - id: checks_checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - id: quality_checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ needs.admit.outputs.sha }}
           fetch-depth: 0
           persist-credentials: false
-      - id: checks_dependencies
-        uses: ./.github/actions/dependencies
+      - id: quality_setup_vp
+        uses: voidzero-dev/setup-vp@12ac3887d08942687c0a9b09c59b320aacd7bf11 # v1.22.1
         with:
-          environment: ubuntu-24.04
-      - id: checks
-        name: Check source, translations, logic and timezones
+          cache: true
+          cache-toolchain: true
+      - id: quality_checks
+        name: Run quality and release pin checks
         run: |
-          vp run check
-          vp check
-          vp run lint:astro
-          vp run i18n:check
+          vp run --no-cache quality
+          vp run verify:pins
+
+  stage_test_unit:
+    needs: [admit, stage_quality]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - id: unit_checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.admit.outputs.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - id: unit_setup_vp
+        uses: voidzero-dev/setup-vp@12ac3887d08942687c0a9b09c59b320aacd7bf11 # v1.22.1
+        with:
+          cache: true
+          cache-toolchain: true
+      - id: unit_tests
+        name: Run unit and timezone tests
+        run: |
           vp run --no-cache test:unit
           vp run --no-cache test:unit:tz
 
-  verify_build:
-    needs: admit
+  stage_build:
+    needs: [admit, stage_test_unit]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    outputs:
+      workers-artifact: ${{ steps.workers_upload.outputs.artifact-id }}
     steps:
       - id: build_checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ needs.admit.outputs.sha }}
           fetch-depth: 0
           persist-credentials: false
-      - id: build_dependencies
-        uses: ./.github/actions/dependencies
+      - id: build_setup_vp
+        uses: voidzero-dev/setup-vp@12ac3887d08942687c0a9b09c59b320aacd7bf11 # v1.22.1
         with:
-          environment: ubuntu-24.04
-      - id: baseline_build
-        name: Build root-path test site
-        run: vp run build
-      - id: build_tests
+          cache: true
+          cache-toolchain: true
+      - id: production_build
+        name: Build production site and Workers prebuilt output
+        env:
+          SITE_URL: https://sionrbot.xyz/
+        run: |
+          vp run --no-cache build
+          node scripts/check-production-output.ts dist "$SITE_URL"
+          rm -rf .cloudflare/output
+          vp exec cf deploy ./dist --dry-run
+          test -d .cloudflare/output/v1
+          vp exec cf deploy --prebuilt --dry-run
+      - id: dist_upload
+        name: Preserve this run's built dist output
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-dist-${{ github.run_id }}-${{ github.run_attempt }}
+          path: dist/
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 1
+      - id: workers_upload
+        name: Preserve this run's Workers prebuilt output
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: workers-prebuilt-${{ github.run_id }}-${{ github.run_attempt }}
+          path: .cloudflare/output/v1/
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 1
+
+  verify_contracts:
+    needs: [admit, stage_build]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - id: contracts_checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.admit.outputs.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - id: contracts_setup_vp
+        uses: voidzero-dev/setup-vp@12ac3887d08942687c0a9b09c59b320aacd7bf11 # v1.22.1
+        with:
+          cache: true
+          cache-toolchain: true
+      - id: contracts_download
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-dist-${{ github.run_id }}-${{ github.run_attempt }}
+          path: dist/
+      - id: contracts_tests
         name: Verify built contracts and internal links
         run: |
-          vp run --no-cache test:build
-          vp dlx linkinator@8.1.0 dist --recurse --skip '^https?://(?!(localhost|127\.0\.0\.1|\[::1\])[:/])'
-      - id: build_diagnostics
+          vp run test:build:ci
+          vp run links:check:ci
+      - id: contracts_diagnostics
         if: ${{ failure() }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: release-build-diagnostics-${{ github.run_id }}-${{ github.run_attempt }}
+          name: release-contracts-diagnostics-${{ github.run_id }}-${{ github.run_attempt }}
           path: |
             tests/test-results/build/
           include-hidden-files: true
           if-no-files-found: warn
           retention-days: 7
 
-  verify_browser:
-    needs: admit
+  verify_e2e:
+    needs: [admit, stage_build]
     runs-on: ubuntu-24.04
     timeout-minutes: 25
-    container:
-      image: &playwright_image mcr.microsoft.com/playwright:v1.65.1-noble@sha256:1507cbfc550a63a6b7396791ca4f00df17beb56342d2447b3f106c306f525579
-      options: --ipc=host
+    env:
+      E2E_TELEMETRY_DISABLED: '1'
     strategy:
       fail-fast: false
       matrix:
         include:
           - variant: default
-            target: desktop,narrow,webkit
+            target: desktop
+          - variant: default
+            target: narrow
+          - variant: default
+            target: webkit
+            shard: '1/2'
+          - variant: default
+            target: webkit
+            shard: '2/2'
           - variant: i18n
             target: desktop,narrow,webkit
           - variant: configured-forms
             target: desktop,narrow,webkit
           - variant: rendering
             target: desktop,narrow,webkit
-          - variant: production-path
-            target: desktop
     steps:
-      - id: browser_checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - id: e2e_checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ needs.admit.outputs.sha }}
           fetch-depth: 0
           persist-credentials: false
-      - id: browser_dependencies
-        uses: ./.github/actions/dependencies
+      - id: e2e_setup_vp
+        uses: voidzero-dev/setup-vp@12ac3887d08942687c0a9b09c59b320aacd7bf11 # v1.22.1
         with:
-          environment: *playwright_image
-      - id: browsers
-        name: Verify preinstalled browser versions
-        env:
-          PLAYWRIGHT_IMAGE: *playwright_image
-          TARGET: ${{ matrix.target }}
-        run: vp exec node scripts/verify-ci-browsers.ts container --image "$PLAYWRIGHT_IMAGE" --target "$TARGET"
-      - id: browser_suite
-        name: Run browser regression suite
+          cache: true
+          cache-toolchain: true
+      - id: e2e_browsers
+        uses: ./.github/actions/browsers
+        with:
+          target: ${{ matrix.target }}
+          save-webkit-cache: ${{ matrix.variant == 'rendering' }}
+          verify-launch: 'true'
+      - id: e2e_suite
+        name: Run deterministic E2E regression shard
         env:
           VARIANT: ${{ matrix.variant }}
           TARGET: ${{ matrix.target }}
-          E2E_TELEMETRY_DISABLED: '1'
-        run: vp run --no-cache test:e2e --variant "$VARIANT" --target "$TARGET" --strict-cache
-      - id: browser_diagnostics
+          SHARD: ${{ matrix.shard }}
+        run: |
+          extra=()
+          if [[ -n "$SHARD" ]]; then
+            extra+=(--shard "$SHARD")
+          fi
+          vp run test:e2e --variant "$VARIANT" --target "$TARGET" --strict-cache "${extra[@]}"
+      - id: e2e_diagnostics
         if: ${{ failure() }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: release-browser-${{ matrix.variant }}-${{ github.run_id }}-${{ github.run_attempt }}
+          name: release-e2e-${{ matrix.variant }}-${{ strategy.job-index }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: |
             tests/test-results/build/
             .e2e/runs/
@@ -194,83 +281,133 @@ jobs:
           if-no-files-found: warn
           retention-days: 7
 
-  build_pages:
-    needs: admit
+  verify_e2e_ai:
+    needs: [admit, stage_build]
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 25
+    env:
+      E2E_TELEMETRY_DISABLED: '1'
     steps:
-      - id: pages_build_checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - id: ai_secret_check
+        name: Require model API key for blocking AI E2E gate
+        env:
+          GOOGLE_GENERATIVE_AI_API_KEY: ${{ secrets.GOOGLE_GENERATIVE_AI_API_KEY }}
+        run: |
+          if [[ -z "$GOOGLE_GENERATIVE_AI_API_KEY" ]]; then
+            echo '::error::Missing repository secret GOOGLE_GENERATIVE_AI_API_KEY required for blocking release AI E2E verification.'
+            exit 1
+          fi
+      - id: ai_checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ needs.admit.outputs.sha }}
           fetch-depth: 0
           persist-credentials: false
-      - id: pages_build_dependencies
-        uses: ./.github/actions/dependencies
+      - id: ai_setup_vp
+        uses: voidzero-dev/setup-vp@12ac3887d08942687c0a9b09c59b320aacd7bf11 # v1.22.1
         with:
-          environment: ubuntu-24.04
-      - id: pages_build
-        name: Build and check independent Pages output
+          cache: true
+          cache-toolchain: true
+      - id: ai_download
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-dist-${{ github.run_id }}-${{ github.run_attempt }}
+          path: dist/
+      - id: ai_browsers
+        uses: ./.github/actions/browsers
+        with:
+          target: desktop,narrow
+          verify-launch: 'true'
+      - id: ai_suite
+        name: Run blocking AI visual and live E2E suites
         env:
-          SITE_URL: https://sionrbot.github.io/blog/
-          SOURCE_SHA: ${{ needs.admit.outputs.sha }}
+          GOOGLE_GENERATIVE_AI_API_KEY: ${{ secrets.GOOGLE_GENERATIVE_AI_API_KEY }}
+          E2E_MODEL: ${{ vars.E2E_MODEL }}
         run: |
-          vp run build
-          vp test --project build tests/build/base-path.test.ts tests/build/routes.test.ts tests/build/seo.test.ts
-          node scripts/check-production-output.ts dist "$SITE_URL"
-          mkdir -p release-output
-          test -s dist/rss.xml
-          test -s dist/articles/freedom/index.html
-          cp -R dist release-output/pages
-          printf '%s %s %s\n' "$SOURCE_SHA" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" > release-output/pages/release-id.txt
-      - id: pages_upload
-        name: Preserve this run's Pages output
-        uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+          vp run test:e2e:ai --retries 1
+          vp run test:e2e:live:ci --retries 1
+      - id: ai_diagnostics
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: github-pages-${{ github.run_id }}-${{ github.run_attempt }}
-          path: release-output/pages
-
-  build_workers:
-    needs: admit
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    outputs:
-      workers-artifact: ${{ steps.workers_upload.outputs.artifact-id }}
-    steps:
-      - id: workers_build_checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          ref: ${{ needs.admit.outputs.sha }}
-          fetch-depth: 0
-          persist-credentials: false
-      - id: workers_build_dependencies
-        uses: ./.github/actions/dependencies
-        with:
-          environment: ubuntu-24.04
-      - id: workers_build
-        name: Build and check Workers prebuilt output
-        env:
-          SITE_URL: https://sionrbot-blog.pgsnotfound404.workers.dev/
-        run: |
-          vp run build
-          vp test --project build tests/build/base-path.test.ts tests/build/routes.test.ts tests/build/seo.test.ts
-          node scripts/check-production-output.ts dist "$SITE_URL"
-          rm -rf .cloudflare/output
-          vp exec cf build
-          test -d .cloudflare/output/v1
-          vp exec cf deploy --prebuilt --dry-run
-      - id: workers_upload
-        name: Preserve this run's Workers prebuilt output
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        with:
-          name: workers-${{ github.run_id }}-${{ github.run_attempt }}
-          path: .cloudflare/output/v1/
+          name: release-e2e-ai-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            .e2e/results/
+            .e2e/runs/
           include-hidden-files: true
-          if-no-files-found: error
-          retention-days: 1
+          if-no-files-found: warn
+          retention-days: 7
+
+  verify_lighthouse:
+    needs: [admit, stage_build]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - id: lh_checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.admit.outputs.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - id: lh_setup_vp
+        uses: voidzero-dev/setup-vp@12ac3887d08942687c0a9b09c59b320aacd7bf11 # v1.22.1
+        with:
+          cache: true
+          cache-toolchain: true
+      - id: lh_download
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-dist-${{ github.run_id }}-${{ github.run_attempt }}
+          path: dist/
+      - id: lh_browsers
+        uses: ./.github/actions/browsers
+        with:
+          target: desktop
+          verify-launch: 'true'
+      - id: lh_run
+        name: Run Lighthouse CI
+        run: vp run lighthouse:ci
+      - id: lh_diagnostics
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-lighthouse-${{ github.run_id }}-${{ github.run_attempt }}
+          path: .lighthouseci/
+          include-hidden-files: true
+          if-no-files-found: warn
+          retention-days: 7
+
+  verify_security:
+    needs: [admit, stage_build]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - id: sec_checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.admit.outputs.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - id: sec_setup_vp
+        uses: voidzero-dev/setup-vp@12ac3887d08942687c0a9b09c59b320aacd7bf11 # v1.22.1
+        with:
+          cache: true
+          cache-toolchain: true
+      - id: sec_audit
+        name: Audit production dependencies
+        run: vp run audit
 
   prepare:
-    needs: [admit, verify_checks, verify_build, verify_browser, build_pages, build_workers]
+    needs:
+      [
+        admit,
+        stage_build,
+        verify_contracts,
+        verify_e2e,
+        verify_e2e_ai,
+        verify_lighthouse,
+        verify_security,
+      ]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     environment:
@@ -285,7 +422,7 @@ jobs:
       pr: ${{ needs.admit.outputs.pr }}
       publish: ${{ steps.publish.outcome }}
       attempt: ${{ needs.admit.outputs.attempt }}
-      workers-artifact: ${{ needs.build_workers.outputs.workers-artifact }}
+      workers-artifact: ${{ needs.stage_build.outputs.workers-artifact }}
     steps:
       - id: prepare_attempt
         name: Require all verification and build outputs from this attempt
@@ -298,10 +435,16 @@ jobs:
           fi
       - id: publish_checkout
         if: ${{ needs.admit.outputs.kind == 'software' }}
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ needs.admit.outputs.sha }}
           persist-credentials: false
+      - id: publish_setup_vp
+        if: ${{ needs.admit.outputs.kind == 'software' }}
+        uses: voidzero-dev/setup-vp@12ac3887d08942687c0a9b09c59b320aacd7bf11 # v1.22.1
+        with:
+          cache-toolchain: true
+          run-install: false
       - id: publish
         if: ${{ needs.admit.outputs.kind == 'software' }}
         name: Publish or confirm the validated fixed version
@@ -309,152 +452,18 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.RELEASE_TOKEN }}
 
-  # Independent jobs preserve each platform's failure and still attempt the other.
-  # Only this job receives Pages write/OIDC permissions; validation does not.
-  pages:
-    needs: prepare
-    outputs:
-      gate: ${{ steps.pages_latest.outputs.deploy }}
-      deploy: ${{ steps.pages_deploy.outcome }}
-      smoke: ${{ steps.pages_smoke.outcome }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    permissions:
-      contents: read
-      pull-requests: read
-      pages: write
-      id-token: write
-    environment:
-      name: github-pages
-      url: ${{ steps.pages_deploy.outputs.page_url }}
-    steps:
-      - id: pages_attempt
-        name: Require validation and outputs from this attempt
-        env:
-          PREPARED_ATTEMPT: ${{ needs.prepare.outputs.attempt }}
-        run: |
-          if [ "$PREPARED_ATTEMPT" != "$GITHUB_RUN_ATTEMPT" ]; then
-            echo '::error::Re-run all jobs to validate and rebuild this fixed candidate before deployment.'
-            exit 1
-          fi
-      - id: pages_checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          ref: ${{ needs.prepare.outputs.sha }}
-          persist-credentials: false
-      - id: pages_node
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
-        with:
-          node-version-file: package.json
-      - id: pages_latest
-        name: Check software baseline and release HEAD before Pages deployment
-        run: node scripts/release-fixed.ts latest
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-          EXPECTED_TAG_SHA: ${{ needs.prepare.outputs.tag-sha }}
-      - id: pages_deploy
-        if: ${{ steps.pages_latest.outputs.deploy == 'true' }}
-        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
-        with:
-          artifact_name: github-pages-${{ github.run_id }}-${{ github.run_attempt }}
-      - id: pages_smoke
-        if: ${{ steps.pages_deploy.outcome == 'success' }}
-        env:
-          SOURCE_SHA: ${{ needs.prepare.outputs.sha }}
-          PAGE_URL: ${{ steps.pages_deploy.outputs.page_url }}
-        run: |
-          node scripts/check-live-pages.ts source "$PAGE_URL"
-          node scripts/smoke-site.ts "$PAGE_URL"
-
-  mirror:
-    needs: [prepare, pages]
-    if: ${{ needs.pages.outputs.deploy == 'success' && needs.pages.outputs.smoke == 'success' }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    environment:
-      name: github-pages
-      deployment: false
-    outputs:
-      gate: ${{ steps.mirror_latest.outputs.deploy }}
-      push: ${{ steps.mirror_push.outcome }}
-      verify: ${{ steps.mirror_verify.outcome }}
-      sha: ${{ steps.mirror_push.outputs.sha }}
-    steps:
-      - id: mirror_attempt
-        name: Require validation and outputs from this attempt
-        env:
-          PREPARED_ATTEMPT: ${{ needs.prepare.outputs.attempt }}
-        run: |
-          if [ "$PREPARED_ATTEMPT" != "$GITHUB_RUN_ATTEMPT" ]; then
-            echo '::error::Re-run all jobs to validate and rebuild this fixed candidate before deployment.'
-            exit 1
-          fi
-      - id: mirror_checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          ref: ${{ needs.prepare.outputs.sha }}
-          persist-credentials: false
-      - id: mirror_node
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
-        with:
-          node-version-file: package.json
-      - id: mirror_download
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
-        with:
-          name: github-pages-${{ github.run_id }}-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/pages-artifact
-      - id: mirror_stage
-        if: ${{ steps.mirror_download.outcome == 'success' }}
-        name: Stage the verified artifact in the personal site's blog directory
-        run: |
-          git clone --single-branch --branch main https://github.com/sionrbot/sionrbot.github.io.git "$RUNNER_TEMP/personal-site"
-          python3 scripts/stage-personal-pages.py "$RUNNER_TEMP/pages-artifact/artifact.tar" "$RUNNER_TEMP/personal-site"
-      - id: mirror_latest
-        if: ${{ steps.mirror_stage.outcome == 'success' }}
-        name: Recheck release eligibility before writing to the personal site
-        run: node scripts/release-fixed.ts latest
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-          EXPECTED_TAG_SHA: ${{ needs.prepare.outputs.tag-sha }}
-      - id: mirror_push
-        if: ${{ steps.mirror_latest.outputs.deploy == 'true' }}
-        name: Push the verified blog tree to the personal site
-        env:
-          GH_TOKEN: ${{ secrets.PERSONAL_PAGES_TOKEN }}
-          SOURCE_SHA: ${{ needs.prepare.outputs.sha }}
-        run: |
-          : "${GH_TOKEN:?Configure PERSONAL_PAGES_TOKEN for the personal site}"
-          cd "$RUNNER_TEMP/personal-site"
-          if ! git diff --cached --quiet; then
-            git config user.name 'github-actions[bot]'
-            git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-            git commit -m "Mirror blog at $SOURCE_SHA" -m "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT"
-          fi
-          git -c credential.helper= -c 'credential.helper=!gh auth git-credential' push origin HEAD:refs/heads/main
-          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
-      - id: mirror_verify
-        if: ${{ steps.mirror_push.outcome == 'success' }}
-        name: Verify the personal Pages deployment for the target commit
-        env:
-          GH_TOKEN: ${{ github.token }}
-          TARGET_SHA: ${{ steps.mirror_push.outputs.sha }}
-          SOURCE_SHA: ${{ needs.prepare.outputs.sha }}
-          MIRROR_BLOG_DIR: ${{ runner.temp }}/personal-site/blog
-        run: |
-          bash scripts/verify-personal-pages.sh "$TARGET_SHA"
-          node scripts/check-live-pages.ts personal https://sionrbot.github.io/blog/
-
-  workers:
-    needs: prepare
+  deploy_workers:
+    needs: [prepare, stage_build]
     outputs:
       gate: ${{ steps.workers_latest.outputs.deploy }}
       deploy: ${{ steps.workers_deploy.outcome }}
       smoke: ${{ steps.workers_smoke.outcome }}
+      deploy-tag: ${{ steps.workers_deploy.outputs.tag }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     environment:
       name: cloudflare-workers
-      url: https://sionrbot-blog.pgsnotfound404.workers.dev/
+      url: https://sionrbot.xyz/
     steps:
       - id: workers_attempt
         name: Require validation and outputs from this attempt
@@ -466,16 +475,17 @@ jobs:
             exit 1
           fi
       - id: workers_checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ needs.prepare.outputs.sha }}
           persist-credentials: false
-      - id: workers_dependencies
-        uses: ./.github/actions/dependencies
+      - id: workers_setup_vp
+        uses: voidzero-dev/setup-vp@12ac3887d08942687c0a9b09c59b320aacd7bf11 # v1.22.1
         with:
-          environment: ubuntu-24.04
+          cache: true
+          cache-toolchain: true
       - id: workers_download
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           artifact-ids: ${{ needs.prepare.outputs.workers-artifact }}
           path: .cloudflare/output/v1/
@@ -487,17 +497,30 @@ jobs:
           EXPECTED_TAG_SHA: ${{ needs.prepare.outputs.tag-sha }}
       - id: workers_deploy
         if: ${{ steps.workers_latest.outputs.deploy == 'true' }}
-        run: vp exec cf deploy --prebuilt
+        name: Deploy prebuilt artifact to Cloudflare Workers
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CANDIDATE_KIND: ${{ needs.prepare.outputs.kind }}
+          CANDIDATE_TAG: ${{ needs.prepare.outputs.tag }}
+          CANDIDATE_SHA: ${{ needs.prepare.outputs.sha }}
+        run: |
+          if [[ "$CANDIDATE_KIND" == "software" ]]; then
+            DEPLOY_TAG="$CANDIDATE_TAG"
+          else
+            DEPLOY_TAG="content-${CANDIDATE_SHA:0:7}"
+          fi
+          DEPLOY_MESSAGE="${CANDIDATE_KIND} ${CANDIDATE_SHA} run ${GITHUB_RUN_ID}"
+          vp exec cf deploy --prebuilt --tag "$DEPLOY_TAG" --message "$DEPLOY_MESSAGE"
+          echo "tag=$DEPLOY_TAG" >> "$GITHUB_OUTPUT"
       - id: workers_smoke
         if: ${{ steps.workers_deploy.outcome == 'success' }}
-        run: node scripts/smoke-site.ts https://sionrbot-blog.pgsnotfound404.workers.dev/
+        name: Smoke-check live production URL and security headers
+        run: node scripts/smoke-site.ts --check-headers https://sionrbot.xyz/
 
   refresh:
     if: ${{ needs.prepare.outputs.kind == 'software' }}
-    needs: prepare
+    needs: [prepare]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     environment:
@@ -507,14 +530,18 @@ jobs:
       group: release-pr-release
       cancel-in-progress: false
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - id: refresh_checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: release
           persist-credentials: false
-      - uses: ./.github/actions/dependencies
+      - id: refresh_setup_vp
+        uses: voidzero-dev/setup-vp@12ac3887d08942687c0a9b09c59b320aacd7bf11 # v1.22.1
         with:
-          environment: ubuntu-24.04
-      - name: Refresh the next version PR after clearing pending
+          cache: true
+          cache-toolchain: true
+      - id: refresh_pr
+        name: Refresh the next version PR after clearing pending
         run: node scripts/release.ts pr
         env:
           GITHUB_TOKEN: ${{ secrets.RELEASE_TOKEN }}
@@ -524,22 +551,33 @@ jobs:
     needs:
       [
         admit,
-        verify_checks,
-        verify_build,
-        verify_browser,
-        build_pages,
-        build_workers,
+        stage_quality,
+        stage_test_unit,
+        stage_build,
+        verify_contracts,
+        verify_e2e,
+        verify_e2e_ai,
+        verify_lighthouse,
+        verify_security,
         prepare,
-        pages,
-        mirror,
-        workers,
+        deploy_workers,
         refresh,
       ]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
+      - id: summary_checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.admit.outputs.sha || github.sha }}
+          persist-credentials: false
+      - id: summary_setup_vp
+        uses: voidzero-dev/setup-vp@12ac3887d08942687c0a9b09c59b320aacd7bf11 # v1.22.1
+        with:
+          cache-toolchain: true
+          run-install: false
       - id: delivery_summary
-        name: Record candidate and independent target results
+        name: Record candidate, verification, and Cloudflare Workers deployment results
         env:
           JOB_RESULTS: ${{ toJSON(needs) }}
           CANDIDATE_SHA: ${{ github.event_name == 'workflow_dispatch' && inputs.sha || github.sha }}
@@ -550,34 +588,62 @@ jobs:
           const jobs = JSON.parse(process.env.JOB_RESULTS);
           const candidate = jobs.admit?.outputs ?? {};
           const sha = /^[a-f0-9]{40}$/.test(process.env.CANDIDATE_SHA ?? '') ? process.env.CANDIDATE_SHA : 'invalid input';
-          const rows = ['pages', 'workers'].map(target => {
-            const job = jobs[target];
-            const output = job.outputs;
-            const gate = output.gate === 'false' ? 'superseded; deployment skipped' : output.gate === 'true' ? 'eligible' : 'not established';
-            return `| ${target} | ${job.result} | ${gate} | ${output.deploy || 'not run'} | ${output.smoke || 'not run'} |`;
-          });
-          const prepJobs = ['admit', 'verify_checks', 'verify_build', 'verify_browser', 'build_pages', 'build_workers', 'prepare'].map(
-            name => `| ${name} | ${jobs[name]?.result ?? 'not run'} |`,
+          const deployJob = jobs.deploy_workers ?? { result: 'not run', outputs: {} };
+          const deployOut = deployJob.outputs ?? {};
+          const gate = deployOut.gate === 'false' ? 'superseded; deployment skipped' : deployOut.gate === 'true' ? 'eligible' : 'not established';
+          const rollbackRef = deployOut['deploy-tag'] || candidate.tag || '<tag-or-version-uuid>';
+          const stageJobs = [
+            'admit',
+            'stage_quality',
+            'stage_test_unit',
+            'stage_build',
+            'verify_contracts',
+            'verify_e2e',
+            'verify_e2e_ai',
+            'verify_lighthouse',
+            'verify_security',
+            'prepare',
+          ].map((name) => `| ${name} | ${jobs[name]?.result ?? 'not run'} |`);
+          const publication =
+            process.env.CANDIDATE_KIND === 'content'
+              ? 'not applicable (content)'
+              : jobs.prepare?.outputs?.publish || 'not run';
+          appendFileSync(
+            process.env.GITHUB_STEP_SUMMARY,
+            [
+              '## Fixed candidate',
+              '',
+              `- Kind: ${process.env.CANDIDATE_KIND}`,
+              `- Source SHA: ${sha}`,
+              `- Software version: ${candidate.version || 'not established'}`,
+              `- Software tag: ${candidate.tag || 'not established'}`,
+              `- Software tag SHA: ${candidate['tag-sha'] || 'not established'}`,
+              `- Version PR: ${candidate.pr || 'not applicable / not established'}`,
+              `- Run / attempt: ${process.env.GITHUB_RUN_ID} / ${process.env.GITHUB_RUN_ATTEMPT}`,
+              `- Preparation gate: ${jobs.prepare?.result ?? 'not run'}`,
+              `- Software publication: ${publication}`,
+              `- Version PR refresh: ${jobs.refresh?.result ?? 'not run'}`,
+              '',
+              '## Stage results',
+              '',
+              '| Job | Result |',
+              '| --- | --- |',
+              ...stageJobs,
+              '',
+              '## Production deployment',
+              '',
+              '| Target | Job | Eligibility | Deployment | Smoke | Deploy Tag |',
+              '| --- | --- | --- | --- | --- | --- |',
+              `| cloudflare-workers (https://sionrbot.xyz/) | ${deployJob.result} | ${gate} | ${deployOut.deploy || 'not run'} | ${deployOut.smoke || 'not run'} | ${deployOut['deploy-tag'] || 'none'} |`,
+              '',
+              '## One-click rollback',
+              '',
+              '```bash',
+              `gh workflow run rollback.yml -f version_ref=${rollbackRef} -f reason="Describe incident"`,
+              '```',
+              '',
+              'Job success alone does not certify deployment: inspect eligibility, deployment and smoke separately.',
+              '',
+            ].join('\n'),
           );
-          const publication = process.env.CANDIDATE_KIND === 'content' ? 'not applicable (content)' : jobs.prepare?.outputs?.publish || 'not run';
-          appendFileSync(process.env.GITHUB_STEP_SUMMARY, [
-            '## Fixed candidate', '',
-            `- Kind: ${process.env.CANDIDATE_KIND}`,
-            `- Source SHA: ${sha}`,
-            `- Software version: ${candidate.version || 'not established'}`,
-            `- Software tag: ${candidate.tag || 'not established'}`,
-            `- Software tag SHA: ${candidate['tag-sha'] || 'not established'}`,
-            `- Version PR: ${candidate.pr || 'not applicable / not established'}`,
-            `- Run / attempt: ${process.env.GITHUB_RUN_ID} / ${process.env.GITHUB_RUN_ATTEMPT}`,
-            `- Preparation gate: ${jobs.prepare.result}`,
-            `- Personal Pages mirror: ${jobs.mirror.result} (eligible: ${jobs.mirror.outputs.gate || 'not established'}, push: ${jobs.mirror.outputs.push || 'not run'}, verification: ${jobs.mirror.outputs.verify || 'not run'}, target commit: ${jobs.mirror.outputs.sha || 'none'})`,
-            `- Software publication: ${publication}`,
-            `- Version PR refresh: ${jobs.refresh.result}`, '',
-            '## Preparation jobs', '',
-            '| Job | Result |',
-            '| --- | --- |', ...prepJobs, '',
-            '| Target | Job | Eligibility | Deployment | Smoke |',
-            '| --- | --- | --- | --- | --- |', ...rows, '',
-            'Job success alone does not certify deployment: inspect eligibility, deployment and smoke separately.', '',
-          ].join('\n'));
           NODE

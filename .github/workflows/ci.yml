@@ -15,167 +15,120 @@ concurrency:
   group: ci-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
-# Build and preview share this root-path baseline; fixture variants stay isolated.
+# Single root-path production baseline; E2E fixture variants stay isolated.
 env:
-  SITE_URL: https://sionrbot.github.io
+  SITE_URL: https://sionrbot.xyz/
+  CF_SEND_TELEMETRY: 'false'
 
 jobs:
-  scope:
+  stage_quality:
     runs-on: ubuntu-24.04
-    outputs:
-      scope: ${{ steps.select.outputs.scope }}
-      browser_matrix: ${{ steps.select.outputs.browser_matrix }}
-      browser-image: ${{ steps.images.outputs.profile }}
-      playwright-version: ${{ steps.images.outputs.version }}
-      playwright-integrity: ${{ steps.images.outputs.integrity }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          fetch-depth: 0
-          filter: blob:none
-      - id: select
-        run: node scripts/ci-scope.ts
-
-      - id: images
-        name: Resolve pinned browser tools and image
-        if: contains(fromJSON('["default","i18n","configured-forms","rendering","production-path","full"]'), steps.select.outputs.scope)
-        run: |
-          ruby -ryaml -e '
-            lock = YAML.load_file("pnpm-lock.yaml")
-            web = lock.fetch("importers").fetch(".").fetch("devDependencies").fetch("@e2e-dev/web").fetch("version")
-            version = lock.fetch("snapshots").fetch("@e2e-dev/web@#{web}").fetch("dependencies").fetch("playwright-core")
-            integrity = lock.fetch("packages").fetch("playwright-core@#{version}").fetch("resolution").fetch("integrity")
-            puts "version=#{version}", "integrity=#{integrity}"
-          ' >> "$GITHUB_OUTPUT"
-          profile=$(python3 scripts/ci-playwright-images.py)
-          echo "profile=$profile" >> "$GITHUB_OUTPUT"
-
-  branch_gate:
-    needs: scope
-    if: >-
-      github.event_name == 'pull_request' &&
-      (github.base_ref == 'release' ||
-      (github.base_ref == 'main' &&
-      (github.head_ref == 'release' || startsWith(github.head_ref, 'back-merge/'))))
-    runs-on: ubuntu-24.04
+    timeout-minutes: 10
     permissions:
       contents: read
       pull-requests: read
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           filter: blob:none
+      - uses: voidzero-dev/setup-vp@12ac3887d08942687c0a9b09c59b320aacd7bf11 # v1.22.1
+        with:
+          cache: true
+          cache-toolchain: true
       - name: Validate release branch or back-merge policy
+        if: >-
+          github.event_name == 'pull_request' &&
+          (github.base_ref == 'release' ||
+          (github.base_ref == 'main' &&
+          (github.head_ref == 'release' || startsWith(github.head_ref, 'back-merge/'))))
         run: node scripts/release-gate.ts
         env:
           GITHUB_TOKEN: ${{ github.token }}
+      - name: Run quality checks
+        run: vp run --no-cache quality
+      - name: Verify release toolchain pins
+        run: vp run verify:pins
 
-  format:
-    needs: scope
+  stage_test_unit:
+    needs: [stage_quality]
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - uses: ./.github/actions/dependencies
-        with:
-          environment: ubuntu-24.04
-      - run: vp fmt --check
-
-  lint:
-    needs: scope
-    if: needs.scope.outputs.scope != 'docs'
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           filter: blob:none
-      - uses: ./.github/actions/dependencies
+      - uses: voidzero-dev/setup-vp@12ac3887d08942687c0a9b09c59b320aacd7bf11 # v1.22.1
         with:
-          environment: ubuntu-24.04
-      - run: vp run astro sync
-      - name: Check formatting, lint and TypeScript
-        run: |
-          vp check & combined=$!
-          vp run --no-cache lint:astro & astro=$!
-          status=0
-          wait "$combined" || status=1
-          wait "$astro" || status=1
-          exit "$status"
-
-  types:
-    needs: scope
-    if: needs.scope.outputs.scope != 'docs'
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          fetch-depth: 0
-          filter: blob:none
-      - uses: ./.github/actions/dependencies
-        with:
-          environment: ubuntu-24.04
-      - run: vp run --no-cache check
-
-  unit:
-    needs: scope
-    if: >-
-      needs.scope.outputs.scope == 'unit' ||
-      needs.scope.outputs.scope == 'release-meta' ||
-      needs.scope.outputs.scope == 'full'
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          fetch-depth: 0
-          filter: blob:none
-      - uses: ./.github/actions/dependencies
-        with:
-          environment: ubuntu-24.04
-      - run: vp run i18n:check
+          cache: true
+          cache-toolchain: true
       - id: unit_tests
+        name: Run unit tests
         run: vp run --no-cache test:unit
       - if: ${{ !cancelled() && steps.unit_tests.outcome != 'skipped' }}
+        name: Run timezone unit tests
         run: vp run --no-cache test:unit:tz
 
-  build:
-    needs: scope
-    if: needs.scope.outputs.scope == 'full'
+  stage_build:
+    needs: [stage_test_unit]
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      dist-artifact: ci-dist-${{ github.run_id }}-${{ github.run_attempt }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           filter: blob:none
-      - uses: ./.github/actions/dependencies
+      - uses: voidzero-dev/setup-vp@12ac3887d08942687c0a9b09c59b320aacd7bf11 # v1.22.1
         with:
-          environment: ubuntu-24.04
-      - run: vp run build
-      - name: Verify internal links
-        run: vp dlx linkinator@8.1.0 dist --recurse --skip '^https?://(?!(localhost|127\.0\.0\.1|\[::1\])[:/])'
+          cache: true
+          cache-toolchain: true
+      - name: Build production site
+        run: SITE_URL=https://sionrbot.xyz/ vp run --no-cache build
+      - name: Verify production output
+        run: node scripts/check-production-output.ts dist https://sionrbot.xyz/
+      - name: Upload built dist artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ci-dist-${{ github.run_id }}-${{ github.run_attempt }}
+          path: dist/
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 1
 
-  contracts:
-    needs: scope
-    if: needs.scope.outputs.scope == 'contracts' || needs.scope.outputs.scope == 'full'
+  verify_contracts:
+    needs: [stage_build]
     runs-on: ubuntu-24.04
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
         shard: [1, 2]
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           filter: blob:none
-      - uses: ./.github/actions/dependencies
+      - uses: voidzero-dev/setup-vp@12ac3887d08942687c0a9b09c59b320aacd7bf11 # v1.22.1
         with:
-          environment: ubuntu-24.04
-      - run: vp run build
-      - run: vp run --no-cache test:build --shard=${{ matrix.shard }}/2
+          cache: true
+          cache-toolchain: true
+      - name: Download built dist artifact
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ needs.stage_build.outputs.dist-artifact }}
+          path: dist/
+      - name: Run built contract tests
+        run: vp run test:build:ci --shard=${{ matrix.shard }}/2
+      - name: Verify internal links
+        if: matrix.shard == 1
+        run: vp run links:check:ci
       - name: Preserve diagnostic reports
         if: ${{ failure() }}
         continue-on-error: true
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ github.job }}-${{ strategy.job-index }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: |
@@ -184,210 +137,74 @@ jobs:
           if-no-files-found: warn
           retention-days: 7
 
-  browser:
-    needs: scope
-    if: contains(fromJSON('["default","i18n","configured-forms","rendering","production-path","full"]'), needs.scope.outputs.scope)
+  verify_e2e:
+    needs: [stage_build]
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     env:
-      IMAGE_PROFILE: ${{ needs.scope.outputs.browser-image }}
       E2E_TELEMETRY_DISABLED: '1'
     strategy:
       fail-fast: false
-      matrix: ${{ fromJSON(needs.scope.outputs.browser_matrix) }}
+      matrix:
+        include:
+          - variant: default
+            target: desktop
+          - variant: default
+            target: narrow
+          - variant: default
+            target: webkit
+            shard: '1/2'
+          - variant: default
+            target: webkit
+            shard: '2/2'
+          - variant: i18n
+            target: desktop,narrow,webkit
+          - variant: configured-forms
+            target: desktop,narrow,webkit
+          - variant: rendering
+            target: desktop,narrow,webkit
     steps:
-      - name: Start preparing locked browser tools
-        env:
-          PW_VERSION: ${{ needs.scope.outputs.playwright-version }}
-          PW_INTEGRITY: ${{ needs.scope.outputs.playwright-integrity }}
-          PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/container-tools
-          PLAYWRIGHT_SKIP_VALIDATE_HOST_REQUIREMENTS: ${{ contains(matrix.target, 'webkit') && '1' || '0' }}
-          TARGET: ${{ matrix.target }}
-          TOOL: ${{ matrix.target == 'webkit' && 'ffmpeg' || 'chromium' }}
-        run: |
-          mkfifo "$RUNNER_TEMP/browser-tools-status"
-          if [[ ",$TARGET," != *,webkit,* ]]; then mkfifo "$RUNNER_TEMP/chromium-font-status"; fi
-          (
-            set +e
-            (
-              set -eo pipefail
-              cli=$(mktemp -d)
-              curl --fail --silent --show-error --location --output "$cli/core.tgz" \
-                "https://registry.npmjs.org/playwright-core/-/playwright-core-$PW_VERSION.tgz"
-              digest=$(openssl dgst -sha512 -binary "$cli/core.tgz" | openssl base64 -A)
-              if [[ "sha512-$digest" != "$PW_INTEGRITY" ]]; then
-                echo "Playwright CLI integrity check failed" >&2
-                exit 1
-              fi
-              tar -xzf "$cli/core.tgz" -C "$cli"
-              engines=("$TOOL")
-              if [[ ",$TARGET," == *,webkit,* ]]; then engines=(webkit "$TOOL"); fi
-              node "$cli/package/cli.js" install --only-shell --no-progress "${engines[@]}"
-              if [[ ",$TARGET," != *,webkit,* ]]; then
-                read -r status < "$RUNNER_TEMP/chromium-font-status"
-                cat "$RUNNER_TEMP/chromium-font.log"
-                if [[ "$status" != 0 ]]; then exit "$status"; fi
-                node --input-type=module - "$cli/package/index.mjs" <<'NODE'
-          const { chromium } = await import(process.argv[2]);
-          const browser = await chromium.launch();
-          console.log(`Chromium ${browser.version()} launched`);
-          await browser.close();
-          NODE
-              fi
-            )
-            echo "$?" > "$RUNNER_TEMP/browser-tools-status"
-          ) </dev/null > "$RUNNER_TEMP/browser-tools.log" 2>&1 &
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        if: ${{ !contains(matrix.target, 'webkit') }}
-        with: &browser_checkout
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
           fetch-depth: 0
           filter: blob:none
-      - name: Pull and start the pinned browser image in the background
-        if: contains(matrix.target, 'webkit')
-        run: |
-          PLAYWRIGHT_IMAGE=$(jq -r .image <<< "$IMAGE_PROFILE")
-          echo "PLAYWRIGHT_IMAGE=$PLAYWRIGHT_IMAGE" >> "$GITHUB_ENV"
-          echo "Compressed image size: $(jq -r .bytes <<< "$IMAGE_PROFILE") bytes"
-          export DOCKER_HOST=unix:///run/ci-browser.sock
-          echo "DOCKER_HOST=$DOCKER_HOST" >> "$GITHUB_ENV"
-          mkfifo "$RUNNER_TEMP/browser-start-status"
-          (
-            set +e
-            (
-              set -e
-              data=/run/ci-browser-data
-              sudo mkdir -p "$data"
-              sudo mount -t tmpfs -o size=4G,mode=0700 tmpfs "$data"
-              echo '{"features":{"containerd-snapshotter":false}}' > "$RUNNER_TEMP/browser-daemon.json"
-              sudo dockerd --config-file "$RUNNER_TEMP/browser-daemon.json" \
-                --host "$DOCKER_HOST" --data-root "$data" --storage-driver overlay2 \
-                --exec-root /run/ci-browser-engine --pidfile /run/ci-browser.pid \
-                --containerd-namespace ci-browser --containerd-plugins-namespace ci-browser-plugins \
-                --bridge none --iptables=false --ip6tables=false --ip-masq=false --ip-forward=false \
-                > "$RUNNER_TEMP/browser-daemon.log" 2>&1 &
-              for attempt in {1..100}; do
-                if docker info --format '{{.Driver}} {{.DockerRootDir}}' > "$RUNNER_TEMP/browser-store" 2>/dev/null; then break; fi
-                sleep 0.1
-              done
-              if ! grep -Fxq "overlay2 $data" "$RUNNER_TEMP/browser-store"; then
-                cat "$RUNNER_TEMP/browser-daemon.log" >&2
-                exit 1
-              fi
-              jq -r .nginx <<< "$IMAGE_PROFILE" | base64 --decode > "$RUNNER_TEMP/browser-registry.conf"
-              nginx -p "$RUNNER_TEMP/" -c "$RUNNER_TEMP/browser-registry.conf" -e stderr
-              docker pull --platform linux/amd64 "$PLAYWRIGHT_IMAGE"
-              toolchain="$HOME/.local/share/vite-plus"
-              toolcache="$HOME/.cache/vite-plus"
-              mkdir -p "$RUNNER_TEMP/browser-home" "$RUNNER_TEMP/container-tools" "$toolchain" "$toolcache"
-              docker run --detach --pull=never --name ci-browser --ipc=host --network host \
-                --env PLAYWRIGHT_BROWSERS_PATH=/ci-browser-tools \
-                --volume "$RUNNER_TEMP/container-tools:/ci-browser-tools:ro" \
-                --user "$(id -u):$(id -g)" --env HOME --env CI --env SITE_URL \
-                --env PATH="$toolchain/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin" \
-                --volume "$RUNNER_TEMP/browser-home:$HOME" \
-                --volume "$toolchain:$toolchain" --volume "$toolcache:$toolcache" \
-                --volume "$GITHUB_WORKSPACE:$GITHUB_WORKSPACE" --workdir "$GITHUB_WORKSPACE" \
-                "$PLAYWRIGHT_IMAGE" sleep infinity
-            )
-            status=$?
-            echo "$status" > "$RUNNER_TEMP/browser-start-status"
-          ) </dev/null > "$RUNNER_TEMP/browser-start.log" 2>&1 &
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        if: contains(matrix.target, 'webkit')
-        with: *browser_checkout
-      - name: Start preparing the host Chromium font
-        if: ${{ !contains(matrix.target, 'webkit') }}
-        run: |
-          (
-            set +e
-            bash scripts/ci-install-chromium-font.sh
-            echo "$?" > "$RUNNER_TEMP/chromium-font-status"
-          ) </dev/null > "$RUNNER_TEMP/chromium-font.log" 2>&1 &
-      - uses: ./.github/actions/dependencies
+      - uses: voidzero-dev/setup-vp@12ac3887d08942687c0a9b09c59b320aacd7bf11 # v1.22.1
         with:
-          environment: ubuntu-24.04
-      - name: Wait for the browser tools
-        run: |
-          read -r status < "$RUNNER_TEMP/browser-tools-status"
-          cat "$RUNNER_TEMP/browser-tools.log"
-          exit "$status"
-      - name: Wait for the browser container
-        if: contains(matrix.target, 'webkit')
-        run: |
-          read -r status < "$RUNNER_TEMP/browser-start-status"
-          cat "$RUNNER_TEMP/browser-start.log"
-          if [ "$status" != 0 ]; then exit "$status"; fi
-      - id: browsers
-        name: Verify preinstalled browser versions
-        if: contains(matrix.target, 'webkit')
-        env:
-          PW_VERSION: ${{ needs.scope.outputs.playwright-version }}
-          TARGET: ${{ matrix.target }}
-        run: |
-          IMAGE_VERSION=$(jq -r .version <<< "$IMAGE_PROFILE")
-          docker exec ci-browser vp exec node scripts/verify-ci-browsers.ts container \
-            --expected "$IMAGE_VERSION" --lock-expected "$PW_VERSION" --target "$TARGET" --check-launch
-      - name: Verify the restored host Playwright version
-        if: ${{ !contains(matrix.target, 'webkit') }}
-        env:
-          PW_VERSION: ${{ needs.scope.outputs.playwright-version }}
-          PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/container-tools
-        run: |
-          echo "PLAYWRIGHT_BROWSERS_PATH=$PLAYWRIGHT_BROWSERS_PATH" >> "$GITHUB_ENV"
-          vp exec node scripts/verify-ci-browsers.ts version --expected "$PW_VERSION"
-      - name: Compute timings cache path
-        id: timings_meta
-        env:
-          VARIANT: ${{ matrix.variant }}
-          TARGET: ${{ matrix.target }}
-        run: |
-          safe_target="${TARGET//,/-}"
-          echo "id=${VARIANT}-${safe_target}" >> "$GITHUB_OUTPUT"
-          echo "path=.e2e/timings/${VARIANT}-${safe_target}.json" >> "$GITHUB_OUTPUT"
-      - name: Restore E2E timings history
-        id: timings_cache
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+          cache: true
+          cache-toolchain: true
+      - uses: ./.github/actions/browsers
         with:
-          path: ${{ steps.timings_meta.outputs.path }}
-          key: e2e-timings-${{ steps.timings_meta.outputs.id }}-${{ github.ref_name }}-${{ github.run_id }}-${{ github.run_attempt }}
-          restore-keys: |
-            e2e-timings-${{ steps.timings_meta.outputs.id }}-${{ github.ref_name }}-
-            e2e-timings-${{ steps.timings_meta.outputs.id }}-main-
+          target: ${{ matrix.target }}
+          save-webkit-cache: ${{ matrix.variant == 'rendering' }}
+          verify-launch: 'true'
       - name: Run browser shard
         env:
           VARIANT: ${{ matrix.variant }}
           TARGET: ${{ matrix.target }}
-          TIMINGS_PATH: ${{ steps.timings_meta.outputs.path }}
+          SHARD: ${{ matrix.shard }}
           GOOGLE_GENERATIVE_AI_API_KEY: ${{ secrets.GOOGLE_GENERATIVE_AI_API_KEY }}
           CHANGED_SINCE: ${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || '' }}
         run: |
-          mkdir -p .e2e/timings
-          runner=()
-          if [[ ",$TARGET," == *,webkit,* ]]; then
-            runner=(docker exec -e E2E_TELEMETRY_DISABLED -e GOOGLE_GENERATIVE_AI_API_KEY ci-browser)
+          extra=()
+          if [[ -n "$SHARD" ]]; then
+            extra+=(--shard "$SHARD")
           fi
-          extra=(--timings "$TIMINGS_PATH")
           if [[ -n "$CHANGED_SINCE" ]]; then
             extra+=(--changed-since "$CHANGED_SINCE" --pass-with-no-tests)
           fi
-          "${runner[@]}" vp run --no-cache test:e2e --variant "$VARIANT" --target "$TARGET" --strict-cache "${extra[@]}"
-      - name: Save E2E timings history
-        if: ${{ !cancelled() && steps.timings_cache.outputs.cache-primary-key != '' }}
-        continue-on-error: true
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ steps.timings_meta.outputs.path }}
-          key: ${{ steps.timings_cache.outputs.cache-primary-key }}
+          vp run test:e2e --variant "$VARIANT" --target "$TARGET" --strict-cache "${extra[@]}"
       - name: Publish browser summary
         if: ${{ !cancelled() }}
         env:
           VARIANT: ${{ matrix.variant }}
           TARGET: ${{ matrix.target }}
+          SHARD: ${{ matrix.shard }}
         run: |
           summary=".e2e/runs/latest/deterministic/$VARIANT/summary.md"
           if [[ -f "$summary" ]]; then
+            heading="### Browser E2E: \`$VARIANT\` (\`$TARGET\`${SHARD:+, shard \`$SHARD\`})"
             {
-              echo "### Browser E2E: \`$VARIANT\` (\`$TARGET\`)"
+              echo "$heading"
               echo ""
               cat "$summary"
             } >> "$GITHUB_STEP_SUMMARY"
@@ -395,7 +212,7 @@ jobs:
       - name: Upload E2E report
         if: ${{ !cancelled() }}
         continue-on-error: true
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: e2e-report-${{ matrix.variant }}-${{ strategy.job-index }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: |
@@ -409,7 +226,7 @@ jobs:
       - name: Preserve diagnostic reports
         if: ${{ failure() }}
         continue-on-error: true
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ github.job }}-${{ strategy.job-index }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: |
@@ -419,66 +236,147 @@ jobs:
           if-no-files-found: warn
           retention-days: 7
 
-  verify:
-    if: always()
-    needs: [scope, branch_gate, format, lint, types, unit, build, contracts, browser]
+  verify_lighthouse:
+    needs: [stage_build]
     runs-on: ubuntu-24.04
+    timeout-minutes: 15
     steps:
-      - name: Require every selected job to succeed
-        env:
-          NEEDS: ${{ toJSON(needs) }}
-          BASE_REF: ${{ github.base_ref }}
-          HEAD_REF: ${{ github.head_ref }}
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          filter: blob:none
+      - uses: voidzero-dev/setup-vp@12ac3887d08942687c0a9b09c59b320aacd7bf11 # v1.22.1
+        with:
+          cache: true
+          cache-toolchain: true
+      - name: Download built dist artifact
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ needs.stage_build.outputs.dist-artifact }}
+          path: dist/
+      - uses: ./.github/actions/browsers
+        with:
+          target: desktop
+          verify-launch: 'true'
+      - name: Run Lighthouse CI
+        run: vp run lighthouse:ci
+      - name: Upload Lighthouse diagnostics on failure
+        if: ${{ failure() }}
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: lighthouse-ci-${{ github.run_id }}-${{ github.run_attempt }}
+          path: .lighthouseci/
+          include-hidden-files: true
+          if-no-files-found: warn
+          retention-days: 7
+
+  verify_security:
+    needs: [stage_build]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          filter: blob:none
+      - uses: voidzero-dev/setup-vp@12ac3887d08942687c0a9b09c59b320aacd7bf11 # v1.22.1
+        with:
+          cache: true
+          cache-toolchain: true
+      - name: Audit production dependencies
+        run: vp run audit
+
+  verify_preview:
+    needs: [stage_build]
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          filter: blob:none
+      - uses: voidzero-dev/setup-vp@12ac3887d08942687c0a9b09c59b320aacd7bf11 # v1.22.1
+        with:
+          cache: true
+          cache-toolchain: true
+      - name: Download built dist artifact
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ needs.stage_build.outputs.dist-artifact }}
+          path: dist/
+      - name: Mark PR Preview non-indexable
         run: |
-          node --input-type=module <<'NODE'
-          const jobs = JSON.parse(process.env.NEEDS);
-          const scope = jobs.scope?.outputs?.scope;
-          const browserTargets = {
-            default: ['desktop', 'narrow', 'webkit'],
-            i18n: ['desktop,narrow,webkit'],
-            'configured-forms': ['desktop,narrow,webkit'],
-            rendering: ['desktop,narrow,webkit'],
-            'production-path': ['desktop'],
-          };
-          const browserScope = Object.hasOwn(browserTargets, scope);
-          if (!['docs', 'unit', 'release-meta', 'contracts', 'full'].includes(scope) && !browserScope) {
-            throw new Error('Unknown verification scope: ' + scope);
-          }
-          if (process.env.GITHUB_EVENT_NAME !== 'pull_request' && scope !== 'full') {
-            throw new Error('Only pull requests may use reduced verification');
-          }
-          const expectedBrowsers = Object.entries(browserTargets)
-            .filter(([variant]) => scope === 'full' || variant === scope)
-            .flatMap(([variant, targets]) => targets.map(target => ({ variant, target })));
-          const plannedBrowsers = JSON.parse(jobs.scope.outputs.browser_matrix).include;
-          if (!Array.isArray(plannedBrowsers) || plannedBrowsers.length !== expectedBrowsers.length ||
-              !expectedBrowsers.every(({ variant, target }) =>
-                plannedBrowsers.some(row => row.variant === variant && row.target === target))) {
-            throw new Error('Browser matrix does not cover the selected scope: ' + scope);
-          }
-          const needsBranchGate =
-            process.env.GITHUB_EVENT_NAME === 'pull_request' &&
-            (process.env.BASE_REF === 'release' ||
-              (process.env.BASE_REF === 'main' &&
-                (process.env.HEAD_REF === 'release' ||
-                  (process.env.HEAD_REF ?? '').startsWith('back-merge/'))));
-          const selected = ['scope', 'format'];
-          if (needsBranchGate) selected.push('branch_gate');
-          if (scope !== 'docs') selected.push('lint', 'types');
-          if (scope === 'unit' || scope === 'release-meta') selected.push('unit');
-          if (scope === 'contracts') selected.push('contracts');
-          if (browserScope) selected.push('browser');
-          for (const name of ['scope', 'branch_gate', 'format', 'lint', 'types', 'unit', 'build', 'contracts', 'browser']) {
-            const job = jobs[name];
-            if (!job) throw new Error('Missing required job: ' + name);
-            const expected =
-              name === 'branch_gate'
-                ? needsBranchGate
-                  ? 'success'
-                  : 'skipped'
-                : scope === 'full' || selected.includes(name)
-                  ? 'success'
-                  : 'skipped';
-            if (job.result !== expected) throw new Error(name + ' returned ' + job.result + ', expected ' + expected);
-          }
-          NODE
+          printf '\n/*\n  X-Robots-Tag: noindex\n' >> dist/_headers
+      - id: deploy_preview
+        name: Deploy Cloudflare Workers PR Preview
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          : "${CLOUDFLARE_API_TOKEN:?Configure CLOUDFLARE_API_TOKEN for PR Preview deployments}"
+          : "${CLOUDFLARE_ACCOUNT_ID:?Configure CLOUDFLARE_ACCOUNT_ID for PR Preview deployments}"
+          preview_json="$(vp exec cf previews deploy ./dist --preview-name "pr-${PR_NUMBER}")"
+          preview_url="$(node --input-type=module -e '
+            const payload = JSON.parse(process.argv[1]);
+            const url = Array.isArray(payload.preview_urls) ? payload.preview_urls[0] : "";
+            if (typeof url !== "string" || !url.startsWith("https://")) {
+              throw new Error(`Missing preview URL in cf previews deploy output: ${process.argv[1]}`);
+            }
+            console.log(url);
+          ' "$preview_json")"
+          echo "url=$preview_url" >> "$GITHUB_OUTPUT"
+      - name: Smoke-check PR Preview and security headers
+        env:
+          PREVIEW_URL: ${{ steps.deploy_preview.outputs.url }}
+        run: node scripts/smoke-site.ts --check-headers "$PREVIEW_URL"
+      - uses: ./.github/actions/browsers
+        with:
+          target: desktop
+          verify-launch: 'true'
+      - name: Verify PR Preview in headless browser
+        env:
+          PREVIEW_URL: ${{ steps.deploy_preview.outputs.url }}
+        run: vp run verify:preview:browser "$PREVIEW_URL"
+      - name: Post or update PR Preview comment
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          PREVIEW_URL: ${{ steps.deploy_preview.outputs.url }}
+        with:
+          script: |
+            const marker = '<!-- sionrbot-preview-url -->';
+            const previewUrl = process.env.PREVIEW_URL;
+            const body = [
+              marker,
+              '### Cloudflare Workers PR Preview',
+              '',
+              `- Preview URL: ${previewUrl}`,
+              `- Commit: \`${context.payload.pull_request.head.sha.slice(0, 7)}\``,
+              '- Verification: HTTP smoke, security headers, and headless browser checks passed.',
+            ].join('\n');
+            const comments = await github.paginate(github.rest.issues.listComments, {
+              ...context.repo,
+              issue_number: context.issue.number,
+              per_page: 100,
+            });
+            const existing = comments.find(
+              (comment) => comment.body && comment.body.includes(marker),
+            );
+            if (existing) {
+              await github.rest.issues.updateComment({
+                ...context.repo,
+                comment_id: existing.id,
+                body,
+              });
+            } else {
+              await github.rest.issues.createComment({
+                ...context.repo,
+                issue_number: context.issue.number,
+                body,
+              });
+            }

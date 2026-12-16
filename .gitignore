@@ -24,8 +24,7 @@ pnpm-debug.log*
 .idea/
 .lighthouseci/
 
-# wrangler local state
-.wrangler/
+# Cloudflare CLI state and build output
 .cloudflare/
 
 # test reports

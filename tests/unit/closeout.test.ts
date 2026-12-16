@@ -80,13 +80,8 @@ const targetJob = (name: string, conclusion: string): ReleaseJob => ({
 });
 
 describe('explicit release run snapshot', () => {
-  test('separates dispatch candidate from workflow execution source and preserves target smoke evidence', () => {
-    const jobs = [
-      targetJob('prepare', 'success'),
-      targetJob('pages', 'success'),
-      targetJob('mirror', 'success'),
-      targetJob('workers', 'failure'),
-    ];
+  test('separates dispatch candidate from workflow execution source and preserves Workers smoke evidence', () => {
+    const jobs = [targetJob('prepare', 'success'), targetJob('deploy_workers', 'failure')];
     const snapshot = releaseRunSnapshot(contentRun, jobs);
     expect(snapshot.candidate).toEqual({
       kind: 'content',
@@ -94,18 +89,17 @@ describe('explicit release run snapshot', () => {
       identitySource: 'workflow run-name',
     });
     expect(snapshot.executionSha).toBe(executionSha);
-    expect(snapshot.pages?.conclusion).toBe('success');
-    expect(snapshot.mirror?.conclusion).toBe('success');
+    expect(snapshot.preparation?.conclusion).toBe('success');
     expect(snapshot.workers?.steps?.[1]?.conclusion).toBe('failure');
+    expect('pages' in snapshot).toBe(false);
+    expect('mirror' in snapshot).toBe(false);
     expect(snapshot.run.run_attempt).toBe(2);
   });
 
   test('does not turn missing or skipped target jobs into success', () => {
-    const snapshot = releaseRunSnapshot(contentRun, [targetJob('pages', 'skipped')]);
+    const snapshot = releaseRunSnapshot(contentRun, [targetJob('deploy_workers', 'skipped')]);
     expect(snapshot.preparation).toBeNull();
-    expect(snapshot.pages?.conclusion).toBe('skipped');
-    expect(snapshot.mirror).toBeNull();
-    expect(snapshot.workers).toBeNull();
+    expect(snapshot.workers?.conclusion).toBe('skipped');
   });
 
   test('accepts fixed software identity on push to release', () => {
@@ -132,8 +126,8 @@ describe('explicit release run snapshot', () => {
   test('rejects ambiguous jobs rather than selecting a successful duplicate', () => {
     expect(() =>
       releaseRunSnapshot(contentRun, [
-        targetJob('pages', 'success'),
-        targetJob('pages', 'failure'),
+        targetJob('deploy_workers', 'success'),
+        targetJob('deploy_workers', 'failure'),
       ]),
     ).toThrow('Ambiguous');
   });
