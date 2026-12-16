@@ -122,6 +122,9 @@ describe('CI 4-stage sequential workflow contract', () => {
     expect(buildJob).toContain(
       'run: node scripts/check-production-output.ts dist https://sionrbot.xyz/',
     );
+    expect(buildJob).toContain(
+      'dist-artifact: ci-dist-${{ github.run_id }}-${{ github.run_attempt }}',
+    );
     expect(buildJob).toContain('name: ci-dist-${{ github.run_id }}-${{ github.run_attempt }}');
     expect(buildJob).toContain('path: dist/');
     expect(buildJob).toContain('if-no-files-found: error');
@@ -130,7 +133,7 @@ describe('CI 4-stage sequential workflow contract', () => {
   test('Stage 2.4 verify_contracts reuses built dist across 2 shards and runs links:check:ci once', () => {
     const contractsJob = jobBlock(workflow, 'verify_contracts');
     expect(contractsJob).toContain('shard: [1, 2]');
-    expect(contractsJob).toContain('name: ci-dist-${{ github.run_id }}-${{ github.run_attempt }}');
+    expect(contractsJob).toContain('name: ${{ needs.stage_build.outputs.dist-artifact }}');
     expect(contractsJob).toContain('run: vp run test:build:ci --shard=${{ matrix.shard }}/2');
     expect(contractsJob).toContain('if: matrix.shard == 1');
     expect(contractsJob).toContain('run: vp run links:check:ci');
@@ -179,7 +182,7 @@ describe('CI 4-stage sequential workflow contract', () => {
 
   test('Stage 2.4 verify_lighthouse and verify_security reuse stage_build and run Lighthouse CI + audit', () => {
     const lighthouseJob = jobBlock(workflow, 'verify_lighthouse');
-    expect(lighthouseJob).toContain('name: ci-dist-${{ github.run_id }}-${{ github.run_attempt }}');
+    expect(lighthouseJob).toContain('name: ${{ needs.stage_build.outputs.dist-artifact }}');
     expect(lighthouseJob).toContain('uses: ./.github/actions/browsers');
     expect(lighthouseJob).toContain('target: desktop');
     expect(lighthouseJob).toContain('run: vp run lighthouse:ci');
@@ -195,7 +198,7 @@ describe('CI 4-stage sequential workflow contract', () => {
       "if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository",
     );
     expect(previewJob).toContain('permissions:\n      contents: read\n      pull-requests: write');
-    expect(previewJob).toContain('name: ci-dist-${{ github.run_id }}-${{ github.run_attempt }}');
+    expect(previewJob).toContain('name: ${{ needs.stage_build.outputs.dist-artifact }}');
     expect(previewJob).toContain('X-Robots-Tag: noindex');
     expect(previewJob).toContain(
       'vp exec cf previews deploy ./dist --preview-name "pr-${PR_NUMBER}"',

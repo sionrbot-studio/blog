@@ -74,6 +74,8 @@ jobs:
     needs: [stage_test_unit]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    outputs:
+      dist-artifact: ci-dist-${{ github.run_id }}-${{ github.run_attempt }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -116,7 +118,7 @@ jobs:
       - name: Download built dist artifact
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: ci-dist-${{ github.run_id }}-${{ github.run_attempt }}
+          name: ${{ needs.stage_build.outputs.dist-artifact }}
           path: dist/
       - name: Run built contract tests
         run: vp run test:build:ci --shard=${{ matrix.shard }}/2
@@ -250,7 +252,7 @@ jobs:
       - name: Download built dist artifact
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: ci-dist-${{ github.run_id }}-${{ github.run_attempt }}
+          name: ${{ needs.stage_build.outputs.dist-artifact }}
           path: dist/
       - uses: ./.github/actions/browsers
         with:
@@ -305,7 +307,7 @@ jobs:
       - name: Download built dist artifact
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: ci-dist-${{ github.run_id }}-${{ github.run_attempt }}
+          name: ${{ needs.stage_build.outputs.dist-artifact }}
           path: dist/
       - name: Mark PR Preview non-indexable
         run: |
