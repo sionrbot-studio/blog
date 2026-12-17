@@ -289,7 +289,14 @@ jobs:
 
   verify_preview:
     needs: [stage_build]
-    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+    if: >-
+      github.event_name == 'pull_request' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      !(github.base_ref == 'release' &&
+        (startsWith(github.head_ref, 'promote/') ||
+        github.head_ref == 'release-please--branches--release--components--sionrbot-blog')) &&
+      !(github.base_ref == 'main' &&
+        (github.head_ref == 'release' || startsWith(github.head_ref, 'back-merge/')))
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -380,3 +387,34 @@ jobs:
                 body,
               });
             }
+
+  ci_gate:
+    if: ${{ !cancelled() }}
+    needs:
+      [
+        stage_quality,
+        stage_test_unit,
+        stage_build,
+        verify_contracts,
+        verify_e2e,
+        verify_lighthouse,
+        verify_security,
+      ]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Verify all required CI jobs passed
+        env:
+          JOB_RESULTS: ${{ toJSON(needs) }}
+        run: |
+          node --input-type=module <<'NODE'
+          const jobs = JSON.parse(process.env.JOB_RESULTS);
+          const failures = Object.entries(jobs)
+            .filter(([, job]) => job.result !== 'success')
+            .map(([name, job]) => `${name}: ${job.result}`);
+          if (failures.length > 0) {
+            console.error(`Required CI jobs did not pass:\n- ${failures.join('\n- ')}`);
+            process.exit(1);
+          }
+          console.log(`All ${Object.keys(jobs).length} required CI stages passed.`);
+          NODE

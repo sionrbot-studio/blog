@@ -30,6 +30,7 @@ const ciJobs = [
   'verify_lighthouse',
   'verify_security',
   'verify_preview',
+  'ci_gate',
 ] as const;
 
 function jobBlock(text: string, name: string): string {
@@ -76,6 +77,15 @@ describe('CI 4-stage sequential workflow contract', () => {
       verify_lighthouse: ['stage_build'],
       verify_security: ['stage_build'],
       verify_preview: ['stage_build'],
+      ci_gate: [
+        'stage_quality',
+        'stage_test_unit',
+        'stage_build',
+        'verify_contracts',
+        'verify_e2e',
+        'verify_lighthouse',
+        'verify_security',
+      ],
     };
 
     for (const name of ciJobs) {
@@ -84,14 +94,16 @@ describe('CI 4-stage sequential workflow contract', () => {
       expect(header, name).toContain('runs-on: ubuntu-24.04');
       expect(header, name).toMatch(/^    timeout-minutes: \d+$/m);
       expect(parseNeeds(header), `${name} needs`).toEqual(expectedNeeds[name]);
-      if (name !== 'verify_preview') {
+      if (name !== 'verify_preview' && name !== 'ci_gate') {
         expect(header, name).not.toMatch(/^    if:/m);
       }
-      expect(job, name).toContain('fetch-depth: 0');
-      expect(job, name).toContain('filter: blob:none');
-      expect(job, name).toContain(`uses: ${SETUP_VP_REF}`);
-      expect(job, name).toContain('cache: true');
-      expect(job, name).toContain('cache-toolchain: true');
+      if (name !== 'ci_gate') {
+        expect(job, name).toContain('fetch-depth: 0');
+        expect(job, name).toContain('filter: blob:none');
+        expect(job, name).toContain(`uses: ${SETUP_VP_REF}`);
+        expect(job, name).toContain('cache: true');
+        expect(job, name).toContain('cache-toolchain: true');
+      }
     }
   });
 
@@ -192,11 +204,17 @@ describe('CI 4-stage sequential workflow contract', () => {
     expect(securityJob).toContain('run: vp run audit');
   });
 
-  test('Stage 2.4 verify_preview deploys non-indexable same-repo PR Previews and verifies HTTP + browser', () => {
+  test('Stage 2.4 verify_preview skips release-mechanics PRs and verifies HTTP + browser on feature/content/hotfix PRs', () => {
     const previewJob = jobBlock(workflow, 'verify_preview');
+    expect(previewJob).toContain("github.event_name == 'pull_request'");
     expect(previewJob).toContain(
-      "if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository",
+      'github.event.pull_request.head.repo.full_name == github.repository',
     );
+    expect(previewJob).toContain("startsWith(github.head_ref, 'promote/')");
+    expect(previewJob).toContain(
+      "github.head_ref == 'release-please--branches--release--components--sionrbot-blog'",
+    );
+    expect(previewJob).toContain("startsWith(github.head_ref, 'back-merge/')");
     expect(previewJob).toContain('permissions:\n      contents: read\n      pull-requests: write');
     expect(previewJob).toContain('name: ${{ needs.stage_build.outputs.dist-artifact }}');
     expect(previewJob).toContain('X-Robots-Tag: noindex');
@@ -208,14 +226,28 @@ describe('CI 4-stage sequential workflow contract', () => {
     expect(previewJob).toContain('run: vp run verify:preview:browser "$PREVIEW_URL"');
     expect(previewJob).toContain("const marker = '<!-- sionrbot-preview-url -->';");
   });
+
+  test('ci_gate aggregates all required CI stages fail-closed without checkout or setup-vp overhead', () => {
+    const gateJob = jobBlock(workflow, 'ci_gate');
+    expect(gateJob).toContain('if: ${{ !cancelled() }}');
+    expect(gateJob).toContain('JOB_RESULTS: ${{ toJSON(needs) }}');
+    expect(gateJob).toContain("job.result !== 'success'");
+    expect(gateJob).not.toContain('actions/checkout');
+    expect(gateJob).not.toContain('setup-vp');
+  });
 });
 
 describe('Supporting CI workflows', () => {
-  test('preview-cleanup deletes PR Previews on PR close and tolerates missing previews', () => {
+  test('preview-cleanup deletes PR Previews on PR close, skips release-mechanics PRs, and tolerates missing previews', () => {
     expect(previewCleanupWorkflow).toContain('pull_request:\n    types: [closed]');
     expect(previewCleanupWorkflow).toContain(
-      'if: github.event.pull_request.head.repo.full_name == github.repository',
+      'github.event.pull_request.head.repo.full_name == github.repository',
     );
+    expect(previewCleanupWorkflow).toContain("startsWith(github.head_ref, 'promote/')");
+    expect(previewCleanupWorkflow).toContain(
+      "github.head_ref == 'release-please--branches--release--components--sionrbot-blog'",
+    );
+    expect(previewCleanupWorkflow).toContain("startsWith(github.head_ref, 'back-merge/')");
     expect(previewCleanupWorkflow).toContain(`uses: ${SETUP_VP_REF}`);
     expect(previewCleanupWorkflow).toContain(
       'vp exec cf previews delete "pr-${PR_NUMBER}" --worker sionrbot-blog --force',
