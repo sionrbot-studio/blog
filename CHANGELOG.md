@@ -6,6 +6,16 @@ Versions 1.0.0–1.4.1 below describe the upstream
 [Pilcrow theme](https://github.com/ondelva/astro-theme-pilcrow/releases).
 Sionrbot personal blog's own releases start at 1.5.0; upstream tags and releases are not republished here.
 
+## [1.14.0](https://github.com/sionrbot-studio/blog/compare/v1.13.0...v1.14.0) (2026-12-17)
+
+### Features
+
+- **release:** decouple content collection and simplify to main-only releases ([#252](https://github.com/sionrbot-studio/blog/issues/252)) ([3f66c99](https://github.com/sionrbot-studio/blog/commit/3f66c995327d61807c898fc25ef2702667d92c75))
+
+### Bug Fixes
+
+- **deps:** update vulnerable dependencies ([#245](https://github.com/sionrbot-studio/blog/issues/245)) ([72a2868](https://github.com/sionrbot-studio/blog/commit/72a28686ce1b2bae2f2aa68fd693c7b8104dc073))
+
 ## [1.13.0](https://github.com/sionrbot-studio/blog/compare/v1.12.1...v1.13.0) (2026-12-17)
 
 ### Features
