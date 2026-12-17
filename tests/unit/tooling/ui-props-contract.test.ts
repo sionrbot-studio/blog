@@ -1,19 +1,7 @@
-import type { ComponentProps } from 'astro/types';
 import { expect, test } from 'vite-plus/test';
-import type Button from '../../../src/components/ui/Button.astro';
 import type { Post } from '../../../src/utils/posts';
 
-type ButtonProps = ComponentProps<typeof Button>;
-
-test('UI components and blog schema preserve backwards-compatible prop and field contracts', () => {
-  const buttonDefault = {} satisfies ButtonProps;
-  const buttonLink = { href: '/about/', variant: 'primary', class: 'mt-4' } satisfies ButtonProps;
-  const buttonSubmit = {
-    as: 'button',
-    type: 'submit',
-    variant: 'secondary',
-    disabled: true,
-  } satisfies ButtonProps;
+test('blog schema preserves backwards-compatible field contracts', () => {
   const postData: Post['data'] = {
     title: 'Title',
     lang: 'en',
@@ -26,10 +14,5 @@ test('UI components and blog schema preserve backwards-compatible prop and field
     draft: false,
   };
 
-  expect([
-    Object.keys(buttonDefault).length,
-    buttonLink.href,
-    buttonSubmit.as,
-    postData.lang,
-  ]).toEqual([0, '/about/', 'button', 'en']);
+  expect(postData.lang).toBe('en');
 });

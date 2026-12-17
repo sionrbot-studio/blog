@@ -20,15 +20,7 @@ test('ROUTE-01: the default production build contains the required site routes a
       cause: error,
     });
   }
-  for (const route of [
-    '/',
-    '/articles/',
-    '/about/',
-    '/contact/',
-    '/privacy/',
-    '/terms/',
-    '/404.html',
-  ]) {
+  for (const route of ['/', '/articles/', '/about/', '/404.html']) {
     const $ = await readHtml(dist, route);
     expect($('main').length, route).toBe(1);
     expect($('title').text().length, route).toBeGreaterThan(0);
@@ -47,6 +39,12 @@ test('ROUTE-01: the default production build contains the required site routes a
   }
   const robots = await readFile(join(dist, 'robots.txt'), 'utf8');
   expect(robots).toContain('Sitemap:');
+  await absent(join(dist, 'contact/index.html'));
+  await absent(join(dist, 'zh/contact/index.html'));
+  await absent(join(dist, 'privacy/index.html'));
+  await absent(join(dist, 'zh/privacy/index.html'));
+  await absent(join(dist, 'terms/index.html'));
+  await absent(join(dist, 'zh/terms/index.html'));
   await absent(join(dist, 'styleguide/index.html'));
   await absent(join(dist, 'whats-new/index.html'));
 });

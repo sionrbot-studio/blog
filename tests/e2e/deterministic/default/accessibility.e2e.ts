@@ -13,7 +13,6 @@ describe('accessibility', { tags: ['accessibility'] }, () => {
     { path: '/' },
     { path: '/articles/' },
     { path: '/about/' },
-    { path: '/contact/' },
     { path: `/articles/${defaultTypographyPost.id}/` },
   ] as const;
 

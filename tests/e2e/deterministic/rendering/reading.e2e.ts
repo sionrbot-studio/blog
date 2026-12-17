@@ -46,18 +46,4 @@ describe('rendering reading layout', { tags: ['rendering'] }, () => {
       expect(container.scrollLeft).toBeGreaterThan(0);
     }
   });
-
-  test('keeps embedded breakout newsletter inputs interactive while submission stays disabled', async ({
-    agent,
-    screen,
-  }) => {
-    const email = screen.getByLabel('Email address');
-
-    await agent.act('Enter {email} into the newsletter email field without submitting', {
-      params: { email: 'reader@example.test' },
-    });
-
-    await expect(email).toHaveValue('reader@example.test');
-    await expect(screen.getByRole('button', 'Subscribe')).toBeDisabled();
-  });
 });

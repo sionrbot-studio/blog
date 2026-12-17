@@ -314,7 +314,7 @@ describe('fixed-source 5-stage release wiring', () => {
     expect(aiJob).toContain('.e2e/runs/');
   });
 
-  test('verify_e2e uses 7 shards without production-path and all jobs unify on setup-vp', () => {
+  test('verify_e2e uses 6 shards without production-path and all jobs unify on setup-vp', () => {
     const browser = jobs.find((job) => job.id === 'verify_e2e')!.body;
     const expectedRows = [
       '- variant: default\n            target: desktop',
@@ -322,7 +322,6 @@ describe('fixed-source 5-stage release wiring', () => {
       "- variant: default\n            target: webkit\n            shard: '1/2'",
       "- variant: default\n            target: webkit\n            shard: '2/2'",
       '- variant: i18n\n            target: desktop,narrow,webkit',
-      '- variant: configured-forms\n            target: desktop,narrow,webkit',
       '- variant: rendering\n            target: desktop,narrow,webkit',
     ];
     for (const row of expectedRows) {

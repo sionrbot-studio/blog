@@ -204,8 +204,6 @@ jobs:
             shard: '2/2'
           - variant: i18n
             target: desktop,narrow,webkit
-          - variant: configured-forms
-            target: desktop,narrow,webkit
           - variant: rendering
             target: desktop,narrow,webkit
     steps:

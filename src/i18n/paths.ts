@@ -9,15 +9,9 @@ export function pageIdentity(path: string, base?: string): string {
   return pathname === '/zh' ? '/' : pathname.replace(/^\/zh\//, '/');
 }
 
-/** Fully translated Contact pages are distinct; shared authored content prefers English URLs. */
+/** Shared authored content prefers English URLs. */
 export function canonicalPath(path: string, base?: string): string {
-  const identity = pageIdentity(path, base);
-  return withBase(
-    identity.replace(/\/$/, '') === '/contact'
-      ? withoutBase(path.split(/[?#]/, 1)[0], base)
-      : identity,
-    base,
-  );
+  return withBase(pageIdentity(path, base), base);
 }
 
 export const isErrorPage = (pathname: string, base?: string) =>

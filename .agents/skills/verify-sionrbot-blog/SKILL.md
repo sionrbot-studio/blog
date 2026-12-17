@@ -30,7 +30,6 @@ vp run test:e2e --last-failed
 # Full variant suites (add --target desktop,narrow,webkit to match CI)
 vp run test:e2e --variant default
 vp run test:e2e --variant i18n
-vp run test:e2e --variant configured-forms
 vp run test:e2e --variant rendering
 ```
 
@@ -57,7 +56,7 @@ On failure, read `.e2e/runs/latest/deterministic/<variant>/results/<test>/trace.
 
 - Check both `desktop` and `narrow` (`360px` has zero horizontal overflow).
 - Check both light and dark modes (`browser.emulateMedia({ colorScheme: 'dark' })` and the `Toggle dark mode` button).
-- Use `/styleguide` (dev-only route) to inspect typography, prose rules, tables, code blocks, KaTeX math, and `.not-prose.breakout` sections in one screen.
+- Use `/styleguide` (dev-only route) to inspect typography, prose rules, tables, code blocks, and KaTeX math in one screen.
 - Remember dev search reuses `dist/pagefind/` from the last `vp run build`.
 
 ## 5. Exploratory QA (`e2e explore`)
@@ -77,4 +76,3 @@ Feature-map charters for bug bashes:
 | Search dialog        | `desktop`, `narrow` | `Starting at /, open Search, test Chinese and English queries, empty/no-match queries, arrow-key navigation, Escape/backdrop dismissal, and focus restoration.`                                         |
 | Bilingual i18n       | `desktop`, `narrow` | `Starting at /articles/, switch between English and 简体中文 across list, tag, pagination, article, and 404 pages; verify UI language follows the URL while article prose keeps its original language.` |
 | Theme persistence    | `desktop`           | `Starting at /, toggle dark mode, reload, navigate across pages, and verify toggle aria-pressed and html.dark stay synchronized.`                                                                       |
-| Forms & validation   | `narrow`            | `Starting at /contact/, inspect disabled or configured form states, labels, contrast, and validation feedback at 360px width.`                                                                          |

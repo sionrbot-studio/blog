@@ -133,7 +133,7 @@ describe('CI consolidated preflight, 4-shard Lighthouse, and fail-closed gate co
     expect(contractsJob).toContain('name: Preserve diagnostic reports');
   });
 
-  test('Stage 2.4 verify_e2e uses a 7-shard matrix without production-path via ./.github/actions/browsers', () => {
+  test('Stage 2.4 verify_e2e uses a 6-shard matrix without production-path via ./.github/actions/browsers', () => {
     const browserJob = jobBlock(workflow, 'verify_e2e');
     expect(browserJob).toContain('timeout-minutes: 20');
     expect(browserJob).toContain("E2E_TELEMETRY_DISABLED: '1'");
@@ -144,7 +144,6 @@ describe('CI consolidated preflight, 4-shard Lighthouse, and fail-closed gate co
       "- variant: default\n            target: webkit\n            shard: '1/2'",
       "- variant: default\n            target: webkit\n            shard: '2/2'",
       '- variant: i18n\n            target: desktop,narrow,webkit',
-      '- variant: configured-forms\n            target: desktop,narrow,webkit',
       '- variant: rendering\n            target: desktop,narrow,webkit',
     ];
     for (const row of expectedRows) {

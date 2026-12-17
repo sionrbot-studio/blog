@@ -2,7 +2,6 @@
 import type { ComponentProps } from 'astro/types';
 import '../styles/global.css';
 import serifFont from '../assets/fonts/newsreader-latin-opsz-normal.woff2?url';
-import Analytics from '../components/common/Analytics.astro';
 import Footer from '../components/common/Footer.astro';
 import Header from '../components/common/Header.astro';
 import SearchDialog from '../components/common/SearchDialog.astro';
@@ -28,7 +27,6 @@ type Props = ComponentProps<typeof SEO>;
     <meta name="generator" content={Astro.generator} />
     <SEO {...Astro.props} />
     <slot name="head" />
-    <Analytics />
     {features.darkMode && <script is:inline>
       (() => {
         const mq = matchMedia('(prefers-color-scheme: dark)');

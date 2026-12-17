@@ -1,0 +1,103 @@
+{
+  "schemaVersion": "trace-1",
+  "createdAt": "2026-12-17T07:41:51.067Z",
+  "payload": {
+    "actions": [
+      {
+        "name": "tap",
+        "summary": "tap link \"#shared\"",
+        "target": {
+          "role": "link",
+          "name": "#shared"
+        }
+      }
+    ],
+    "executor": {
+      "name": "e2e-default-agent",
+      "version": "2"
+    },
+    "recordedFor": {
+      "testId": "tests/e2e/deterministic/i18n/navigation.e2e.ts::i18n%20navigation::retains%20Chinese%20UI%20when%20following%20an%20article%20and%20its%20tag%20from%20the%20Chinese%20blog%20list",
+      "targetId": "webkit",
+      "instructionDigest": "dacc876e793983b45b0ce8733bfd4aef8ca72c2327ff6cd32ac761e16e344362",
+      "paramsDigest": "ec14014c5bfa5e54cafcf7601629599f151d98f899618ae45d5dfa00112d8541",
+      "callIndex": 0,
+      "agent": "default"
+    },
+    "recordedBy": {
+      "provider": "google.generative-ai",
+      "model": "gemini-4-hydrogen"
+    },
+    "summary": "Tapped \"#shared\" (#n9032) on /zh/articles/original-english/. Navigated to /zh/articles/tag/shared/ showing heading \"#shared\" and Chinese UI chrome.",
+    "startPath": "/zh/articles/original-english/",
+    "endPath": "/zh/articles/tag/shared/",
+    "endAnchors": [
+      {
+        "role": "link",
+        "name": "全部文章"
+      },
+      {
+        "role": "heading",
+        "name": "#shared"
+      },
+      {
+        "text": "2025年1月12日"
+      },
+      {
+        "role": "link",
+        "name": "An English original"
+      },
+      {
+        "text": "2025年1月11日"
+      },
+      {
+        "role": "link",
+        "name": "一篇中文原文"
+      },
+      {
+        "text": "保持不变的中文摘要。"
+      },
+      {
+        "text": "2025年1月9日"
+      }
+    ],
+    "goneAnchors": [
+      {
+        "text": "2025年1月12日 · 1 分钟阅读"
+      },
+      {
+        "role": "heading",
+        "name": "Original section"
+      },
+      {
+        "text": "This English paragraph stays unchanged."
+      },
+      {
+        "text": "const"
+      },
+      {
+        "text": "message"
+      },
+      {
+        "text": "="
+      },
+      {
+        "text": "\"original\""
+      },
+      {
+        "text": ";"
+      }
+    ],
+    "endWaitMs": 15667,
+    "keyedBy": {
+      "cacheSchema": "trace-1",
+      "policyVersion": "conservative/6",
+      "project": "ffd78b4d9e8924e36f542f16a61b1f96552e6e78ca448383684b4b51e5022f68",
+      "platform": "web",
+      "engineName": "web",
+      "engineSpiVersion": 1,
+      "appIdentity": "c32588bbd8f8e1c5f728e09050f0d49660a3035a6449e874e1d25886e2c17b7e",
+      "agentContextDigest": "a0515a3ad0ed4b5cf0d13e760c5e8fb56d6f077f1c0389bb99c0fee9a08a264a"
+    }
+  }
+}
