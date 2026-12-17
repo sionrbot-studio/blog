@@ -6,6 +6,17 @@ Versions 1.0.0–1.4.1 below describe the upstream
 [Pilcrow theme](https://github.com/ondelva/astro-theme-pilcrow/releases).
 Sionrbot personal blog's own releases start at 1.5.0; upstream tags and releases are not republished here.
 
+## [1.13.0](https://github.com/sionrbot-studio/blog/compare/v1.12.1...v1.13.0) (2026-12-17)
+
+### Features
+
+- **site:** remove contact form and unimplemented template stubs ([#248](https://github.com/sionrbot-studio/blog/issues/248)) ([af6ce44](https://github.com/sionrbot-studio/blog/commit/af6ce4491863e9199bb15d1a3b22294dcfe97cd6))
+
+### Performance Improvements
+
+- **ci:** add ci_gate aggregator, scope PR previews, and add Lighthouse sharding ([#246](https://github.com/sionrbot-studio/blog/issues/246)) ([09b15c0](https://github.com/sionrbot-studio/blog/commit/09b15c02eca2ba59b764d567bcbb9dd822c1307f))
+- **ci:** consolidate preflight, shard Lighthouse 4x, and add release fast-path ([#247](https://github.com/sionrbot-studio/blog/issues/247)) ([dcc7949](https://github.com/sionrbot-studio/blog/commit/dcc794958073003bb7f2797acfda83b6f028a612))
+
 ## [1.12.1](https://github.com/sionrbot-studio/blog/compare/v1.12.0...v1.12.1) (2026-12-16)
 
 ### Bug Fixes
