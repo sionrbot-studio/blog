@@ -21,12 +21,17 @@ env:
   CF_SEND_TELEMETRY: 'false'
 
 jobs:
-  stage_quality:
+  stage_preflight:
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 15
     permissions:
       contents: read
+      actions: read
       pull-requests: read
+    outputs:
+      scope: ${{ steps.scope.outputs.scope }}
+      reason: ${{ steps.scope.outputs.reason }}
+      dist-artifact: ci-dist-${{ github.run_id }}-${{ github.run_attempt }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -45,51 +50,31 @@ jobs:
         run: node scripts/release-gate.ts
         env:
           GITHUB_TOKEN: ${{ github.token }}
+      - id: scope
+        name: Classify CI verification scope
+        run: node scripts/ci-fast-path.ts
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
       - name: Run quality checks
         run: vp run --no-cache quality
       - name: Verify release toolchain pins
         run: vp run verify:pins
-
-  stage_test_unit:
-    needs: [stage_quality]
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-          filter: blob:none
-      - uses: voidzero-dev/setup-vp@12ac3887d08942687c0a9b09c59b320aacd7bf11 # v1.22.1
-        with:
-          cache: true
-          cache-toolchain: true
       - id: unit_tests
         name: Run unit tests
         run: vp run --no-cache test:unit
       - if: ${{ !cancelled() && steps.unit_tests.outcome != 'skipped' }}
         name: Run timezone unit tests
         run: vp run --no-cache test:unit:tz
-
-  stage_build:
-    needs: [stage_test_unit]
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    outputs:
-      dist-artifact: ci-dist-${{ github.run_id }}-${{ github.run_attempt }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-          filter: blob:none
-      - uses: voidzero-dev/setup-vp@12ac3887d08942687c0a9b09c59b320aacd7bf11 # v1.22.1
-        with:
-          cache: true
-          cache-toolchain: true
+      - name: Audit production dependencies
+        run: vp run audit
       - name: Build production site
+        if: steps.scope.outputs.scope == 'full'
         run: SITE_URL=https://sionrbot.xyz/ vp run --no-cache build
       - name: Verify production output
+        if: steps.scope.outputs.scope == 'full'
         run: node scripts/check-production-output.ts dist https://sionrbot.xyz/
       - name: Upload built dist artifact
+        if: steps.scope.outputs.scope == 'full'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ci-dist-${{ github.run_id }}-${{ github.run_attempt }}
@@ -99,7 +84,8 @@ jobs:
           retention-days: 1
 
   verify_contracts:
-    needs: [stage_build]
+    needs: [stage_preflight]
+    if: needs.stage_preflight.outputs.scope == 'full'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     strategy:
@@ -118,7 +104,7 @@ jobs:
       - name: Download built dist artifact
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: ${{ needs.stage_build.outputs.dist-artifact }}
+          name: ${{ needs.stage_preflight.outputs.dist-artifact }}
           path: dist/
       - name: Run built contract tests
         run: vp run test:build:ci --shard=${{ matrix.shard }}/2
@@ -138,7 +124,8 @@ jobs:
           retention-days: 7
 
   verify_e2e:
-    needs: [stage_build]
+    needs: [stage_preflight]
+    if: needs.stage_preflight.outputs.scope == 'full'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     env:
@@ -158,8 +145,6 @@ jobs:
             target: webkit
             shard: '2/2'
           - variant: i18n
-            target: desktop,narrow,webkit
-          - variant: configured-forms
             target: desktop,narrow,webkit
           - variant: rendering
             target: desktop,narrow,webkit
@@ -237,9 +222,22 @@ jobs:
           retention-days: 7
 
   verify_lighthouse:
-    needs: [stage_build]
+    needs: [stage_preflight]
+    if: needs.stage_preflight.outputs.scope == 'full'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - preset: mobile
+            shard: '1/2'
+          - preset: mobile
+            shard: '2/2'
+          - preset: desktop
+            shard: '1/2'
+          - preset: desktop
+            shard: '2/2'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -252,44 +250,36 @@ jobs:
       - name: Download built dist artifact
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: ${{ needs.stage_build.outputs.dist-artifact }}
+          name: ${{ needs.stage_preflight.outputs.dist-artifact }}
           path: dist/
       - uses: ./.github/actions/browsers
         with:
           target: desktop
           verify-launch: 'true'
       - name: Run Lighthouse CI
-        run: vp run lighthouse:ci
+        run: vp run lighthouse:ci --preset ${{ matrix.preset }} --shard ${{ matrix.shard }}
       - name: Upload Lighthouse diagnostics on failure
         if: ${{ failure() }}
         continue-on-error: true
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: lighthouse-ci-${{ github.run_id }}-${{ github.run_attempt }}
+          name: lighthouse-ci-${{ matrix.preset }}-${{ strategy.job-index }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: .lighthouseci/
           include-hidden-files: true
           if-no-files-found: warn
           retention-days: 7
 
-  verify_security:
-    needs: [stage_build]
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-          filter: blob:none
-      - uses: voidzero-dev/setup-vp@12ac3887d08942687c0a9b09c59b320aacd7bf11 # v1.22.1
-        with:
-          cache: true
-          cache-toolchain: true
-      - name: Audit production dependencies
-        run: vp run audit
-
   verify_preview:
-    needs: [stage_build]
-    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+    needs: [stage_preflight]
+    if: >-
+      needs.stage_preflight.outputs.scope == 'full' &&
+      github.event_name == 'pull_request' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      !(github.base_ref == 'release' &&
+        (startsWith(github.head_ref, 'promote/') ||
+        github.head_ref == 'release-please--branches--release--components--sionrbot-blog')) &&
+      !(github.base_ref == 'main' &&
+        (github.head_ref == 'release' || startsWith(github.head_ref, 'back-merge/')))
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -307,7 +297,7 @@ jobs:
       - name: Download built dist artifact
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: ${{ needs.stage_build.outputs.dist-artifact }}
+          name: ${{ needs.stage_preflight.outputs.dist-artifact }}
           path: dist/
       - name: Mark PR Preview non-indexable
         run: |
@@ -380,3 +370,69 @@ jobs:
                 body,
               });
             }
+
+  ci_gate:
+    if: ${{ !cancelled() }}
+    needs: [stage_preflight, verify_contracts, verify_e2e, verify_lighthouse]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Verify all required CI jobs passed
+        env:
+          JOB_RESULTS: ${{ toJSON(needs) }}
+          CI_SCOPE: ${{ needs.stage_preflight.outputs.scope }}
+          CI_REASON: ${{ needs.stage_preflight.outputs.reason }}
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          node --input-type=module <<'NODE'
+          import { appendFileSync } from 'node:fs';
+
+          const jobs = JSON.parse(process.env.JOB_RESULTS);
+          const scope = process.env.CI_SCOPE;
+          const reason = process.env.CI_REASON || 'unspecified';
+          const eventName = process.env.EVENT_NAME;
+          const validScopes = new Set(['full', 'release-meta', 'verified-promote']);
+          const failures = [];
+
+          if (jobs.stage_preflight?.result !== 'success') {
+            failures.push(`stage_preflight: ${jobs.stage_preflight?.result ?? 'missing'}`);
+          }
+          if (!validScopes.has(scope)) {
+            failures.push(`invalid CI scope: ${JSON.stringify(scope)}`);
+          }
+          const isFastPath = scope === 'release-meta' || scope === 'verified-promote';
+          if (isFastPath && eventName !== 'pull_request') {
+            failures.push(`fast-path scope "${scope}" is forbidden on event "${eventName}"`);
+          }
+
+          for (const name of ['verify_contracts', 'verify_e2e', 'verify_lighthouse']) {
+            const result = jobs[name]?.result ?? 'missing';
+            if (isFastPath) {
+              if (result !== 'skipped' && result !== 'success') {
+                failures.push(`${name}: ${result} (expected skipped or success on ${scope})`);
+              }
+            } else if (result !== 'success') {
+              failures.push(`${name}: ${result}`);
+            }
+          }
+
+          if (process.env.GITHUB_STEP_SUMMARY) {
+            appendFileSync(
+              process.env.GITHUB_STEP_SUMMARY,
+              [
+                '### CI Gate',
+                '',
+                `- Scope: \`${scope || 'unknown'}\``,
+                `- Reason: ${reason}`,
+                ...Object.entries(jobs).map(([name, job]) => `- \`${name}\`: ${job.result}`),
+                '',
+              ].join('\n'),
+            );
+          }
+
+          if (failures.length > 0) {
+            console.error(`Required CI jobs did not pass:\n- ${failures.join('\n- ')}`);
+            process.exit(1);
+          }
+          console.log(`CI gate passed (scope=${scope}: ${reason}).`);
+          NODE

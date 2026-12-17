@@ -4,11 +4,15 @@ import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
 import { describe, expect, test, vi } from 'vite-plus/test';
 import e2eDefaultConfig from '../../e2e.config.ts';
-import { buildLighthousePasses, runLighthouse } from '../../scripts/run-lighthouse.ts';
+import {
+  buildLighthousePasses,
+  parseLighthouseArgs,
+  parseLighthouseShard,
+  runLighthouse,
+} from '../../scripts/run-lighthouse.ts';
 import { resolvePreviewUrl } from '../../scripts/verify-preview-browser.ts';
 import { projectRoot } from '../support/build-fixture.ts';
 import { areasFilter, prDecisionFilter } from '../support/e2e-filters.ts';
-import { contactAction, newsletterAction } from '../support/e2e-forms.ts';
 import {
   assertBuiltDist,
   deterministicWorkers,
@@ -21,7 +25,6 @@ import {
   validateE2EManifest,
   type E2EManifest,
 } from '../support/e2e-targets.ts';
-import { configureFormsConfig } from '../support/e2e-variants.ts';
 import { detectVariantRoutingTags, parseE2EArgs, planTargetRuns } from '../support/run-e2e.ts';
 
 function validManifest(overrides: Partial<E2EManifest> = {}): E2EManifest {
@@ -144,6 +147,9 @@ describe('parseE2EArgs', () => {
     expect(() => parseE2EArgs(['deterministic', '--variant', 'production-path'])).toThrow(
       /Unknown variant/,
     );
+    expect(() => parseE2EArgs(['deterministic', '--variant', 'configured-forms'])).toThrow(
+      /Unknown variant/,
+    );
     expect(() => parseE2EArgs(['deterministic', '--variant', 'bogus'])).toThrow(/Unknown variant/);
     expect(() => parseE2EArgs(['deterministic', '--workers'])).toThrow(/Missing value/);
     expect(() => parseE2EArgs(['deterministic', '--cache-dir'])).toThrow(/Missing value/);
@@ -208,45 +214,6 @@ describe('validateE2EManifest', () => {
     expect(() =>
       validateE2EManifest(validManifest({ testsGlob: 'tests/e2e/deterministic/i18n/**/*.e2e.ts' })),
     ).toThrow(/Invalid E2E manifest/);
-  });
-});
-
-describe('configureFormsConfig', () => {
-  test('injects fake endpoints into the live src/config.ts without touching nav actions', () => {
-    const liveConfig = readFileSync(join(projectRoot, 'src/config.ts'), 'utf8');
-    const configured = configureFormsConfig(liveConfig);
-    expect(configured).toContain(`action: '${contactAction}'`);
-    expect(configured).toContain(`action: '${newsletterAction}'`);
-    expect(configured).toContain("action: 'search'");
-  });
-
-  test('replaces non-empty contact and newsletter actions cleanly', () => {
-    const populated = `
-export const nav = () => ({ header: [{ label: 'Search', action: 'search' }] });
-export const forms = {
-  contact: {
-    action: "https://contact.example.com/",
-  },
-  newsletter: {
-    action: "https://buttondown.example/api/emails/embed-subscribe/blog",
-  },
-};
-`;
-    const configured = configureFormsConfig(populated);
-    expect(configured).toContain(`action: '${contactAction}'`);
-    expect(configured).toContain(`action: '${newsletterAction}'`);
-    expect(configured).toContain("action: 'search'");
-
-    const cleared = configureFormsConfig(populated, { contactAction: '', newsletterAction: '' });
-    expect(cleared).toMatch(/contact:\s*\{\s*action:\s*''/);
-    expect(cleared).toMatch(/newsletter:\s*\{\s*action:\s*''/);
-    expect(cleared).toContain("action: 'search'");
-  });
-
-  test('fails loudly when required form config anchors are missing', () => {
-    expect(() => configureFormsConfig('export const forms = {};')).toThrow(
-      /Expected exactly one contact\.action anchor/,
-    );
   });
 });
 
@@ -550,7 +517,7 @@ describe('deterministic target tag routing and spec guardrails', () => {
       'desktop-or-webkit',
       'narrow-only',
     ]);
-    for (const variant of ['i18n', 'configured-forms', 'rendering'] as const) {
+    for (const variant of ['i18n', 'rendering'] as const) {
       expect([...detectVariantRoutingTags(variant)]).toEqual([]);
     }
 
@@ -626,7 +593,7 @@ describe('deterministic target tag routing and spec guardrails', () => {
 
   test('every deterministic E2E spec declares a top-level describe and avoids sniffing or raw fetch', () => {
     const specs = listDeterministicSpecs(join(projectRoot, 'tests/e2e/deterministic'));
-    expect(specs.length).toBeGreaterThanOrEqual(11);
+    expect(specs.length).toBeGreaterThanOrEqual(9);
     const knownRouting = new Set<string>(e2eRoutingTags);
 
     for (const file of specs) {
@@ -703,6 +670,90 @@ describe('preview browser check and Lighthouse CI helpers', () => {
     const dir = mkdtempSync(join(tmpdir(), 'lhci-dist-check-'));
     try {
       expect(() => runLighthouse(dir, {})).toThrow(/vp run build/);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test('parseLighthouseArgs, buildLighthousePasses, and lighthouserc.cjs support preset and shard partitioning', () => {
+    expect(parseLighthouseArgs([])).toEqual({ preset: undefined, shard: undefined });
+    expect(parseLighthouseArgs(['--', '--preset', 'mobile', '--shard=1/2'])).toEqual({
+      preset: 'mobile',
+      shard: { index: 1, total: 2 },
+    });
+    expect(parseLighthouseArgs(['--preset=desktop', '--shard', '2/2'])).toEqual({
+      preset: 'desktop',
+      shard: { index: 2, total: 2 },
+    });
+    expect(parseLighthouseArgs(['--preset', 'all'])).toEqual({
+      preset: undefined,
+      shard: undefined,
+    });
+    expect(() => parseLighthouseArgs(['--preset', 'tablet'])).toThrow(/Invalid --preset/);
+    expect(() => parseLighthouseShard('0/2')).toThrow(/Invalid --shard/);
+    expect(() => parseLighthouseShard('3/2')).toThrow(/shard index must be <= total/);
+    expect(() => parseLighthouseArgs(['--unknown'])).toThrow(/Unsupported argument/);
+
+    expect(
+      buildLighthousePasses({
+        chromePath: '/usr/bin/chromium',
+        ci: true,
+        preset: 'desktop',
+        shard: { index: 2, total: 2 },
+      }),
+    ).toEqual([
+      {
+        name: 'desktop',
+        args: [
+          'exec',
+          'lhci',
+          'autorun',
+          '--config=lighthouserc.cjs',
+          '--collect.settings.preset=desktop',
+          '--upload.outputDir=.lighthouseci/desktop-shard-2-of-2',
+          '--collect.chromePath=/usr/bin/chromium',
+          '--collect.settings.chromeFlags=--no-sandbox',
+        ],
+      },
+    ]);
+
+    const dir = mkdtempSync(join(tmpdir(), 'lhci-shard-check-'));
+    try {
+      for (const route of ['', 'articles/typography-sampler', 'about', 'zh', 'zh/about']) {
+        mkdirSync(join(dir, 'dist', route), { recursive: true });
+        writeFileSync(join(dir, 'dist', route, 'index.html'), '<html></html>');
+      }
+      const configPath = join(projectRoot, 'lighthouserc.cjs');
+      const loadUrls = (shard?: string) => {
+        const res = spawnSync(
+          process.execPath,
+          [
+            '-e',
+            'console.log(JSON.stringify(require(process.argv[1]).ci.collect.url))',
+            configPath,
+          ],
+          {
+            cwd: dir,
+            env: shard ? { ...process.env, LHCI_SHARD: shard } : { ...process.env, LHCI_SHARD: '' },
+            encoding: 'utf8',
+          },
+        );
+        expect(res.status, res.stderr).toBe(0);
+        return JSON.parse(res.stdout.trim()) as string[];
+      };
+
+      const shard1 = loadUrls('1/2');
+      const shard2 = loadUrls('2/2');
+      expect(shard1).toEqual([
+        'http://localhost/',
+        'http://localhost/about/',
+        'http://localhost/zh/about/',
+      ]);
+      expect(shard2).toEqual([
+        'http://localhost/articles/typography-sampler/',
+        'http://localhost/zh/',
+      ]);
+      expect([...shard1, ...shard2].sort()).toEqual(loadUrls().sort());
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

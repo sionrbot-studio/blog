@@ -172,7 +172,7 @@ test('SEO-04: error-page filtering retains legitimate 404 article and tag routes
 });
 
 // The full language/canonical policy lives here; i18n and base-path retain wiring checks.
-test('SEO-05: shared originals prefer English URLs while translated Contact pages self-canonicalize', async () => {
+test('SEO-05: shared originals prefer English URLs across both UI languages', async () => {
   for (const prefix of ['', '/zh']) {
     for (const route of [
       '/',
@@ -180,15 +180,12 @@ test('SEO-05: shared originals prefer English URLs while translated Contact page
       '/articles/2/',
       '/articles/tag/shared/',
       '/about/',
-      '/contact/',
-      '/privacy/',
-      '/terms/',
       '/articles/original-english/',
       '/articles/original-chinese/',
     ]) {
       const path = `${prefix}${route}`;
       const $ = await readHtml(fixture.dist, path);
-      const preferredUrl = `${origin}${route === '/contact/' ? prefix : ''}${route}`;
+      const preferredUrl = `${origin}${route}`;
       expect($('link[rel="canonical"]').attr('href'), path).toBe(preferredUrl);
       expect($('meta[property="og:url"]').attr('content'), path).toBe(preferredUrl);
       expect($('link[rel="alternate"][hreflang="en"]').attr('href'), path).toBe(
@@ -220,12 +217,10 @@ test('SEO-06: article structured data retains original language in both UI rende
   }
 });
 
-test('SEO-07: sitemap includes both Contact translations and only preferred original URLs', async () => {
+test('SEO-07: sitemap includes only preferred original URLs', async () => {
   const urls = await sitemapUrls(fixture.dist);
-  expect(urls).toContain(`${origin}/contact/`);
-  expect(urls.filter((url) => new URL(url).pathname.startsWith('/zh/'))).toEqual([
-    `${origin}/zh/contact/`,
-  ]);
+  expect(urls).toContain(`${origin}/about/`);
+  expect(urls.filter((url) => new URL(url).pathname.startsWith('/zh/'))).toEqual([]);
   for (const post of i18nPosts) expect(urls).toContain(`${origin}/articles/${post.id}/`);
 });
 

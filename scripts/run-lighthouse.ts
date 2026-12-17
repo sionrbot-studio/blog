@@ -55,20 +55,96 @@ export function detectChromePath(env: NodeJS.ProcessEnv = process.env): string |
   return undefined;
 }
 
+export type LighthousePreset = 'mobile' | 'desktop';
+
+export interface LighthouseShard {
+  readonly index: number;
+  readonly total: number;
+}
+
+export interface ParsedLighthouseArgs {
+  readonly preset?: LighthousePreset;
+  readonly shard?: LighthouseShard;
+}
+
+export function parseLighthouseShard(raw: string): LighthouseShard {
+  const trimmed = raw.trim();
+  const match = /^([1-9]\d*)\/([1-9]\d*)$/.exec(trimmed);
+  if (!match) {
+    throw new Error(`Invalid --shard value "${raw}"; expected <index>/<total> (e.g. 1/2)`);
+  }
+  const index = Number(match[1]);
+  const total = Number(match[2]);
+  if (!Number.isSafeInteger(index) || !Number.isSafeInteger(total) || index > total) {
+    throw new Error(`Invalid --shard value "${raw}"; shard index must be <= total`);
+  }
+  return { index, total };
+}
+
+export function parseLighthouseArgs(argv: readonly string[]): ParsedLighthouseArgs {
+  let preset: LighthousePreset | undefined;
+  let shard: LighthouseShard | undefined;
+
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i]!;
+    if (arg === '--') continue;
+
+    let flag = arg;
+    let inlineValue: string | undefined;
+    const eqIndex = arg.indexOf('=');
+    if (arg.startsWith('--') && eqIndex !== -1) {
+      flag = arg.slice(0, eqIndex);
+      inlineValue = arg.slice(eqIndex + 1);
+    }
+
+    const nextValue = (): string => {
+      if (inlineValue !== undefined) {
+        if (!inlineValue) throw new Error(`Missing value for ${flag}`);
+        return inlineValue;
+      }
+      const value = argv[++i];
+      if (!value || value.startsWith('--')) throw new Error(`Missing value for ${flag}`);
+      return value;
+    };
+
+    if (flag === '--preset') {
+      const value = nextValue();
+      if (value === 'all') {
+        preset = undefined;
+      } else if (value === 'mobile' || value === 'desktop') {
+        preset = value;
+      } else {
+        throw new Error(`Invalid --preset value "${value}"; expected mobile, desktop, or all`);
+      }
+    } else if (flag === '--shard') {
+      shard = parseLighthouseShard(nextValue());
+    } else {
+      throw new Error(`Unsupported argument: ${arg}`);
+    }
+  }
+
+  return { preset, shard };
+}
+
 export interface LighthousePass {
-  readonly name: 'mobile' | 'desktop';
+  readonly name: LighthousePreset;
   readonly args: string[];
 }
 
 export function buildLighthousePasses(options: {
   readonly chromePath?: string;
   readonly ci?: boolean;
+  readonly preset?: LighthousePreset;
+  readonly shard?: LighthouseShard;
 }): readonly LighthousePass[] {
   const shared = [
     ...(options.chromePath ? [`--collect.chromePath=${options.chromePath}`] : []),
     ...(options.ci ? ['--collect.settings.chromeFlags=--no-sandbox'] : []),
   ];
-  return [
+  const shardSuffix = options.shard
+    ? `-shard-${options.shard.index}-of-${options.shard.total}`
+    : '';
+  const allPasses: readonly LighthousePass[] = [
     {
       name: 'mobile',
       args: [
@@ -76,7 +152,7 @@ export function buildLighthousePasses(options: {
         'lhci',
         'autorun',
         '--config=lighthouserc.cjs',
-        '--upload.outputDir=.lighthouseci/mobile',
+        `--upload.outputDir=.lighthouseci/mobile${shardSuffix}`,
         ...shared,
       ],
     },
@@ -88,16 +164,42 @@ export function buildLighthousePasses(options: {
         'autorun',
         '--config=lighthouserc.cjs',
         '--collect.settings.preset=desktop',
-        '--upload.outputDir=.lighthouseci/desktop',
+        `--upload.outputDir=.lighthouseci/desktop${shardSuffix}`,
         ...shared,
       ],
     },
   ];
+  return options.preset ? allPasses.filter((pass) => pass.name === options.preset) : allPasses;
+}
+
+function resolveShardUrls(root: string, shard: LighthouseShard): readonly string[] {
+  const configPath = join(root, 'lighthouserc.cjs');
+  if (!existsSync(configPath)) return [];
+  const probe = spawnSync(
+    process.execPath,
+    [
+      '-e',
+      'const cfg = require(process.argv[1]); console.log(JSON.stringify(cfg.ci?.collect?.url ?? []));',
+      configPath,
+    ],
+    {
+      cwd: root,
+      env: { ...process.env, LHCI_SHARD: `${shard.index}/${shard.total}` },
+      encoding: 'utf8',
+    },
+  );
+  if (probe.status !== 0) {
+    throw new Error(
+      `Failed to evaluate lighthouserc.cjs for shard ${shard.index}/${shard.total}: ${probe.stderr.trim()}`,
+    );
+  }
+  return JSON.parse(probe.stdout.trim()) as string[];
 }
 
 export function runLighthouse(
   root: string = projectRoot,
   env: NodeJS.ProcessEnv = process.env,
+  argv: readonly string[] = [],
 ): void {
   const distIndex = join(root, 'dist', 'index.html');
   if (!existsSync(distIndex)) {
@@ -105,10 +207,32 @@ export function runLighthouse(
       `Missing built site at ${distIndex}. Run "vp run build" before running Lighthouse CI.`,
     );
   }
+  const { preset, shard } = parseLighthouseArgs(argv);
+  if (shard) {
+    const urls = resolveShardUrls(root, shard);
+    if (urls.length === 0) {
+      console.log(
+        `Lighthouse CI shard ${shard.index}/${shard.total}: no matching built pages; skipping.`,
+      );
+      return;
+    }
+    console.log(
+      `Lighthouse CI shard ${shard.index}/${shard.total}: ${urls.length} URL(s) -> ${urls.join(', ')}`,
+    );
+  }
+
   const chromePath = detectChromePath(env);
   const ci = env.CI === 'true';
-  const passes = buildLighthousePasses({ chromePath, ci });
-  const childEnv = chromePath ? { ...env, CHROME_PATH: chromePath } : env;
+  const passes = buildLighthousePasses({ chromePath, ci, preset, shard });
+  const childEnv: NodeJS.ProcessEnv = {
+    ...env,
+    ...(chromePath ? { CHROME_PATH: chromePath } : {}),
+  };
+  if (shard) {
+    childEnv.LHCI_SHARD = `${shard.index}/${shard.total}`;
+  } else {
+    delete childEnv.LHCI_SHARD;
+  }
 
   if (chromePath) {
     console.log(`Lighthouse CI browser: ${chromePath}`);
@@ -116,7 +240,9 @@ export function runLighthouse(
 
   const failedPasses: string[] = [];
   for (const pass of passes) {
-    console.log(`\n=== Lighthouse CI (${pass.name}) ===`);
+    console.log(
+      `\n=== Lighthouse CI (${pass.name}${shard ? ` ${shard.index}/${shard.total}` : ''}) ===`,
+    );
     const result = spawnSync('vp', pass.args, {
       cwd: root,
       env: childEnv,
@@ -137,7 +263,7 @@ export function runLighthouse(
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   try {
-    runLighthouse();
+    runLighthouse(projectRoot, process.env, process.argv.slice(2));
   } catch (error: unknown) {
     console.error(error instanceof Error ? error.message : String(error));
     process.exitCode = 1;

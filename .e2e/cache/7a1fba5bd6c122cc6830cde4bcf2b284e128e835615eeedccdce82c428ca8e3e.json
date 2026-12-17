@@ -1,0 +1,108 @@
+{
+  "schemaVersion": "trace-1",
+  "createdAt": "2026-12-17T07:42:02.528Z",
+  "payload": {
+    "actions": [
+      {
+        "name": "tap",
+        "summary": "tap button \"Search\"",
+        "target": {
+          "role": "button",
+          "name": "Search"
+        }
+      }
+    ],
+    "executor": {
+      "name": "e2e-default-agent",
+      "version": "2"
+    },
+    "recordedFor": {
+      "testId": "tests/e2e/deterministic/default/search.e2e.ts::search::real%20index::starts%20with%20an%20empty%20collapsed%20results%20area%20when%20opened",
+      "targetId": "webkit",
+      "instructionDigest": "9c3451e933c5ac535459f88405d7c3973b8103d5df3d75a9615e91b8e0c7ba45",
+      "paramsDigest": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+      "callIndex": 0,
+      "agent": "default"
+    },
+    "recordedBy": {
+      "provider": "google.generative-ai",
+      "model": "gemini-4-hydrogen"
+    },
+    "summary": "Tapped the Search button (#n16) to open the Search dialog (#n9001). The Search dialog is now open with the \"Search articles\" input (#n9005) focused and no results shown.",
+    "startPath": "/",
+    "endPath": "/",
+    "endAnchors": [
+      {
+        "text": "Search titles, tags, and full article text."
+      },
+      {
+        "text": "Search articles"
+      },
+      {
+        "role": "searchbox",
+        "name": "Search articles",
+        "placeholder": "Enter a word or phrase to search all articles"
+      },
+      {
+        "role": "button",
+        "name": "Close search"
+      },
+      {
+        "text": "Esc to close"
+      },
+      {
+        "text": "↑ ↓ to navigate"
+      },
+      {
+        "text": "Enter to open"
+      },
+      {
+        "role": "dialog",
+        "name": "Search"
+      }
+    ],
+    "goneAnchors": [
+      {
+        "role": "link",
+        "name": "Skip to content"
+      },
+      {
+        "text": "Sionrbot personal blog"
+      },
+      {
+        "role": "button",
+        "name": "Toggle dark mode"
+      },
+      {
+        "name": "Language"
+      },
+      {
+        "role": "link",
+        "name": "Blog"
+      },
+      {
+        "role": "link",
+        "name": "About"
+      },
+      {
+        "role": "button",
+        "name": "Search"
+      },
+      {
+        "role": "heading",
+        "name": "Recent writing"
+      }
+    ],
+    "endWaitMs": 13404,
+    "keyedBy": {
+      "cacheSchema": "trace-1",
+      "policyVersion": "conservative/6",
+      "project": "ffd78b4d9e8924e36f542f16a61b1f96552e6e78ca448383684b4b51e5022f68",
+      "platform": "web",
+      "engineName": "web",
+      "engineSpiVersion": 1,
+      "appIdentity": "65de010eaeea5c4463c8639f3eae2e72cf8eeb575754c16391494ab03d72db7e",
+      "agentContextDigest": "a0515a3ad0ed4b5cf0d13e760c5e8fb56d6f077f1c0389bb99c0fee9a08a264a"
+    }
+  }
+}

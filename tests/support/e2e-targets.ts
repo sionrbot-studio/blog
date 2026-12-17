@@ -102,7 +102,7 @@ export function directE2EConfig(
 
 export interface E2EManifest {
   mode: 'deterministic' | 'ai';
-  variant: 'default' | 'rendering' | 'configured-forms' | 'i18n';
+  variant: 'default' | 'rendering' | 'i18n';
   siteUrl: string;
   sourceSha: string;
   sourceDirty: boolean;
@@ -125,10 +125,7 @@ export function validateE2EManifest(input: unknown): E2EManifest {
     port! < 1024 ||
     port! > 65535 ||
     (mode !== 'deterministic' && mode !== 'ai') ||
-    (variant !== 'default' &&
-      variant !== 'rendering' &&
-      variant !== 'configured-forms' &&
-      variant !== 'i18n') ||
+    (variant !== 'default' && variant !== 'rendering' && variant !== 'i18n') ||
     (mode === 'ai' && variant !== 'rendering') ||
     typeof siteUrl !== 'string' ||
     !/^https?:\/\//.test(siteUrl) ||
