@@ -195,7 +195,7 @@ export default defineConfig({
       build: {
         command: 'astro build',
         cache: {
-          env: ['SITE_URL'],
+          env: ['SITE_URL', 'CONTENT_DIR'],
           input: [{ auto: true }, '!dist/**'],
           output: ['dist/**'],
         },

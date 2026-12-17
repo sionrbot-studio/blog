@@ -3,22 +3,22 @@ import { realpathSync } from 'node:fs';
 import { appendFile, readFile } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
-import {
-  classifyReleaseHeadBranch,
-  isBackMergeHeadBranch,
-  releaseVersionBranch,
-  type GatePullRequestEvent,
-} from './release-gate.ts';
 
-export type CiScope = 'full' | 'release-meta' | 'verified-promote';
+export const releaseVersionBranch = 'release-please--branches--main--components--sionrbot-blog';
+
+export type CiScope = 'full' | 'release-meta';
 
 export interface CiScopeDecision {
   readonly scope: CiScope;
   readonly reason: string;
 }
 
-export interface CiFastPathApi {
-  hasVerifiedMainMergeGroupCi(headSha: string): Promise<boolean>;
+export interface PullRequestScopeEvent {
+  pull_request?: {
+    number?: number;
+    base?: { ref?: string; sha?: string; repo?: { full_name?: string } };
+    head?: { ref?: string; sha?: string; repo?: { full_name?: string } };
+  };
 }
 
 const fullSha = /^[a-f0-9]{40}$/;
@@ -33,16 +33,6 @@ function git(cwd: string, ...args: string[]): string {
     timeout: 30_000,
     maxBuffer: 16 * 1024 * 1024,
   });
-}
-
-function isAncestor(cwd: string, ancestor: string, descendant: string): boolean {
-  try {
-    git(cwd, 'merge-base', '--is-ancestor', ancestor, descendant);
-    return true;
-  } catch (error) {
-    if ((error as { status?: number }).status === 1) return false;
-    throw error;
-  }
 }
 
 export function isReleaseMetaPackageDiff(
@@ -186,15 +176,13 @@ function verifyReleaseMetaChanges(
   };
 }
 
-export async function classifyCiScope(options: {
+export function classifyCiScope(options: {
   readonly cwd: string;
   readonly repository: string;
   readonly eventName: string | undefined;
-  readonly event: GatePullRequestEvent | null;
-  readonly api: CiFastPathApi;
-  readonly mainRef?: string;
-}): Promise<CiScopeDecision> {
-  const { cwd, repository, eventName, event, api, mainRef = 'refs/remotes/origin/main' } = options;
+  readonly event: PullRequestScopeEvent | null;
+}): CiScopeDecision {
+  const { cwd, repository, eventName, event } = options;
 
   if (eventName !== 'pull_request') {
     return { scope: 'full', reason: `event "${eventName ?? 'unknown'}" requires full CI` };
@@ -231,143 +219,38 @@ export async function classifyCiScope(options: {
     return { scope: 'full', reason: 'checkout HEAD does not match pull request merge commit' };
   }
 
-  const isReleaseVersionPr = baseRef === 'release' && headRef === releaseVersionBranch;
-  const isBackMergePr = baseRef === 'main' && isBackMergeHeadBranch(headRef);
-  if (isReleaseVersionPr || isBackMergePr) {
+  if (baseRef === 'main' && headRef === releaseVersionBranch) {
     const check = verifyReleaseMetaChanges(cwd, baseSha);
     return check.ok
       ? { scope: 'release-meta', reason: check.reason }
       : { scope: 'full', reason: `fallback to full: ${check.reason}` };
   }
 
-  const isPromotePr = baseRef === 'release' && classifyReleaseHeadBranch(headRef) === 'promote';
-  if (isPromotePr) {
-    let mergeTree: string;
-    let headTree: string;
-    try {
-      mergeTree = git(cwd, 'rev-parse', 'HEAD^{tree}').trim();
-      headTree = git(cwd, 'rev-parse', `${headSha}^{tree}`).trim();
-    } catch {
-      return { scope: 'full', reason: 'fallback to full: unable to resolve commit trees' };
-    }
-    if (!fullSha.test(mergeTree) || mergeTree !== headTree) {
-      return {
-        scope: 'full',
-        reason: 'fallback to full: promote merge tree differs from headSha tree',
-      };
-    }
-
-    let onMain = false;
-    try {
-      onMain = isAncestor(cwd, headSha, mainRef);
-    } catch {
-      return { scope: 'full', reason: 'fallback to full: unable to verify main ancestry' };
-    }
-    if (!onMain) {
-      return {
-        scope: 'full',
-        reason: `fallback to full: promote head ${headSha.slice(0, 7)} is not an ancestor of ${mainRef}`,
-      };
-    }
-
-    try {
-      const verified = await api.hasVerifiedMainMergeGroupCi(headSha);
-      if (verified) {
-        return {
-          scope: 'verified-promote',
-          reason: `promote tree matches main commit ${headSha.slice(0, 7)} verified by merge_group CI`,
-        };
-      }
-      return {
-        scope: 'full',
-        reason: `fallback to full: no successful merge_group CI run found for ${headSha.slice(0, 7)}`,
-      };
-    } catch (error) {
-      const msg = error instanceof Error ? error.message : String(error);
-      return {
-        scope: 'full',
-        reason: `fallback to full: unable to query merge_group CI status (${msg})`,
-      };
-    }
-  }
-
   return { scope: 'full', reason: `standard pull request (${headRef} -> ${baseRef})` };
-}
-
-export function ciFastPathApi(repository: string, token: string, fetcher = fetch): CiFastPathApi {
-  if (!/^[\w.-]+\/[\w.-]+$/.test(repository)) throw new Error('Invalid repository');
-
-  return {
-    async hasVerifiedMainMergeGroupCi(headSha: string): Promise<boolean> {
-      if (!fullSha.test(headSha)) return false;
-      const url = `https://api.github.com/repos/${repository}/actions/workflows/ci.yml/runs?head_sha=${headSha}&event=merge_group&status=completed&per_page=20`;
-      const response = await fetcher(url, {
-        method: 'GET',
-        headers: {
-          Authorization: `Bearer ${token}`,
-          Accept: 'application/vnd.github+json',
-          'X-GitHub-Api-Version': '2022-11-28',
-        },
-        signal: AbortSignal.timeout(30_000),
-      });
-      if (!response.ok) {
-        throw new Error(`GitHub GET workflow runs: ${response.status}`);
-      }
-      const payload = (await response.json()) as {
-        workflow_runs?: {
-          head_sha?: string;
-          head_branch?: string;
-          event?: string;
-          status?: string;
-          conclusion?: string;
-          path?: string;
-          head_repository?: { full_name?: string };
-        }[];
-      };
-      return (payload.workflow_runs ?? []).some(
-        (run) =>
-          run.head_sha === headSha &&
-          typeof run.head_branch === 'string' &&
-          run.head_branch.startsWith('gh-readonly-queue/main/') &&
-          run.event === 'merge_group' &&
-          run.status === 'completed' &&
-          run.conclusion === 'success' &&
-          run.path === '.github/workflows/ci.yml' &&
-          run.head_repository?.full_name === repository,
-      );
-    },
-  };
 }
 
 async function main(): Promise<void> {
   const {
     GITHUB_REPOSITORY: repository = '',
-    GITHUB_TOKEN: token = '',
     GITHUB_EVENT_PATH: eventPath,
     GITHUB_EVENT_NAME: eventName,
     GITHUB_OUTPUT: outputPath,
   } = process.env;
 
-  let event: GatePullRequestEvent | null = null;
+  let event: PullRequestScopeEvent | null = null;
   if (eventPath) {
     try {
-      event = JSON.parse(await readFile(eventPath, 'utf8')) as GatePullRequestEvent;
+      event = JSON.parse(await readFile(eventPath, 'utf8')) as PullRequestScopeEvent;
     } catch {
       event = null;
     }
   }
 
-  const api: CiFastPathApi =
-    repository && token
-      ? ciFastPathApi(repository, token)
-      : { hasVerifiedMainMergeGroupCi: async () => false };
-
-  const decision = await classifyCiScope({
+  const decision = classifyCiScope({
     cwd: process.cwd(),
     repository,
     eventName,
     event,
-    api,
   });
 
   const safeReason = decision.reason.replace(/[\r\n]+/g, ' ');

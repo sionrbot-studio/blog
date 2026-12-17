@@ -1,16 +1,21 @@
 ---
-import Content, { frontmatter } from '../content/pages/about.mdx';
+import { getEntry, render } from 'astro:content';
 import PageLayout from '../layouts/PageLayout.astro';
 import { useT } from '../i18n/t';
 
 const t = useT(Astro.currentLocale);
+const entry = await getEntry('pages', 'about');
+if (!entry) {
+  throw new Error('Missing required "about" entry in the pages content collection.');
+}
+const { Content, remarkPluginFrontmatter } = await render(entry);
 ---
 
 <PageLayout
   title={t.about}
-  description={frontmatter.description}
-  contentLang="en"
-  hasMath={frontmatter.hasMath}
+  description={entry.data.description}
+  contentLang={entry.data.lang}
+  hasMath={Boolean(remarkPluginFrontmatter.hasMath)}
 >
   <Content />
 </PageLayout>

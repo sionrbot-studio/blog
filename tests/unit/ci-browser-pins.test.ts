@@ -10,7 +10,6 @@ function readRepoFile(relativePath: string): string {
 
 const browserWorkflows = [
   '.github/workflows/ci.yml',
-  '.github/workflows/release.yml',
   '.github/workflows/e2e-ai.yml',
   '.github/workflows/update-snapshots.yml',
 ] as const;

@@ -1,0 +1,248 @@
+name: Deploy site
+run-name: deploy code=${{ inputs.code_ref || github.event.client_payload.code_ref || 'latest' }} content=${{ inputs.content_ref || github.event.client_payload.content_ref || 'main' }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      code_ref:
+        description: "Code ref to assemble: 'latest' (latest stable Release tag), a tag (e.g. v1.14.0), or 'main'"
+        required: false
+        default: latest
+        type: string
+      content_ref:
+        description: Content repository branch, tag, or commit SHA
+        required: false
+        default: main
+        type: string
+      reason:
+        description: Optional deployment note for audit log
+        required: false
+        default: ''
+        type: string
+  repository_dispatch:
+    types: [content-publish]
+
+permissions:
+  contents: read
+
+# Shared with rollback.yml so deployments and rollbacks never race.
+concurrency:
+  group: release-production
+  cancel-in-progress: false
+
+env:
+  SITE_URL: https://sionrbot.xyz/
+  CF_SEND_TELEMETRY: 'false'
+
+jobs:
+  resolve:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      code-label: ${{ steps.resolve_refs.outputs.code-label }}
+      code-sha: ${{ steps.resolve_refs.outputs.code-sha }}
+      content-repo: ${{ steps.resolve_refs.outputs.content-repo }}
+      content-ref: ${{ steps.resolve_refs.outputs.content-ref }}
+      reason: ${{ steps.resolve_refs.outputs.reason }}
+    steps:
+      - id: resolve_refs
+        name: Resolve immutable code baseline and content target
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REQUESTED_CODE_REF: ${{ inputs.code_ref || github.event.client_payload.code_ref || 'latest' }}
+          REQUESTED_CONTENT_REF: ${{ inputs.content_ref || github.event.client_payload.content_ref || 'main' }}
+          REQUESTED_REASON: ${{ inputs.reason || github.event.client_payload.reason || '' }}
+          CONFIGURED_CONTENT_REPO: ${{ vars.CONTENT_REPO || 'sionrbot-studio/content' }}
+        run: |
+          set -euo pipefail
+          code_ref="$REQUESTED_CODE_REF"
+          content_ref="$REQUESTED_CONTENT_REF"
+          content_repo="$CONFIGURED_CONTENT_REPO"
+
+          if ! [[ "$content_repo" =~ ^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$ ]]; then
+            echo "::error::Invalid CONTENT_REPO value: $content_repo"
+            exit 1
+          fi
+          if ! [[ "$content_ref" =~ ^[A-Za-z0-9._/-]+$ ]] || [[ "$content_ref" == *".."* ]]; then
+            echo "::error::Invalid content_ref value: $content_ref"
+            exit 1
+          fi
+
+          if [[ "$code_ref" == "latest" ]]; then
+            latest_json="$(gh api "repos/${GITHUB_REPOSITORY}/releases/latest")"
+            code_label="$(jq -r 'if (.draft | not) and (.prerelease | not) then .tag_name else empty end' <<< "$latest_json")"
+            if [[ -z "$code_label" ]]; then
+              echo '::error::Could not resolve a public stable GitHub Release for code_ref=latest.'
+              exit 1
+            fi
+            code_sha="$(gh api "repos/${GITHUB_REPOSITORY}/commits/${code_label}" --jq '.sha')"
+          elif [[ "$code_ref" == "main" ]]; then
+            code_label="main"
+            code_sha="$(gh api "repos/${GITHUB_REPOSITORY}/commits/main" --jq '.sha')"
+          elif [[ "$code_ref" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+            code_label="$code_ref"
+            code_sha="$(gh api "repos/${GITHUB_REPOSITORY}/commits/${code_label}" --jq '.sha')"
+          elif [[ "$code_ref" =~ ^[a-f0-9]{40}$ ]]; then
+            code_label="${code_ref:0:7}"
+            code_sha="$code_ref"
+          else
+            echo "::error::Unsupported code_ref '$code_ref'. Use 'latest', 'main', a vX.Y.Z tag, or a 40-char SHA."
+            exit 1
+          fi
+
+          if ! [[ "$code_sha" =~ ^[a-f0-9]{40}$ ]]; then
+            echo "::error::Resolved code SHA is invalid: $code_sha"
+            exit 1
+          fi
+
+          safe_reason="$(printf '%s' "$REQUESTED_REASON" | tr '\r\n' '  ')"
+          {
+            echo "code-label=${code_label}"
+            echo "code-sha=${code_sha}"
+            echo "content-repo=${content_repo}"
+            echo "content-ref=${content_ref}"
+            echo "reason=${safe_reason}"
+          } >> "$GITHUB_OUTPUT"
+
+  build_site:
+    needs: [resolve]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    outputs:
+      content-sha: ${{ steps.content_meta.outputs.sha }}
+      workers-artifact: ${{ steps.workers_upload.outputs.artifact-id }}
+    steps:
+      - id: checkout_code
+        name: Checkout resolved code baseline
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.resolve.outputs.code-sha }}
+          persist-credentials: false
+      - id: checkout_content
+        name: Checkout standalone content repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ needs.resolve.outputs.content-repo }}
+          ref: ${{ needs.resolve.outputs.content-ref }}
+          path: .content-src
+          token: ${{ secrets.CONTENT_REPO_TOKEN || github.token }}
+          persist-credentials: false
+      - id: content_meta
+        name: Record resolved content commit SHA
+        shell: bash
+        run: |
+          sha="$(git -C .content-src rev-parse HEAD)"
+          if ! [[ "$sha" =~ ^[a-f0-9]{40}$ ]]; then
+            echo "::error::Invalid resolved content SHA: $sha"
+            exit 1
+          fi
+          echo "sha=${sha}" >> "$GITHUB_OUTPUT"
+      - id: setup_vp
+        uses: voidzero-dev/setup-vp@12ac3887d08942687c0a9b09c59b320aacd7bf11 # v1.22.1
+        with:
+          cache: true
+          cache-toolchain: true
+      - id: check_content
+        name: Validate content collection schema, assets, and internal links
+        run: node scripts/content.ts check --dir "$PWD/.content-src"
+      - id: production_build
+        name: Build site with injected content and prepare Workers artifact
+        env:
+          SITE_URL: https://sionrbot.xyz/
+        run: |
+          CONTENT_DIR="$PWD/.content-src" vp run --no-cache build
+          node scripts/check-production-output.ts dist "$SITE_URL"
+          vp run links:check:ci
+          rm -rf .cloudflare/output
+          vp exec cf deploy ./dist --dry-run
+          test -d .cloudflare/output/v1
+          vp exec cf deploy --prebuilt --dry-run
+      - id: workers_upload
+        name: Upload prebuilt Cloudflare Workers artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: site-workers-prebuilt-${{ github.run_id }}-${{ github.run_attempt }}
+          path: .cloudflare/output/v1/
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 1
+
+  deploy_workers:
+    needs: [resolve, build_site]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment:
+      name: cloudflare-workers
+      url: https://sionrbot.xyz/
+    outputs:
+      deploy-tag: ${{ steps.workers_deploy.outputs.tag }}
+    steps:
+      - id: checkout_code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.resolve.outputs.code-sha }}
+          persist-credentials: false
+      - id: setup_vp
+        uses: voidzero-dev/setup-vp@12ac3887d08942687c0a9b09c59b320aacd7bf11 # v1.22.1
+        with:
+          cache: true
+          cache-toolchain: true
+      - id: download_workers
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.build_site.outputs.workers-artifact }}
+          path: .cloudflare/output/v1/
+      - id: workers_deploy
+        name: Deploy prebuilt site to Cloudflare Workers
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CODE_LABEL: ${{ needs.resolve.outputs.code-label }}
+          CODE_SHA: ${{ needs.resolve.outputs.code-sha }}
+          CONTENT_SHA: ${{ needs.build_site.outputs.content-sha }}
+          DEPLOY_REASON: ${{ needs.resolve.outputs.reason }}
+        run: |
+          : "${CLOUDFLARE_API_TOKEN:?Configure CLOUDFLARE_API_TOKEN for Workers deployment}"
+          : "${CLOUDFLARE_ACCOUNT_ID:?Configure CLOUDFLARE_ACCOUNT_ID for Workers deployment}"
+          DEPLOY_TAG="site-${CODE_LABEL}-${CONTENT_SHA:0:7}"
+          DEPLOY_MESSAGE="code=${CODE_LABEL} (${CODE_SHA:0:7}) content=${CONTENT_SHA:0:7} run=${GITHUB_RUN_ID}"
+          if [[ -n "$DEPLOY_REASON" ]]; then
+            DEPLOY_MESSAGE="${DEPLOY_MESSAGE} ${DEPLOY_REASON}"
+          fi
+          vp exec cf deploy --prebuilt --tag "$DEPLOY_TAG" --message "$DEPLOY_MESSAGE"
+          echo "tag=${DEPLOY_TAG}" >> "$GITHUB_OUTPUT"
+      - id: workers_smoke
+        name: Smoke-check live production URL and security headers
+        run: node scripts/smoke-site.ts --check-headers https://sionrbot.xyz/
+      - id: summary
+        if: ${{ always() }}
+        name: Write deployment summary
+        env:
+          CODE_LABEL: ${{ needs.resolve.outputs.code-label }}
+          CODE_SHA: ${{ needs.resolve.outputs.code-sha }}
+          CONTENT_REPO: ${{ needs.resolve.outputs.content-repo }}
+          CONTENT_SHA: ${{ needs.build_site.outputs.content-sha }}
+          DEPLOY_TAG: ${{ steps.workers_deploy.outputs.tag }}
+          DEPLOY_OUTCOME: ${{ steps.workers_deploy.outcome }}
+          SMOKE_OUTCOME: ${{ steps.workers_smoke.outcome }}
+          DEPLOY_REASON: ${{ needs.resolve.outputs.reason }}
+        run: |
+          {
+            echo "## Site deployment"
+            echo ""
+            echo "- Code baseline: \`${CODE_LABEL}\` (\`${CODE_SHA}\`)"
+            echo "- Content source: \`${CONTENT_REPO}@${CONTENT_SHA}\`"
+            echo "- Deploy tag: \`${DEPLOY_TAG:-none}\`"
+            echo "- Deployment: \`${DEPLOY_OUTCOME:-not run}\`"
+            echo "- Smoke (+headers): \`${SMOKE_OUTCOME:-not run}\`"
+            if [[ -n "$DEPLOY_REASON" ]]; then
+              echo "- Note: ${DEPLOY_REASON}"
+            fi
+            echo ""
+            echo "### Instant rollback"
+            echo ""
+            echo '```bash'
+            echo "gh workflow run rollback.yml -f version_ref=${DEPLOY_TAG:-<previous-deploy-tag-or-uuid>} -f reason=\"Describe incident\""
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"

@@ -13,7 +13,7 @@ const scriptBlock = workflow
   .join('\n');
 
 const sha = 'a'.repeat(40);
-const versionBranch = 'release-please--branches--release--components--sionrbot-blog';
+const versionBranch = 'release-please--branches--main--components--sionrbot-blog';
 
 async function runTitleScript(options: {
   eventName: 'pull_request' | 'merge_group';
@@ -69,46 +69,8 @@ async function runTitleScript(options: {
 }
 
 describe('PR title and Merge Queue policy', () => {
-  test('blocks back-merge PRs from entering the main squash merge queue', async () => {
-    for (const queued of [
-      {
-        headSha: sha,
-        number: 141,
-        title: 'chore(release): back-merge v1.10.2',
-        headRefName: 'release',
-      },
-      {
-        headSha: sha,
-        number: 142,
-        title: 'chore(release): back-merge conflict fix',
-        headRefName: 'back-merge/v1.10.2',
-      },
-      {
-        headSha: sha,
-        number: 143,
-        title: 'chore: back-merge release records',
-        headRefName: 'chore/sync',
-      },
-    ]) {
-      const { failures, info, graphql } = await runTitleScript({
-        eventName: 'merge_group',
-        queuedPrs: [queued],
-      });
-      expect(failures).toHaveLength(1);
-      expect(failures[0]).toContain('squash merge queue');
-      expect(graphql).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('mergeQueue'), {
-        owner: 'owner',
-        repo: 'blog',
-        after: null,
-      });
-      expect(info).toHaveBeenCalledExactlyOnceWith(
-        `Checking title of PR #${queued.number} for queue SHA ${sha}.`,
-      );
-    }
-  });
-
-  test('allows normal Conventional Commit PRs in the main merge queue', async () => {
-    const { failures, info, graphql } = await runTitleScript({
+  test('allows Conventional Commit PRs in the main merge queue and rejects non-conventional titles', async () => {
+    const valid = await runTitleScript({
       eventName: 'merge_group',
       queuedPrs: [
         {
@@ -119,28 +81,32 @@ describe('PR title and Merge Queue policy', () => {
         },
       ],
     });
-    expect(failures).toEqual([]);
-    expect(graphql).toHaveBeenCalledTimes(1);
-    expect(info).toHaveBeenCalledExactlyOnceWith(`Checking title of PR #150 for queue SHA ${sha}.`);
+    expect(valid.failures).toEqual([]);
+    expect(valid.graphql).toHaveBeenCalledTimes(1);
+    expect(valid.info).toHaveBeenCalledExactlyOnceWith(
+      `Checking title of PR #150 for queue SHA ${sha}.`,
+    );
+
+    const invalid = await runTitleScript({
+      eventName: 'merge_group',
+      queuedPrs: [
+        {
+          headSha: sha,
+          number: 151,
+          title: 'update readme',
+          headRefName: 'docs/readme',
+        },
+      ],
+    });
+    expect(invalid.failures).toHaveLength(1);
+    expect(invalid.failures[0]).toContain('Conventional Commit');
   });
 
-  test('enforces standardized titles for promote/*, content/*, version, and back-merge PRs', async () => {
+  test('enforces Conventional Commit titles on main and release-please version PR format', async () => {
     const valid = [
-      {
-        title: 'chore(release): promote search fix',
-        baseRef: 'release',
-        headRef: 'promote/search',
-      },
-      { title: 'content: publish new essay', baseRef: 'release', headRef: 'content/new-essay' },
-      { title: 'content(blog): update about page', baseRef: 'release', headRef: 'content/about' },
-      { title: 'chore(release): release 1.11.0', baseRef: 'release', headRef: versionBranch },
-      { title: 'fix(search): hotfix scroll lock', baseRef: 'release', headRef: 'hotfix/scroll' },
-      { title: 'chore(release): back-merge v1.11.0 records', baseRef: 'main', headRef: 'release' },
-      {
-        title: 'chore(release): back-merge v1.11.0 records',
-        baseRef: 'main',
-        headRef: 'back-merge/v1.11.0',
-      },
+      { title: 'feat: add content cli', baseRef: 'main', headRef: 'feat/content-cli' },
+      { title: 'fix(search): restore focus', baseRef: 'main', headRef: 'fix/search' },
+      { title: 'chore(release): release 1.14.0', baseRef: 'main', headRef: versionBranch },
     ];
     for (const pullRequest of valid) {
       const { failures, info, graphql } = await runTitleScript({
@@ -153,13 +119,9 @@ describe('PR title and Merge Queue policy', () => {
     }
 
     const invalid = [
-      { title: 'chore: promote search fix', baseRef: 'release', headRef: 'promote/search' },
-      { title: 'feat: promote search fix', baseRef: 'release', headRef: 'promote/search' },
-      { title: 'feat: add article', baseRef: 'release', headRef: 'content/new-essay' },
-      { title: 'content!: breaking article', baseRef: 'release', headRef: 'content/new-essay' },
-      { title: 'chore: release 1.11.0', baseRef: 'release', headRef: versionBranch },
-      { title: 'chore: back-merge v1.11.0', baseRef: 'main', headRef: 'release' },
-      { title: 'chore: back-merge v1.11.0', baseRef: 'main', headRef: 'back-merge/v1.11.0' },
+      { title: 'add content cli', baseRef: 'main', headRef: 'feat/content-cli' },
+      { title: 'chore: release 1.14.0', baseRef: 'main', headRef: versionBranch },
+      { title: 'feat: release 1.14.0', baseRef: 'main', headRef: versionBranch },
     ];
     for (const pullRequest of invalid) {
       const { failures, info, graphql } = await runTitleScript({

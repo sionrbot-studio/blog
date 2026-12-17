@@ -1,20 +1,18 @@
-name: Maintain release PR
+name: Maintain repository release
 
 on:
   push:
-    branches: [release]
+    branches: [main]
 
 permissions:
   contents: read
 
 concurrency:
-  group: release-pr-release
+  group: release-please-main
   cancel-in-progress: false
 
 jobs:
-  release-pr:
-    if: >-
-      !startsWith(github.event.head_commit.message, 'chore(release): release ')
+  release-please:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     environment:
@@ -23,13 +21,13 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: release
+          ref: main
           persist-credentials: false
       - uses: voidzero-dev/setup-vp@12ac3887d08942687c0a9b09c59b320aacd7bf11 # v1.22.1
         with:
           cache: true
           cache-toolchain: true
-      - name: Maintain version PR without publishing
-        run: node scripts/release.ts pr
+      - name: Sync repository version PR, Git tag, and changelog
+        run: node scripts/release.ts sync
         env:
           GITHUB_TOKEN: ${{ secrets.RELEASE_TOKEN }}
