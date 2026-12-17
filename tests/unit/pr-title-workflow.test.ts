@@ -106,6 +106,7 @@ describe('PR title and Merge Queue policy', () => {
     const valid = [
       { title: 'feat: add content cli', baseRef: 'main', headRef: 'feat/content-cli' },
       { title: 'fix(search): restore focus', baseRef: 'main', headRef: 'fix/search' },
+      { title: 'chore(main): release 1.14.0', baseRef: 'main', headRef: versionBranch },
       { title: 'chore(release): release 1.14.0', baseRef: 'main', headRef: versionBranch },
     ];
     for (const pullRequest of valid) {

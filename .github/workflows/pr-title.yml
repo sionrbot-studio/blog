@@ -77,6 +77,6 @@ jobs:
               core.setFailed('Use a Conventional Commit title, e.g. feat: add search or fix: correct dates.');
               return;
             }
-            if (baseRef === 'main' && headRef === versionBranch && !/^chore\(release\): release \d+\.\d+\.\d+/u.test(title)) {
-              core.setFailed('Version PRs into main must use title format "chore(release): release <version>".');
+            if (baseRef === 'main' && headRef === versionBranch && !/^chore\((?:main|release)\): release \d+\.\d+\.\d+/u.test(title)) {
+              core.setFailed('Version PRs into main must use title format "chore(main): release <version>" or "chore(release): release <version>".');
             }
