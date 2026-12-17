@@ -96,7 +96,7 @@ describe('CI consolidated preflight, 4-shard Lighthouse, and fail-closed gate co
     }
   });
 
-  test('stage_preflight consolidates release-gate, fast-path scope, quality, unit, audit, and conditional build', () => {
+  test('stage_preflight consolidates fast-path scope, quality, unit, audit, and conditional build', () => {
     const preflightJob = jobBlock(workflow, 'stage_preflight');
     expect(preflightJob).toContain(
       'permissions:\n      contents: read\n      actions: read\n      pull-requests: read',
@@ -105,10 +105,10 @@ describe('CI consolidated preflight, 4-shard Lighthouse, and fail-closed gate co
     expect(preflightJob).toContain(
       'dist-artifact: ci-dist-${{ github.run_id }}-${{ github.run_attempt }}',
     );
-    expect(preflightJob).toContain('run: node scripts/release-gate.ts');
+    expect(preflightJob).not.toContain('release-gate.ts');
     expect(preflightJob).toContain('run: node scripts/ci-fast-path.ts');
-    expect(preflightJob).toContain("github.base_ref == 'release'");
-    expect(preflightJob).toContain("startsWith(github.head_ref, 'back-merge/')");
+    expect(preflightJob).not.toContain("github.base_ref == 'release'");
+    expect(preflightJob).not.toContain("startsWith(github.head_ref, 'back-merge/')");
     expect(preflightJob).toContain('run: vp run --no-cache quality');
     expect(preflightJob).toContain('run: vp run verify:pins');
     expect(preflightJob).toContain('run: vp run --no-cache test:unit\n');
@@ -192,18 +192,18 @@ describe('CI consolidated preflight, 4-shard Lighthouse, and fail-closed gate co
     expect(lighthouseJob).toContain('path: .lighthouseci/');
   });
 
-  test('verify_preview skips release-mechanics PRs and verifies HTTP + browser on feature/content/hotfix PRs', () => {
+  test('verify_preview skips main release-please version PRs and verifies HTTP + browser on feature PRs', () => {
     const previewJob = jobBlock(workflow, 'verify_preview');
     expect(previewJob).toContain("needs.stage_preflight.outputs.scope == 'full'");
     expect(previewJob).toContain("github.event_name == 'pull_request'");
     expect(previewJob).toContain(
       'github.event.pull_request.head.repo.full_name == github.repository',
     );
-    expect(previewJob).toContain("startsWith(github.head_ref, 'promote/')");
     expect(previewJob).toContain(
-      "github.head_ref == 'release-please--branches--release--components--sionrbot-blog'",
+      "github.head_ref == 'release-please--branches--main--components--sionrbot-blog'",
     );
-    expect(previewJob).toContain("startsWith(github.head_ref, 'back-merge/')");
+    expect(previewJob).not.toContain("startsWith(github.head_ref, 'promote/')");
+    expect(previewJob).not.toContain("startsWith(github.head_ref, 'back-merge/')");
     expect(previewJob).toContain('permissions:\n      contents: read\n      pull-requests: write');
     expect(previewJob).toContain('name: ${{ needs.stage_preflight.outputs.dist-artifact }}');
     expect(previewJob).toContain('X-Robots-Tag: noindex');
@@ -262,12 +262,11 @@ describe('CI consolidated preflight, 4-shard Lighthouse, and fail-closed gate co
 
     expect(runGate(allSuccess, 'full', 'merge_group').status).toBe(0);
     expect(runGate(fastPathSkipped, 'release-meta', 'pull_request').status).toBe(0);
-    expect(runGate(fastPathSkipped, 'verified-promote', 'pull_request').status).toBe(0);
 
     // Fail closed on unexpected skip in full mode, fast-path on merge_group, failed stage, or invalid scope
     expect(runGate(fastPathSkipped, 'full', 'pull_request').status).toBe(1);
     expect(runGate(fastPathSkipped, 'release-meta', 'merge_group').status).toBe(1);
-    expect(runGate(fastPathSkipped, 'verified-promote', 'merge_group').status).toBe(1);
+    expect(runGate(fastPathSkipped, 'verified-promote', 'pull_request').status).toBe(1);
     expect(
       runGate({ ...allSuccess, verify_lighthouse: { result: 'failure' } }, 'full').status,
     ).toBe(1);
@@ -276,16 +275,16 @@ describe('CI consolidated preflight, 4-shard Lighthouse, and fail-closed gate co
 });
 
 describe('Supporting CI workflows', () => {
-  test('preview-cleanup deletes PR Previews on PR close, skips release-mechanics PRs, and tolerates missing previews', () => {
+  test('preview-cleanup deletes PR Previews on PR close, skips main release-please PRs, and tolerates missing previews', () => {
     expect(previewCleanupWorkflow).toContain('pull_request:\n    types: [closed]');
     expect(previewCleanupWorkflow).toContain(
       'github.event.pull_request.head.repo.full_name == github.repository',
     );
-    expect(previewCleanupWorkflow).toContain("startsWith(github.head_ref, 'promote/')");
     expect(previewCleanupWorkflow).toContain(
-      "github.head_ref == 'release-please--branches--release--components--sionrbot-blog'",
+      "github.head_ref == 'release-please--branches--main--components--sionrbot-blog'",
     );
-    expect(previewCleanupWorkflow).toContain("startsWith(github.head_ref, 'back-merge/')");
+    expect(previewCleanupWorkflow).not.toContain("startsWith(github.head_ref, 'promote/')");
+    expect(previewCleanupWorkflow).not.toContain("startsWith(github.head_ref, 'back-merge/')");
     expect(previewCleanupWorkflow).toContain(`uses: ${SETUP_VP_REF}`);
     expect(previewCleanupWorkflow).toContain(
       'vp exec cf previews delete "pr-${PR_NUMBER}" --worker sionrbot-blog --force',

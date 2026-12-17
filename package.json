@@ -17,6 +17,7 @@
     "dev": "astro dev",
     "preview": "astro preview",
     "astro": "astro",
+    "content": "node scripts/content.ts",
     "format": "vp fmt .",
     "audit": "vp pm audit --level high",
     "test:e2e": "node tests/support/run-e2e.ts deterministic",

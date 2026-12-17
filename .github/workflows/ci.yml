@@ -41,20 +41,9 @@ jobs:
         with:
           cache: true
           cache-toolchain: true
-      - name: Validate release branch or back-merge policy
-        if: >-
-          github.event_name == 'pull_request' &&
-          (github.base_ref == 'release' ||
-          (github.base_ref == 'main' &&
-          (github.head_ref == 'release' || startsWith(github.head_ref, 'back-merge/'))))
-        run: node scripts/release-gate.ts
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
       - id: scope
         name: Classify CI verification scope
         run: node scripts/ci-fast-path.ts
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
       - name: Run quality checks
         run: vp run --no-cache quality
       - name: Verify release toolchain pins
@@ -275,11 +264,8 @@ jobs:
       needs.stage_preflight.outputs.scope == 'full' &&
       github.event_name == 'pull_request' &&
       github.event.pull_request.head.repo.full_name == github.repository &&
-      !(github.base_ref == 'release' &&
-        (startsWith(github.head_ref, 'promote/') ||
-        github.head_ref == 'release-please--branches--release--components--sionrbot-blog')) &&
       !(github.base_ref == 'main' &&
-        (github.head_ref == 'release' || startsWith(github.head_ref, 'back-merge/')))
+        github.head_ref == 'release-please--branches--main--components--sionrbot-blog')
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -391,7 +377,7 @@ jobs:
           const scope = process.env.CI_SCOPE;
           const reason = process.env.CI_REASON || 'unspecified';
           const eventName = process.env.EVENT_NAME;
-          const validScopes = new Set(['full', 'release-meta', 'verified-promote']);
+          const validScopes = new Set(['full', 'release-meta']);
           const failures = [];
 
           if (jobs.stage_preflight?.result !== 'success') {
@@ -400,7 +386,7 @@ jobs:
           if (!validScopes.has(scope)) {
             failures.push(`invalid CI scope: ${JSON.stringify(scope)}`);
           }
-          const isFastPath = scope === 'release-meta' || scope === 'verified-promote';
+          const isFastPath = scope === 'release-meta';
           if (isFastPath && eventName !== 'pull_request') {
             failures.push(`fast-path scope "${scope}" is forbidden on event "${eventName}"`);
           }

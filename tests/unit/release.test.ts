@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { expect, test, vi } from 'vite-plus/test';
 import { DefaultChangelogNotes } from 'release-please/build/src/changelog-notes/default.js';
 import { Changelog } from 'release-please/build/src/updaters/changelog.js';
@@ -5,11 +6,16 @@ import { PackageJson } from 'release-please/build/src/updaters/node/package-json
 import { Version } from 'release-please/build/src/version.js';
 import {
   createFormattedPullRequests,
+  defaultReleaseBranch,
   parseReleaseOptions,
   setInitialRelease,
 } from '../../scripts/release';
 
 const sha = 'a'.repeat(40);
+const releasePleaseWorkflow = readFileSync(
+  new URL('../../.github/workflows/release-please.yml', import.meta.url),
+  'utf8',
+);
 
 test('only overrides the first version while the recorded version is 1.4.1', () => {
   for (const version of ['1.4.1', '1.5.0']) {
@@ -50,7 +56,7 @@ test('renders first-release notes without comparing against the inherited theme 
     {
       owner: 'sionrbot-studio',
       repository: 'blog',
-      targetBranch: 'release',
+      targetBranch: defaultReleaseBranch,
       version: manifest.repositoryConfig['.'].releaseAs!,
       currentTag: `v${manifest.repositoryConfig['.'].releaseAs}`,
       previousTag: previousVersion ? `v${previousVersion}` : undefined,
@@ -89,36 +95,23 @@ test('formats real release-please updates before creating the release PR', async
   expect(scan).toHaveBeenCalledTimes(1);
 });
 
-test('limits promotion previews to read-only check mode and safe promotion branch names', () => {
-  expect(parseReleaseOptions(['check', '--preview-branch', 'promote/2026-11-12'])).toMatchObject({
-    mode: 'check',
-    targetBranch: 'promote/2026-11-12',
-    previewBranch: 'promote/2026-11-12',
-  });
-  expect(parseReleaseOptions(['pr']).targetBranch).toBe('release');
-  expect(parseReleaseOptions(['check']).targetBranch).toBe('release');
-  for (const branch of [
-    '',
-    'main',
-    'release',
-    'promote/',
-    'promote/../main',
-    'promote/a//b',
-    'promote/a.lock',
-    'promote/a b',
-  ]) {
-    expect(() => parseReleaseOptions(['check', '--preview-branch', branch])).toThrow();
-  }
-  expect(() => parseReleaseOptions(['pr', '--preview-branch', 'promote/batch'])).toThrow();
-  expect(() =>
-    parseReleaseOptions([
-      'check',
-      '--preview-branch',
-      'promote/batch',
-      '--recover-from',
-      'v1.8.2',
-      '--release-as',
-      '1.8.4',
-    ]),
-  ).toThrow();
+test('targets main exclusively and only accepts sync, pr, or check modes', () => {
+  expect(parseReleaseOptions(['sync'])).toEqual({ mode: 'sync', targetBranch: 'main' });
+  expect(parseReleaseOptions(['pr'])).toEqual({ mode: 'pr', targetBranch: 'main' });
+  expect(parseReleaseOptions(['check'])).toEqual({ mode: 'check', targetBranch: 'main' });
+  expect(() => parseReleaseOptions([])).toThrow();
+  expect(() => parseReleaseOptions(['publish'])).toThrow();
+  expect(() => parseReleaseOptions(['sync', 'extra'])).toThrow();
+  expect(() => parseReleaseOptions(['check', '--preview-branch', 'promote/batch'])).toThrow();
+});
+
+test('release-please.yml runs on main for repository tags and changelog without deploying the site', () => {
+  expect(releasePleaseWorkflow).toContain('on:\n  push:\n    branches: [main]');
+  expect(releasePleaseWorkflow).toContain('group: release-please-main');
+  expect(releasePleaseWorkflow).toContain('ref: main');
+  expect(releasePleaseWorkflow).toContain('run: node scripts/release.ts sync');
+  expect(releasePleaseWorkflow).toContain('GITHUB_TOKEN: ${{ secrets.RELEASE_TOKEN }}');
+  expect(releasePleaseWorkflow).not.toContain('branches: [release]');
+  expect(releasePleaseWorkflow).not.toContain('cf deploy');
+  expect(releasePleaseWorkflow).not.toContain('CLOUDFLARE_API_TOKEN');
 });

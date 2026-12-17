@@ -2,6 +2,10 @@
 
 Astro 7 + Tailwind CSS v4 + Vite+ static blog.
 
+- Repository maintains a single `main` branch. `release-please.yml` manages repository tags, GitHub Releases, and `CHANGELOG.md` on `main` without deploying the site.
+- Production articles (`blog/`) and `pages/about.mdx` live in the standalone content repository (`../sionrbot-content` locally, `sionrbot-studio/content` remotely) and are injected at build time via `CONTENT_DIR`. `src/content/` keeps minimal fixture content for local dev, build contracts, Lighthouse, and E2E verification.
+- Manage the standalone content collection with `vp run content <init|list|status|new|check|unpublish|republish|delete|publish>`.
+- Production site assembly runs via `.github/workflows/deploy-site.yml` (default `code_ref=latest` stable release tag + `content_ref=main`).
 - Use `vp run dev|build|preview` for Astro scripts (plain `vp dev|build|preview` runs Vite without Astro).
 - Run `vp run check` first on a fresh checkout to generate Astro content types.
 - Required gate (build-centered, no duplicate Oxlint): `vp run quality && vp run test:unit && vp run test:unit:tz && vp run build && vp run test:build:ci && vp run links:check:ci && vp run lighthouse:ci && vp run audit`.

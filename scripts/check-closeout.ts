@@ -37,7 +37,7 @@ export function repositoryReady(snapshot: {
   );
 }
 
-export interface ReleaseRun {
+export interface DeployRun {
   id: number;
   run_attempt: number;
   path: string;
@@ -50,7 +50,7 @@ export interface ReleaseRun {
   html_url: string;
 }
 
-export interface ReleaseJob {
+export interface DeployJob {
   name: string;
   status: string;
   conclusion: string | null;
@@ -58,21 +58,18 @@ export interface ReleaseJob {
   steps?: { name: string; status: string; conclusion: string | null }[];
 }
 
-// The workflow run's head_sha identifies its execution ref, not dispatch input.
-// The controlled run-name records the requested candidate; jobs establish whether
-// admission, validation, deployment and smoke actually accepted that request.
-export function releaseRunSnapshot(run: ReleaseRun, jobs: ReleaseJob[]) {
-  const identity = /^(software|content) ([a-f0-9]{40})$/.exec(run.display_title);
+export function deployRunSnapshot(run: DeployRun, jobs: DeployJob[]) {
+  const identity = /^deploy code=([^\s]+) content=([^\s]+)$/.exec(run.display_title);
   if (
-    run.path.split('@')[0] !== '.github/workflows/release.yml' ||
+    run.path.split('@')[0] !== '.github/workflows/deploy-site.yml' ||
     !identity ||
     !Number.isSafeInteger(run.run_attempt) ||
     run.run_attempt < 1 ||
-    (identity[1] === 'content'
-      ? run.event !== 'workflow_dispatch' || run.head_branch !== 'release'
-      : run.event !== 'push' || run.head_branch !== 'release')
-  )
-    throw new Error('Expected a fixed software/content release workflow run');
+    !['workflow_dispatch', 'repository_dispatch'].includes(run.event) ||
+    run.head_branch !== 'main'
+  ) {
+    throw new Error('Expected a site deployment workflow run on main');
+  }
   const job = (name: string) => {
     const matches = jobs.filter((entry) => entry.name === name);
     if (matches.length > 1) throw new Error(`Ambiguous ${name} job in current attempt`);
@@ -80,45 +77,16 @@ export function releaseRunSnapshot(run: ReleaseRun, jobs: ReleaseJob[]) {
   };
   return {
     run,
-    candidate: { kind: identity[1], sha: identity[2], identitySource: 'workflow run-name' },
+    target: {
+      codeRef: identity[1]!,
+      contentRef: identity[2]!,
+      identitySource: 'workflow run-name',
+    },
     executionSha: run.head_sha,
-    preparation: job('prepare'),
+    build: job('build_site'),
     workers: job('deploy_workers'),
     jobs,
   };
-}
-
-export interface BranchDivergence {
-  mainAheadOfRelease: number;
-  releaseAheadOfMain: number;
-}
-
-export function readBranchDivergence(cwd?: string): BranchDivergence | null {
-  const exec = (args: string[]) =>
-    execFileSync('git', args, {
-      cwd,
-      encoding: 'utf8',
-      env: { ...process.env, GIT_OPTIONAL_LOCKS: '0' },
-      stdio: ['ignore', 'pipe', 'pipe'],
-      timeout: 30_000,
-    }).trim();
-  for (const ref of ['refs/heads/main', 'refs/heads/release']) {
-    try {
-      exec(['rev-parse', '--verify', '--quiet', ref]);
-    } catch {
-      return null;
-    }
-  }
-  const [ahead, behind] = exec([
-    'rev-list',
-    '--left-right',
-    '--count',
-    'refs/heads/main...refs/heads/release',
-  ])
-    .split(/\s+/)
-    .map((value) => Number.parseInt(value, 10));
-  if (!Number.isSafeInteger(ahead) || !Number.isSafeInteger(behind)) return null;
-  return { mainAheadOfRelease: ahead!, releaseAheadOfMain: behind! };
 }
 
 function run(command: string, args: string[]): string {
@@ -157,7 +125,6 @@ function main(): void {
   if (remote.startsWith('-') || base.startsWith('-')) throw new Error('Invalid remote or base');
   run('git', ['check-ref-format', `refs/heads/${base}`]);
   const remoteUrl = run('git', ['remote', 'get-url', remote]);
-  // Bind GitHub reads to the selected remote, not gh's possibly different default repository.
   const match =
     /^(?:https:\/\/github\.com\/|git@github\.com:|ssh:\/\/git@github\.com\/)([^/]+\/[^/]+?)\/?$/.exec(
       remoteUrl,
@@ -202,8 +169,6 @@ function main(): void {
     'refs/heads/',
   ]);
   const remoteBranches = run('git', ['ls-remote', '--heads', remote]);
-  // PR checks belong to the PR head; release/deploy runs may have another execution SHA.
-  // Keep these observations separate instead of requiring post-merge CI reruns.
   const runsByCommit = new Map<string, unknown>();
   const workflowRunsFor = (sha: string) => {
     if (!runsByCommit.has(sha)) {
@@ -230,13 +195,10 @@ function main(): void {
   const workflowRuns = workflowRunsFor(remoteBefore);
   const prWorkflowRuns = pr ? workflowRunsFor(pr.headRefOid) : [];
   const mergeWorkflowRuns = pr?.mergeCommit ? workflowRunsFor(pr.mergeCommit.oid) : [];
-  let releaseRun: ReturnType<typeof releaseRunSnapshot> | null = null;
-  let candidateOnBase = false;
+  let deployRun: ReturnType<typeof deployRunSnapshot> | null = null;
   if (values.run) {
     const readRun = () =>
-      JSON.parse(
-        run('gh', ['api', `repos/${repository}/actions/runs/${values.run}`]),
-      ) as ReleaseRun;
+      JSON.parse(run('gh', ['api', `repos/${repository}/actions/runs/${values.run}`])) as DeployRun;
     const selected = readRun();
     const pages = JSON.parse(
       run('gh', [
@@ -245,20 +207,14 @@ function main(): void {
         '--slurp',
         `repos/${repository}/actions/runs/${values.run}/attempts/${selected.run_attempt}/jobs?per_page=100`,
       ]),
-    ) as { jobs: ReleaseJob[] }[];
-    releaseRun = releaseRunSnapshot(
+    ) as { jobs: DeployJob[] }[];
+    deployRun = deployRunSnapshot(
       selected,
       pages.flatMap((page) => page.jobs),
     );
     const after = readRun();
     if (after.run_attempt !== selected.run_attempt)
       throw new Error('Workflow attempt changed while reading jobs; repeat the snapshot');
-    try {
-      run('git', ['merge-base', '--is-ancestor', releaseRun.candidate.sha!, localBase]);
-      candidateOnBase = true;
-    } catch (error) {
-      if ((error as { status?: number }).status !== 1) throw error;
-    }
   }
   let expectedAncestorOnBase: boolean | null = null;
   if (expectedAncestor !== undefined) {
@@ -270,7 +226,6 @@ function main(): void {
       expectedAncestorOnBase = false;
     }
   }
-  const branchDivergence = readBranchDivergence();
   const localBaseAfter = run('git', ['rev-parse', '--verify', `refs/heads/${base}`]);
   const branchAfter = run('git', ['branch', '--show-current']);
   const changesAfter = run('git', ['status', '--porcelain=v1', '--untracked-files=all']);
@@ -296,14 +251,12 @@ function main(): void {
     mergeOnBase,
     expectedAncestor: expectedAncestor ?? null,
     expectedAncestorOnBase,
-    branchDivergence,
     branches,
     remoteBranches,
     workflowRuns,
     prWorkflowRuns,
     mergeWorkflowRuns,
-    releaseRun,
-    candidateOnBase,
+    deployRun,
   };
   const ready = pr
     ? repositoryReady({ ...snapshot, pr })
@@ -312,7 +265,6 @@ function main(): void {
       branch === base &&
       localBase === remoteBefore &&
       remoteBefore === remoteAfter &&
-      candidateOnBase &&
       expectedAncestorOnBase !== false;
   console.log(
     JSON.stringify(
@@ -320,7 +272,7 @@ function main(): void {
         ...snapshot,
         repositoryReady: ready,
         scope:
-          'Repository snapshot only; exit 0 does not certify deployment. Review PR-head checks when applicable, fixed candidate admission, software publication when applicable, and each target deployment/smoke separately. The selected run includes current-attempt jobs and steps; absent jobs are not success. Its run-name records requested source, not admission success. Commit queries are limited to 100 runs and cannot discover dispatch inputs; use --run for content deployment. Main pushes do not rerun verify.',
+          'Repository snapshot only; exit 0 does not certify deployment. Review PR checks, build_site, and deploy_workers smoke steps separately.',
       },
       null,
       2,

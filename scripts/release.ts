@@ -1,10 +1,10 @@
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
-import { formatReleaseFile } from './release-format.ts';
-import { prepareReleaseManifest } from './release-recovery.ts';
-import { fixedReleaseApi } from './release-fixed.ts';
-export { formatReleaseFile } from './release-format.ts';
 import { GitHub, Manifest, type ReleasePullRequest } from 'release-please';
+import { formatReleaseFile } from './release-format.ts';
+export { formatReleaseFile } from './release-format.ts';
+
+export const defaultReleaseBranch = 'main';
 
 export function setInitialRelease(manifest: {
   releasedVersions: Record<string, { toString(): string }>;
@@ -41,93 +41,74 @@ export async function createFormattedPullRequests<
   return manifest.createPullRequests();
 }
 
-export function parseReleaseOptions(args: string[]) {
-  const { values, positionals } = parseArgs({
+export type ReleaseMode = 'sync' | 'pr' | 'check';
+
+export function parseReleaseOptions(args: string[]): { mode: ReleaseMode; targetBranch: string } {
+  const { positionals } = parseArgs({
     args,
     allowPositionals: true,
-    options: {
-      'recover-from': { type: 'string' },
-      'release-as': { type: 'string' },
-      'preview-branch': { type: 'string' },
-    },
+    options: {},
   });
   const [mode] = positionals;
-  if (
-    positionals.length !== 1 ||
-    Boolean(values['recover-from']) !== Boolean(values['release-as'])
-  ) {
-    throw new Error(
-      'Use <pr|check> with both --recover-from <tag> and --release-as <version>, or neither',
-    );
+  if (positionals.length !== 1 || !['sync', 'pr', 'check'].includes(mode ?? '')) {
+    throw new Error('Usage: node scripts/release.ts <sync|pr|check>');
   }
-  const recovery =
-    values['recover-from'] && values['release-as']
-      ? { from: values['recover-from'], releaseAs: values['release-as'] }
-      : undefined;
-  if (!['pr', 'check'].includes(mode ?? '')) {
-    throw new Error('Usage: node scripts/release.ts <pr|check>');
-  }
-  const previewBranch = values['preview-branch'];
-  if (
-    previewBranch !== undefined &&
-    (mode !== 'check' ||
-      recovery ||
-      !/^promote\/[A-Za-z0-9][A-Za-z0-9_-]*(?:\/[A-Za-z0-9][A-Za-z0-9_-]*)*$/.test(previewBranch))
-  ) {
-    throw new Error(
-      '--preview-branch requires check, a promote/<name> branch, and no recovery options',
-    );
-  }
-  return { mode, recovery, targetBranch: previewBranch ?? 'release', previewBranch };
+  return { mode: mode as ReleaseMode, targetBranch: defaultReleaseBranch };
 }
 
 async function main(): Promise<void> {
-  const { mode, recovery, targetBranch, previewBranch } = parseReleaseOptions(
-    process.argv.slice(2),
-  );
+  const { mode, targetBranch } = parseReleaseOptions(process.argv.slice(2));
   const token = process.env.GITHUB_TOKEN;
   const repository = process.env.GITHUB_REPOSITORY;
   if (!token || !repository) throw new Error('GITHUB_TOKEN and GITHUB_REPOSITORY are required');
   if (!/^[\w.-]+\/[\w.-]+$/.test(repository)) throw new Error('Invalid GITHUB_REPOSITORY');
   const [owner, repo] = repository.split('/');
   const github = await GitHub.create({ owner, repo, token });
-  // Maintain version PRs without automatic conversation messages.
+  // Maintain version PRs and repository tags without noisy automatic PR comments.
   github.commentOnIssue = async () => '';
   const manifest = await Manifest.fromManifest(github, targetBranch);
-  if (
-    !(await prepareReleaseManifest(github, manifest, fixedReleaseApi(repository, token), recovery))
-  ) {
-    console.log('A merged release candidate remains pending; version PR maintenance is unchanged.');
+  setInitialRelease(manifest);
+
+  if (mode === 'sync') {
+    const releases = await manifest.createReleases();
+    const published = releases.filter((entry) => entry !== undefined);
+    if (published.length > 0) {
+      console.log(
+        `Published repository release(s): ${published.map((entry) => entry.tagName).join(', ')}`,
+      );
+    }
+    await createFormattedPullRequests(manifest);
     return;
   }
-  setInitialRelease(manifest);
-  if (mode === 'pr') await createFormattedPullRequests(manifest);
-  else {
-    const pullRequests = await manifest.buildPullRequests();
-    const releases = await manifest.buildReleases();
-    console.log(
-      JSON.stringify(
-        {
-          targetBranch,
-          preview: previewBranch !== undefined,
-          pullRequests: pullRequests.map((pullRequest) => ({
-            title: pullRequest.title.toString(),
-            version: pullRequest.version?.toString(),
-            notes: pullRequest.body.toString(),
-          })),
-          releases: releases.map((release) => ({
-            title: release.name,
-            version: release.tag.version.toString(),
-            tag: release.tag.toString(),
-            sha: release.sha,
-            notes: release.notes,
-          })),
-        },
-        null,
-        2,
-      ),
-    );
+
+  if (mode === 'pr') {
+    await createFormattedPullRequests(manifest);
+    return;
   }
+
+  const pullRequests = await manifest.buildPullRequests();
+  const releases = await manifest.buildReleases();
+  console.log(
+    JSON.stringify(
+      {
+        targetBranch,
+        pullRequests: pullRequests.map((pullRequest) => ({
+          title: pullRequest.title.toString(),
+          version: pullRequest.version?.toString(),
+          notes: pullRequest.body.toString(),
+        })),
+        releases: releases.map((release) => ({
+          title: release.name,
+          version: release.tag.version.toString(),
+          tag: release.tag.toString(),
+          sha: release.sha,
+          notes: release.notes,
+        })),
+      },
+      null,
+      2,
+    ),
+  );
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

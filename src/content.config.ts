@@ -1,35 +1,35 @@
 import { defineCollection } from 'astro:content';
-import { glob } from 'astro/loaders';
-import { z } from 'astro/zod';
+import { glob, type Loader } from 'astro/loaders';
+import {
+  createBlogFrontmatterSchema,
+  pageFrontmatterSchema,
+  resolveContentPaths,
+} from './content-schema';
+
+function contentGlobLoader(base: string): Loader {
+  const inner = glob({ base, pattern: '**/*.{md,mdx}' });
+  return {
+    name: inner.name,
+    load: async (context) => {
+      if (context.meta.get('contentBase') !== base) {
+        context.store.clear();
+        context.meta.set('contentBase', base);
+      }
+      await inner.load(context);
+    },
+  };
+}
+
+const contentPaths = resolveContentPaths();
 
 const blog = defineCollection({
-  loader: glob({ base: './src/content/blog', pattern: '**/*.{md,mdx}' }),
-  schema: ({ image }) =>
-    z
-      .object({
-        title: z.string(),
-        lang: z
-          .string()
-          .refine((value) => {
-            try {
-              return Intl.getCanonicalLocales(value).length === 1;
-            } catch {
-              return false;
-            }
-          }, 'lang must be a valid BCP 47 language tag')
-          .default('en'),
-        description: z.string().max(160),
-        pubDate: z.coerce.date(),
-        updatedDate: z.coerce.date().optional(),
-        heroImage: image().optional(),
-        heroAlt: z.string().optional(),
-        tags: z.array(z.string()).default([]),
-        draft: z.boolean().default(false),
-      })
-      .refine((d) => !d.heroImage || d.heroAlt, {
-        message: 'heroAlt is required when heroImage is set',
-        path: ['heroAlt'],
-      }),
+  loader: contentGlobLoader(contentPaths.blogDir),
+  schema: ({ image }) => createBlogFrontmatterSchema(image()),
 });
 
-export const collections = { blog };
+const pages = defineCollection({
+  loader: contentGlobLoader(contentPaths.pagesDir),
+  schema: pageFrontmatterSchema,
+});
+
+export const collections = { blog, pages };

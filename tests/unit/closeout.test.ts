@@ -1,14 +1,9 @@
-import { execFileSync } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { afterEach, describe, expect, test } from 'vite-plus/test';
+import { describe, expect, test } from 'vite-plus/test';
 import {
-  readBranchDivergence,
+  deployRunSnapshot,
   repositoryReady,
-  releaseRunSnapshot,
-  type ReleaseRun,
-  type ReleaseJob,
+  type DeployJob,
+  type DeployRun,
 } from '../../scripts/check-closeout';
 
 const ready = {
@@ -16,9 +11,9 @@ const ready = {
   localStable: true,
   branch: 'main',
   base: 'main',
-  localBase: 'release-sha',
-  remoteBefore: 'release-sha',
-  remoteAfter: 'release-sha',
+  localBase: 'main-sha',
+  remoteBefore: 'main-sha',
+  remoteAfter: 'main-sha',
   mergeOnBase: true,
   pr: {
     number: 39,
@@ -32,7 +27,7 @@ const ready = {
 };
 
 describe('closeout repository snapshot', () => {
-  test('accepts a squash merge followed by a synchronized release commit', () => {
+  test('accepts a synchronized main branch with a merged PR', () => {
     expect(repositoryReady(ready)).toBe(true);
   });
   test.each([
@@ -54,21 +49,20 @@ describe('closeout repository snapshot', () => {
   });
 });
 
-const candidateSha = 'a'.repeat(40);
 const executionSha = 'b'.repeat(40);
-const contentRun: ReleaseRun = {
+const deployRun: DeployRun = {
   id: 123,
   run_attempt: 2,
-  path: '.github/workflows/release.yml',
+  path: '.github/workflows/deploy-site.yml',
   event: 'workflow_dispatch',
-  display_title: `content ${candidateSha}`,
+  display_title: 'deploy code=v1.13.0 content=main',
   head_sha: executionSha,
-  head_branch: 'release',
+  head_branch: 'main',
   status: 'completed',
   conclusion: 'failure',
   html_url: 'https://github.com/owner/repo/actions/runs/123',
 };
-const targetJob = (name: string, conclusion: string): ReleaseJob => ({
+const targetJob = (name: string, conclusion: string): DeployJob => ({
   name,
   status: 'completed',
   conclusion,
@@ -79,100 +73,44 @@ const targetJob = (name: string, conclusion: string): ReleaseJob => ({
   ],
 });
 
-describe('explicit release run snapshot', () => {
-  test('separates dispatch candidate from workflow execution source and preserves Workers smoke evidence', () => {
-    const jobs = [targetJob('prepare', 'success'), targetJob('deploy_workers', 'failure')];
-    const snapshot = releaseRunSnapshot(contentRun, jobs);
-    expect(snapshot.candidate).toEqual({
-      kind: 'content',
-      sha: candidateSha,
+describe('site deployment run snapshot', () => {
+  test('extracts code and content refs from deploy-site.yml run-name and preserves job evidence', () => {
+    const jobs = [targetJob('build_site', 'success'), targetJob('deploy_workers', 'failure')];
+    const snapshot = deployRunSnapshot(deployRun, jobs);
+    expect(snapshot.target).toEqual({
+      codeRef: 'v1.13.0',
+      contentRef: 'main',
       identitySource: 'workflow run-name',
     });
     expect(snapshot.executionSha).toBe(executionSha);
-    expect(snapshot.preparation?.conclusion).toBe('success');
+    expect(snapshot.build?.conclusion).toBe('success');
     expect(snapshot.workers?.steps?.[1]?.conclusion).toBe('failure');
-    expect('pages' in snapshot).toBe(false);
-    expect('mirror' in snapshot).toBe(false);
     expect(snapshot.run.run_attempt).toBe(2);
   });
 
-  test('does not turn missing or skipped target jobs into success', () => {
-    const snapshot = releaseRunSnapshot(contentRun, [targetJob('deploy_workers', 'skipped')]);
-    expect(snapshot.preparation).toBeNull();
-    expect(snapshot.workers?.conclusion).toBe('skipped');
-  });
-
-  test('accepts fixed software identity on push to release', () => {
-    const snapshot = releaseRunSnapshot(
-      { ...contentRun, event: 'push', display_title: `software ${candidateSha}` },
-      [],
-    );
-    expect(snapshot.candidate.kind).toBe('software');
-    expect(snapshot.candidate.sha).toBe(candidateSha);
+  test('accepts repository_dispatch deployments on main', () => {
+    const snapshot = deployRunSnapshot({ ...deployRun, event: 'repository_dispatch' }, []);
+    expect(snapshot.target.codeRef).toBe('v1.13.0');
+    expect(snapshot.build).toBeNull();
+    expect(snapshot.workers).toBeNull();
   });
 
   test.each([
     { path: '.github/workflows/ci.yml' },
-    { display_title: 'content main' },
-    { display_title: `software ${candidateSha}` },
-    { head_branch: 'main' },
+    { display_title: 'invalid title' },
+    { head_branch: 'release' },
     { event: 'push' },
-    { event: 'pull_request', display_title: `software ${candidateSha}` },
     { run_attempt: 0 },
-  ])('rejects an unrecognized or mismatched run identity %j', (change) => {
-    expect(() => releaseRunSnapshot({ ...contentRun, ...change }, [])).toThrow();
+  ])('rejects an unrecognized or mismatched deploy run %j', (change) => {
+    expect(() => deployRunSnapshot({ ...deployRun, ...change }, [])).toThrow();
   });
 
   test('rejects ambiguous jobs rather than selecting a successful duplicate', () => {
     expect(() =>
-      releaseRunSnapshot(contentRun, [
+      deployRunSnapshot(deployRun, [
         targetJob('deploy_workers', 'success'),
         targetJob('deploy_workers', 'failure'),
       ]),
     ).toThrow('Ambiguous');
-  });
-});
-
-const tempDirs: string[] = [];
-afterEach(() => {
-  for (const directory of tempDirs.splice(0)) {
-    rmSync(directory, { recursive: true, force: true });
-  }
-});
-
-describe('local main/release divergence snapshot', () => {
-  test('counts commits on each side when both local branches exist and returns null otherwise', () => {
-    const cwd = mkdtempSync(join(tmpdir(), 'closeout-div-'));
-    tempDirs.push(cwd);
-    const git = (...args: string[]) =>
-      execFileSync('git', args, {
-        cwd,
-        encoding: 'utf8',
-        stdio: ['ignore', 'pipe', 'pipe'],
-      }).trim();
-    const commit = (file: string, content: string, message: string) => {
-      writeFileSync(join(cwd, file), content);
-      git('add', file);
-      git('commit', '-m', message);
-    };
-
-    git('init', '-b', 'main');
-    git('config', 'user.name', 'Closeout test');
-    git('config', 'user.email', 'closeout@example.invalid');
-    git('config', 'commit.gpgsign', 'false');
-    commit('README.md', '# Base\n', 'chore: base');
-
-    expect(readBranchDivergence(cwd)).toBeNull();
-
-    git('branch', 'release');
-    commit('a.txt', '1\n', 'ci: one');
-    commit('b.txt', '2\n', 'ci: two');
-    git('checkout', 'release');
-    commit('c.txt', '3\n', 'chore(release): release 1.0.1');
-
-    expect(readBranchDivergence(cwd)).toEqual({
-      mainAheadOfRelease: 2,
-      releaseAheadOfMain: 1,
-    });
   });
 });
