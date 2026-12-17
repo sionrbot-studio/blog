@@ -16,14 +16,11 @@ const SETUP_VP_REF = 'voidzero-dev/setup-vp@12ac3887d08942687c0a9b09c59b320aacd7
 
 const jobOrder = [
   'admit',
-  'stage_quality',
-  'stage_test_unit',
-  'stage_build',
+  'stage_preflight',
   'verify_contracts',
   'verify_e2e',
   'verify_e2e_ai',
   'verify_lighthouse',
-  'verify_security',
   'prepare',
   'deploy_workers',
   'refresh',
@@ -138,24 +135,20 @@ describe('fixed-source 5-stage release wiring', () => {
 
     const expectedNeeds: Record<(typeof jobOrder)[number], string[]> = {
       admit: [],
-      stage_quality: ['admit'],
-      stage_test_unit: ['admit', 'stage_quality'],
-      stage_build: ['admit', 'stage_test_unit'],
-      verify_contracts: ['admit', 'stage_build'],
-      verify_e2e: ['admit', 'stage_build'],
-      verify_e2e_ai: ['admit', 'stage_build'],
-      verify_lighthouse: ['admit', 'stage_build'],
-      verify_security: ['admit', 'stage_build'],
+      stage_preflight: ['admit'],
+      verify_contracts: ['admit', 'stage_preflight'],
+      verify_e2e: ['admit', 'stage_preflight'],
+      verify_e2e_ai: ['admit', 'stage_preflight'],
+      verify_lighthouse: ['admit', 'stage_preflight'],
       prepare: [
         'admit',
-        'stage_build',
+        'stage_preflight',
         'verify_contracts',
         'verify_e2e',
         'verify_e2e_ai',
         'verify_lighthouse',
-        'verify_security',
       ],
-      deploy_workers: ['prepare', 'stage_build'],
+      deploy_workers: ['prepare', 'stage_preflight'],
       refresh: ['prepare'],
     };
 
@@ -343,14 +336,28 @@ describe('fixed-source 5-stage release wiring', () => {
 
     const lighthouse = jobs.find((job) => job.id === 'verify_lighthouse')!.body;
     expect(lighthouse).toContain('uses: ./.github/actions/browsers');
-    expect(lighthouse).toContain('run: vp run lighthouse:ci');
+    for (const row of [
+      "- preset: mobile\n            shard: '1/2'",
+      "- preset: mobile\n            shard: '2/2'",
+      "- preset: desktop\n            shard: '1/2'",
+      "- preset: desktop\n            shard: '2/2'",
+    ]) {
+      expect(lighthouse).toContain(row);
+    }
+    expect(lighthouse.match(/- preset:/g)).toHaveLength(4);
+    expect(lighthouse).toContain(
+      'run: vp run lighthouse:ci --preset ${{ matrix.preset }} --shard ${{ matrix.shard }}',
+    );
 
-    const security = jobs.find((job) => job.id === 'verify_security')!.body;
-    expect(security).toContain('run: vp run audit');
+    const preflight = jobs.find((job) => job.id === 'stage_preflight')!.body;
+    expect(preflight).toContain('run: vp run audit');
 
     for (const id of jobOrder) {
       expect(jobs.find((job) => job.id === id)!.body, id).toContain(`uses: ${SETUP_VP_REF}`);
     }
+    const summaryJob = template.split('\n  summary:\n')[1]!;
+    expect(summaryJob).not.toContain('actions/checkout');
+    expect(summaryJob).not.toContain('setup-vp');
     expect(maintenance).toContain(`uses: ${SETUP_VP_REF}`);
     expect(maintenance).not.toContain('./.github/actions/dependencies');
     expect(jobs.find((job) => job.id === 'refresh')!.body).toContain('group: release-pr-release');
@@ -469,14 +476,11 @@ describe('fixed-source 5-stage release wiring', () => {
                 result: 'success',
                 outputs: { version: '1.12.0', tag: 'v1.12.0', 'tag-sha': 'b'.repeat(40) },
               },
-              stage_quality: { result: 'success' },
-              stage_test_unit: { result: 'success' },
-              stage_build: { result: 'success' },
+              stage_preflight: { result: 'success' },
               verify_contracts: { result: 'success' },
               verify_e2e: { result: 'success' },
               verify_e2e_ai: { result: 'success' },
               verify_lighthouse: { result: 'success' },
-              verify_security: { result: 'success' },
               prepare: {
                 result: 'success',
                 outputs: { publish: kind === 'software' ? 'success' : 'skipped' },

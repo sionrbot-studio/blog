@@ -84,18 +84,20 @@ jobs:
       - id: prepared
         run: echo "attempt=$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
 
-  stage_quality:
+  stage_preflight:
     needs: [admit]
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 15
+    outputs:
+      workers-artifact: ${{ steps.workers_upload.outputs.artifact-id }}
     steps:
-      - id: quality_checkout
+      - id: preflight_checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ needs.admit.outputs.sha }}
           fetch-depth: 0
           persist-credentials: false
-      - id: quality_setup_vp
+      - id: preflight_setup_vp
         uses: voidzero-dev/setup-vp@12ac3887d08942687c0a9b09c59b320aacd7bf11 # v1.22.1
         with:
           cache: true
@@ -105,47 +107,14 @@ jobs:
         run: |
           vp run --no-cache quality
           vp run verify:pins
-
-  stage_test_unit:
-    needs: [admit, stage_quality]
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    steps:
-      - id: unit_checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ needs.admit.outputs.sha }}
-          fetch-depth: 0
-          persist-credentials: false
-      - id: unit_setup_vp
-        uses: voidzero-dev/setup-vp@12ac3887d08942687c0a9b09c59b320aacd7bf11 # v1.22.1
-        with:
-          cache: true
-          cache-toolchain: true
       - id: unit_tests
         name: Run unit and timezone tests
         run: |
           vp run --no-cache test:unit
           vp run --no-cache test:unit:tz
-
-  stage_build:
-    needs: [admit, stage_test_unit]
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    outputs:
-      workers-artifact: ${{ steps.workers_upload.outputs.artifact-id }}
-    steps:
-      - id: build_checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ needs.admit.outputs.sha }}
-          fetch-depth: 0
-          persist-credentials: false
-      - id: build_setup_vp
-        uses: voidzero-dev/setup-vp@12ac3887d08942687c0a9b09c59b320aacd7bf11 # v1.22.1
-        with:
-          cache: true
-          cache-toolchain: true
+      - id: sec_audit
+        name: Audit production dependencies
+        run: vp run audit
       - id: production_build
         name: Build production site and Workers prebuilt output
         env:
@@ -177,7 +146,7 @@ jobs:
           retention-days: 1
 
   verify_contracts:
-    needs: [admit, stage_build]
+    needs: [admit, stage_preflight]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -214,7 +183,7 @@ jobs:
           retention-days: 7
 
   verify_e2e:
-    needs: [admit, stage_build]
+    needs: [admit, stage_preflight]
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     env:
@@ -282,7 +251,7 @@ jobs:
           retention-days: 7
 
   verify_e2e_ai:
-    needs: [admit, stage_build]
+    needs: [admit, stage_preflight]
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     env:
@@ -339,9 +308,21 @@ jobs:
           retention-days: 7
 
   verify_lighthouse:
-    needs: [admit, stage_build]
+    needs: [admit, stage_preflight]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - preset: mobile
+            shard: '1/2'
+          - preset: mobile
+            shard: '2/2'
+          - preset: desktop
+            shard: '1/2'
+          - preset: desktop
+            shard: '2/2'
     steps:
       - id: lh_checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -366,48 +347,19 @@ jobs:
           verify-launch: 'true'
       - id: lh_run
         name: Run Lighthouse CI
-        run: vp run lighthouse:ci
+        run: vp run lighthouse:ci --preset ${{ matrix.preset }} --shard ${{ matrix.shard }}
       - id: lh_diagnostics
         if: ${{ failure() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: release-lighthouse-${{ github.run_id }}-${{ github.run_attempt }}
+          name: release-lighthouse-${{ matrix.preset }}-${{ strategy.job-index }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: .lighthouseci/
           include-hidden-files: true
           if-no-files-found: warn
           retention-days: 7
 
-  verify_security:
-    needs: [admit, stage_build]
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    steps:
-      - id: sec_checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ needs.admit.outputs.sha }}
-          fetch-depth: 0
-          persist-credentials: false
-      - id: sec_setup_vp
-        uses: voidzero-dev/setup-vp@12ac3887d08942687c0a9b09c59b320aacd7bf11 # v1.22.1
-        with:
-          cache: true
-          cache-toolchain: true
-      - id: sec_audit
-        name: Audit production dependencies
-        run: vp run audit
-
   prepare:
-    needs:
-      [
-        admit,
-        stage_build,
-        verify_contracts,
-        verify_e2e,
-        verify_e2e_ai,
-        verify_lighthouse,
-        verify_security,
-      ]
+    needs: [admit, stage_preflight, verify_contracts, verify_e2e, verify_e2e_ai, verify_lighthouse]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     environment:
@@ -422,7 +374,7 @@ jobs:
       pr: ${{ needs.admit.outputs.pr }}
       publish: ${{ steps.publish.outcome }}
       attempt: ${{ needs.admit.outputs.attempt }}
-      workers-artifact: ${{ needs.stage_build.outputs.workers-artifact }}
+      workers-artifact: ${{ needs.stage_preflight.outputs.workers-artifact }}
     steps:
       - id: prepare_attempt
         name: Require all verification and build outputs from this attempt
@@ -453,7 +405,7 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.RELEASE_TOKEN }}
 
   deploy_workers:
-    needs: [prepare, stage_build]
+    needs: [prepare, stage_preflight]
     outputs:
       gate: ${{ steps.workers_latest.outputs.deploy }}
       deploy: ${{ steps.workers_deploy.outcome }}
@@ -551,14 +503,11 @@ jobs:
     needs:
       [
         admit,
-        stage_quality,
-        stage_test_unit,
-        stage_build,
+        stage_preflight,
         verify_contracts,
         verify_e2e,
         verify_e2e_ai,
         verify_lighthouse,
-        verify_security,
         prepare,
         deploy_workers,
         refresh,
@@ -566,16 +515,6 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
-      - id: summary_checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ needs.admit.outputs.sha || github.sha }}
-          persist-credentials: false
-      - id: summary_setup_vp
-        uses: voidzero-dev/setup-vp@12ac3887d08942687c0a9b09c59b320aacd7bf11 # v1.22.1
-        with:
-          cache-toolchain: true
-          run-install: false
       - id: delivery_summary
         name: Record candidate, verification, and Cloudflare Workers deployment results
         env:
@@ -594,14 +533,11 @@ jobs:
           const rollbackRef = deployOut['deploy-tag'] || candidate.tag || '<tag-or-version-uuid>';
           const stageJobs = [
             'admit',
-            'stage_quality',
-            'stage_test_unit',
-            'stage_build',
+            'stage_preflight',
             'verify_contracts',
             'verify_e2e',
             'verify_e2e_ai',
             'verify_lighthouse',
-            'verify_security',
             'prepare',
           ].map((name) => `| ${name} | ${jobs[name]?.result ?? 'not run'} |`);
           const publication =
