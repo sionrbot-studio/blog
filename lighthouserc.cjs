@@ -9,8 +9,26 @@ const PAGES = ['/', '/articles/typography-sampler/', '/about/', '/zh/', '/zh/con
 
 const file = (p) => `${DIST}${p.endsWith('.html') ? p : p.replace(/\/?$/, '/') + 'index.html'}`;
 const built = PAGES.filter((p) => existsSync(file(p)));
-// Never hand Lighthouse an empty list; the home page is always there.
-const url = (built.length ? built : ['/']).map((p) => `http://localhost${p}`);
+// Never hand Lighthouse an empty list on an unsharded run; the home page is always there.
+const available = built.length ? built : ['/'];
+
+const shardRaw = process.env.LHCI_SHARD?.trim();
+let selected = available;
+if (shardRaw) {
+  const match = /^([1-9]\d*)\/([1-9]\d*)$/.exec(shardRaw);
+  if (!match) {
+    throw new Error(`Invalid LHCI_SHARD "${shardRaw}"; expected <index>/<total> (e.g. 1/2)`);
+  }
+  const index = Number(match[1]);
+  const total = Number(match[2]);
+  if (index > total) {
+    throw new Error(`Invalid LHCI_SHARD "${shardRaw}"; shard index exceeds total`);
+  }
+  // Round-robin naturally places the long typography sampler into the smaller shard on 5 pages.
+  selected = available.filter((_, idx) => idx % total === index - 1);
+}
+
+const url = selected.map((p) => `http://localhost${p}`);
 
 module.exports = {
   ci: {
