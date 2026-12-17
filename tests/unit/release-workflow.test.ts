@@ -541,6 +541,9 @@ describe('fixed-source 5-stage release wiring', () => {
     );
     expect(maintenance).toContain('branches: [release]');
     expect(maintenance).toContain('ref: release');
+    expect(maintenance).toContain(
+      "!startsWith(github.event.head_commit.message, 'chore(release): release ')",
+    );
     expect(template).not.toContain('continue-on-error:');
     expect(template).toContain(
       "ref: ${{ github.event_name == 'workflow_dispatch' && inputs.sha || github.sha }}",

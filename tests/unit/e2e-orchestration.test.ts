@@ -4,7 +4,12 @@ import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
 import { describe, expect, test, vi } from 'vite-plus/test';
 import e2eDefaultConfig from '../../e2e.config.ts';
-import { buildLighthousePasses, runLighthouse } from '../../scripts/run-lighthouse.ts';
+import {
+  buildLighthousePasses,
+  parseLighthouseArgs,
+  parseLighthouseShard,
+  runLighthouse,
+} from '../../scripts/run-lighthouse.ts';
 import { resolvePreviewUrl } from '../../scripts/verify-preview-browser.ts';
 import { projectRoot } from '../support/build-fixture.ts';
 import { areasFilter, prDecisionFilter } from '../support/e2e-filters.ts';
@@ -703,6 +708,90 @@ describe('preview browser check and Lighthouse CI helpers', () => {
     const dir = mkdtempSync(join(tmpdir(), 'lhci-dist-check-'));
     try {
       expect(() => runLighthouse(dir, {})).toThrow(/vp run build/);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test('parseLighthouseArgs, buildLighthousePasses, and lighthouserc.cjs support preset and shard partitioning', () => {
+    expect(parseLighthouseArgs([])).toEqual({ preset: undefined, shard: undefined });
+    expect(parseLighthouseArgs(['--', '--preset', 'mobile', '--shard=1/2'])).toEqual({
+      preset: 'mobile',
+      shard: { index: 1, total: 2 },
+    });
+    expect(parseLighthouseArgs(['--preset=desktop', '--shard', '2/2'])).toEqual({
+      preset: 'desktop',
+      shard: { index: 2, total: 2 },
+    });
+    expect(parseLighthouseArgs(['--preset', 'all'])).toEqual({
+      preset: undefined,
+      shard: undefined,
+    });
+    expect(() => parseLighthouseArgs(['--preset', 'tablet'])).toThrow(/Invalid --preset/);
+    expect(() => parseLighthouseShard('0/2')).toThrow(/Invalid --shard/);
+    expect(() => parseLighthouseShard('3/2')).toThrow(/shard index must be <= total/);
+    expect(() => parseLighthouseArgs(['--unknown'])).toThrow(/Unsupported argument/);
+
+    expect(
+      buildLighthousePasses({
+        chromePath: '/usr/bin/chromium',
+        ci: true,
+        preset: 'desktop',
+        shard: { index: 2, total: 2 },
+      }),
+    ).toEqual([
+      {
+        name: 'desktop',
+        args: [
+          'exec',
+          'lhci',
+          'autorun',
+          '--config=lighthouserc.cjs',
+          '--collect.settings.preset=desktop',
+          '--upload.outputDir=.lighthouseci/desktop-shard-2-of-2',
+          '--collect.chromePath=/usr/bin/chromium',
+          '--collect.settings.chromeFlags=--no-sandbox',
+        ],
+      },
+    ]);
+
+    const dir = mkdtempSync(join(tmpdir(), 'lhci-shard-check-'));
+    try {
+      for (const route of ['', 'articles/typography-sampler', 'about', 'zh', 'zh/contact']) {
+        mkdirSync(join(dir, 'dist', route), { recursive: true });
+        writeFileSync(join(dir, 'dist', route, 'index.html'), '<html></html>');
+      }
+      const configPath = join(projectRoot, 'lighthouserc.cjs');
+      const loadUrls = (shard?: string) => {
+        const res = spawnSync(
+          process.execPath,
+          [
+            '-e',
+            'console.log(JSON.stringify(require(process.argv[1]).ci.collect.url))',
+            configPath,
+          ],
+          {
+            cwd: dir,
+            env: shard ? { ...process.env, LHCI_SHARD: shard } : { ...process.env, LHCI_SHARD: '' },
+            encoding: 'utf8',
+          },
+        );
+        expect(res.status, res.stderr).toBe(0);
+        return JSON.parse(res.stdout.trim()) as string[];
+      };
+
+      const shard1 = loadUrls('1/2');
+      const shard2 = loadUrls('2/2');
+      expect(shard1).toEqual([
+        'http://localhost/',
+        'http://localhost/about/',
+        'http://localhost/zh/contact/',
+      ]);
+      expect(shard2).toEqual([
+        'http://localhost/articles/typography-sampler/',
+        'http://localhost/zh/',
+      ]);
+      expect([...shard1, ...shard2].sort()).toEqual(loadUrls().sort());
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
