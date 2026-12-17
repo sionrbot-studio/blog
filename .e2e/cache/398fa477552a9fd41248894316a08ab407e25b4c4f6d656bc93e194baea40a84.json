@@ -1,0 +1,119 @@
+{
+  "schemaVersion": "trace-1",
+  "createdAt": "2026-12-17T07:41:42.149Z",
+  "payload": {
+    "actions": [
+      {
+        "name": "tap",
+        "summary": "tap node \"Language\"",
+        "target": {
+          "name": "Language"
+        }
+      },
+      {
+        "name": "tap",
+        "summary": "tap link \"简体中文\" in \"English\"",
+        "target": {
+          "role": "link",
+          "name": "简体中文",
+          "within": "English"
+        }
+      }
+    ],
+    "executor": {
+      "name": "e2e-default-agent",
+      "version": "2"
+    },
+    "recordedFor": {
+      "testId": "tests/e2e/deterministic/i18n/navigation.e2e.ts::i18n%20navigation::preserves%20tag%20archive%20identity%20across%20language%20switch%20and%20reload",
+      "targetId": "webkit",
+      "instructionDigest": "cfa8b05651b319347cd63da27e8ac4ddf816cb33a91a04d02eed84465b31157c",
+      "paramsDigest": "29475963551f5e1b9bebb75c65a19a1ca284c7325d7d387af16c257442a5dd3e",
+      "callIndex": 0,
+      "agent": "default"
+    },
+    "recordedBy": {
+      "provider": "google.generative-ai",
+      "model": "gemini-4-hydrogen"
+    },
+    "summary": "Opened the Language switcher and selected 简体中文; the page navigated to /zh/articles/tag/shared/ with Simplified Chinese UI (\"标签: shared · Sionrbot personal blog\", \"全部文章 / 标签\", \"#shared\").",
+    "startPath": "/articles/tag/shared/",
+    "endPath": "/zh/articles/tag/shared/",
+    "endAnchors": [
+      {
+        "role": "link",
+        "name": "跳转到正文"
+      },
+      {
+        "role": "button",
+        "name": "切换深色模式"
+      },
+      {
+        "name": "语言"
+      },
+      {
+        "role": "link",
+        "name": "博客"
+      },
+      {
+        "role": "link",
+        "name": "关于"
+      },
+      {
+        "role": "button",
+        "name": "搜索"
+      },
+      {
+        "role": "link",
+        "name": "全部文章"
+      },
+      {
+        "text": "2025年1月12日"
+      }
+    ],
+    "goneAnchors": [
+      {
+        "role": "link",
+        "name": "Skip to content"
+      },
+      {
+        "role": "button",
+        "name": "Toggle dark mode"
+      },
+      {
+        "name": "Language"
+      },
+      {
+        "role": "link",
+        "name": "Blog"
+      },
+      {
+        "role": "link",
+        "name": "About"
+      },
+      {
+        "role": "button",
+        "name": "Search"
+      },
+      {
+        "role": "link",
+        "name": "All posts"
+      },
+      {
+        "role": "link",
+        "name": "RSS feed"
+      }
+    ],
+    "endWaitMs": 12904,
+    "keyedBy": {
+      "cacheSchema": "trace-1",
+      "policyVersion": "conservative/6",
+      "project": "ffd78b4d9e8924e36f542f16a61b1f96552e6e78ca448383684b4b51e5022f68",
+      "platform": "web",
+      "engineName": "web",
+      "engineSpiVersion": 1,
+      "appIdentity": "c32588bbd8f8e1c5f728e09050f0d49660a3035a6449e874e1d25886e2c17b7e",
+      "agentContextDigest": "a0515a3ad0ed4b5cf0d13e760c5e8fb56d6f077f1c0389bb99c0fee9a08a264a"
+    }
+  }
+}

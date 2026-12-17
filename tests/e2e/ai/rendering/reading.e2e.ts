@@ -1,6 +1,6 @@
 import { describe, test } from '@e2e-dev/web';
 import type { Browser } from '@e2e-dev/web';
-import { expect, type App, type Screen } from 'e2e';
+import { type App, type Screen } from 'e2e';
 import { positionReadingContent, readingCheckpoints } from '../../../support/e2e-reading.ts';
 
 const themes = ['light', 'dark'] as const;
@@ -24,7 +24,7 @@ describe(
   {
     tags: ['visual', 'ai'],
     agentContext:
-      'A reading-focused personal blog. Judge the visible rendering of tables, code, mathematics, and embedded sections for legibility, contrast, and overlap.',
+      'A reading-focused personal blog. Judge the visible rendering of tables, code, and mathematics for legibility, contrast, and overlap.',
   },
   () => {
     test.each(checkpointCases)(
@@ -35,21 +35,6 @@ describe(
 
         // Pixels are the evidence: DOM text cannot establish visible contrast or occlusion.
         await agent.assert(`${assertion} (current theme: ${mode} mode)`, { vision: 'only' });
-      },
-    );
-
-    test.each(themes.map((mode) => ({ mode })))(
-      'renders the embedded breakout newsletter legibly in $mode mode',
-      async ({ mode }, { agent, app, browser, screen }) => {
-        await openRenderingSpecimen(app, browser, screen, mode);
-        await positionReadingContent(browser, '.not-prose.breakout');
-
-        await expect(screen.getByRole('heading', 'Fixture newsletter')).toBeVisible();
-        await expect(screen.getByRole('button', 'Subscribe')).toBeDisabled();
-        await agent.assert(
-          `The Fixture newsletter heading, description, Email address field and Subscribe button are visually readable and laid out without overlapping each other in ${mode} mode. The button may be muted because subscription is disabled.`,
-          { vision: 'only' },
-        );
       },
     );
   },

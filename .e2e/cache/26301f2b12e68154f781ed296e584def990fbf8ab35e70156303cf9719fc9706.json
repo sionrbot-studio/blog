@@ -1,0 +1,61 @@
+{
+  "schemaVersion": "trace-1",
+  "createdAt": "2026-12-17T07:38:59.189Z",
+  "payload": {
+    "actions": [
+      {
+        "name": "tap",
+        "summary": "tap button \"Toggle dark mode\"",
+        "target": {
+          "role": "button",
+          "name": "Toggle dark mode"
+        }
+      }
+    ],
+    "executor": {
+      "name": "e2e-default-agent",
+      "version": "2"
+    },
+    "recordedFor": {
+      "testId": "tests/e2e/deterministic/default/theme.e2e.ts::theme::keeps%20manual%20dark%20mode%20when%20system%20color%20scheme%20changes",
+      "targetId": "desktop",
+      "instructionDigest": "fc43ea9804c7f5da403a3bb2ebb4c9eddcbde1f7917db9c1fc76e3c074410cc7",
+      "paramsDigest": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+      "callIndex": 0,
+      "agent": "default"
+    },
+    "recordedBy": {
+      "provider": "google.generative-ai",
+      "model": "gemini-4-hydrogen"
+    },
+    "summary": "Tapped the \"Toggle dark mode\" button (#n6), which is now in the pressed state, switching the site to dark mode on /.",
+    "startPath": "/",
+    "endPath": "/",
+    "endAnchors": [
+      {
+        "role": "button",
+        "name": "Toggle dark mode",
+        "states": [
+          "pressed"
+        ]
+      }
+    ],
+    "goneAnchors": [
+      {
+        "role": "button",
+        "name": "Toggle dark mode"
+      }
+    ],
+    "endWaitMs": 11787,
+    "keyedBy": {
+      "cacheSchema": "trace-1",
+      "policyVersion": "conservative/6",
+      "project": "ffd78b4d9e8924e36f542f16a61b1f96552e6e78ca448383684b4b51e5022f68",
+      "platform": "web",
+      "engineName": "web",
+      "engineSpiVersion": 1,
+      "appIdentity": "65de010eaeea5c4463c8639f3eae2e72cf8eeb575754c16391494ab03d72db7e",
+      "agentContextDigest": "a0515a3ad0ed4b5cf0d13e760c5e8fb56d6f077f1c0389bb99c0fee9a08a264a"
+    }
+  }
+}

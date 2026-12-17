@@ -32,17 +32,4 @@ describe('rendering visual baselines', { tags: ['visual'] }, () => {
 
     await expect(screen).toHaveScreenshot('specimen-dark.png', screenshotOptions);
   });
-
-  test('matches the embedded newsletter baseline in dark mode', async ({
-    app,
-    browser,
-    screen,
-  }) => {
-    await openSpecimen(app, browser, screen, 'dark');
-
-    await expect(browser.locator('.not-prose.breakout')).toHaveScreenshot(
-      'newsletter-dark.png',
-      screenshotOptions,
-    );
-  });
 });

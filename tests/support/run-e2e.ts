@@ -90,12 +90,7 @@ export function parseE2EArgs(argv: readonly string[]): ParsedE2EArgs {
     if (arg === '--variant') {
       if (mode === 'live') throw new Error('live mode does not support --variant');
       const value = args[++i];
-      if (
-        value !== 'default' &&
-        value !== 'rendering' &&
-        value !== 'configured-forms' &&
-        value !== 'i18n'
-      )
+      if (value !== 'default' && value !== 'rendering' && value !== 'i18n')
         throw new Error('Unknown variant');
       variant = value;
     } else if (arg === '--list') list = true;

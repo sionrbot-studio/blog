@@ -84,18 +84,15 @@ const baseAstroRestrictedSyntax = [
 const externalScriptRestrictedSyntax = [
   {
     selector: `JSXOpeningElement[name.name="script"] > JSXAttribute[name.name="src"] > Literal[value=${EXTERNAL_URL_RE}]`,
-    message:
-      'Self-host all scripts instead of loading external URLs (only Analytics.astro may load opt-in analytics scripts).',
+    message: 'Self-host all scripts instead of loading external URLs.',
   },
   {
     selector: `JSXOpeningElement[name.name="script"] > JSXAttribute[name.name="src"] > JSXExpressionContainer > Literal[value=${EXTERNAL_URL_RE}]`,
-    message:
-      'Self-host all scripts instead of loading external URLs (only Analytics.astro may load opt-in analytics scripts).',
+    message: 'Self-host all scripts instead of loading external URLs.',
   },
   {
     selector: `JSXOpeningElement[name.name="script"] > JSXAttribute[name.name="src"] > JSXExpressionContainer > TemplateLiteral > TemplateElement:first-child[value.raw=${EXTERNAL_URL_RE}]`,
-    message:
-      'Self-host all scripts instead of loading external URLs (only Analytics.astro may load opt-in analytics scripts).',
+    message: 'Self-host all scripts instead of loading external URLs.',
   },
 ];
 
@@ -116,7 +113,6 @@ export default [
   ...astro.configs.recommended,
   {
     files: ['**/*.astro'],
-    ignores: ['src/components/common/Analytics.astro'],
     rules: {
       'prefer-const': 'error',
       'no-restricted-syntax': [
@@ -124,13 +120,6 @@ export default [
         ...baseAstroRestrictedSyntax,
         ...externalScriptRestrictedSyntax,
       ],
-    },
-  },
-  {
-    files: ['src/components/common/Analytics.astro'],
-    rules: {
-      'prefer-const': 'error',
-      'no-restricted-syntax': ['error', ...baseAstroRestrictedSyntax],
     },
   },
   {

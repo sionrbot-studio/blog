@@ -1,5 +1,4 @@
 import { afterAll, beforeAll, expect, test } from 'vite-plus/test';
-import { forms } from '../../src/config';
 import { chinesePost, englishPost, i18nFirstPage, i18nPosts } from '../fixtures/i18n';
 import { createBuiltFixture } from '../support/build-fixture';
 import { listPostPaths, readHtml } from '../support/parse-output';
@@ -26,16 +25,7 @@ test('I18N-B0: explicit error pages localize and switch between actual routes wi
   }
 });
 
-const staticRoutes = [
-  '/',
-  '/articles/',
-  '/articles/2/',
-  '/articles/tag/shared/',
-  '/about/',
-  '/contact/',
-  '/privacy/',
-  '/terms/',
-];
+const staticRoutes = ['/', '/articles/', '/articles/2/', '/articles/tag/shared/', '/about/'];
 
 test('I18N-B1: static pages render the URL-selected UI language and navigation', async () => {
   for (const [prefix, lang, blog] of [
@@ -161,24 +151,4 @@ test('I18N-B3: home pages show the latest six posts without the hero or newslett
   }
   const chineseHome = await readHtml(fixture.dist, '/zh/');
   expect(chineseHome('a[href="#main"]').text()).toContain('跳');
-});
-
-test('I18N-B5: Chinese contact forms and descriptions are static', async () => {
-  const contact = await readHtml(fixture.dist, '/zh/contact/');
-  expect(contact('h1').text()).toBe('联系');
-  expect(contact('label[for="contact-name"]').text()).toContain('姓名');
-  expect(contact('label[for="contact-email"]').text()).toContain('邮箱');
-  expect(contact('main').text()).not.toContain('Get in touch');
-  expect(contact('title').text()).toContain('联系');
-  expect(contact('input[name="locale"]').attr('value')).toBe('zh-Hans');
-  expect(contact('input[name="access_key"]')).toHaveLength(0);
-  expect(contact('main form').attr('action')).toBe(forms.contact.action || undefined);
-  for (const selector of ['#contact-name', '#contact-email', '#contact-message']) {
-    const classes = (contact(selector).attr('class') ?? '').split(/\s+/);
-    expect(classes).toContain('rounded-xs');
-    expect(classes).not.toContain('rounded-lg');
-  }
-
-  const englishContact = await readHtml(fixture.dist, '/contact/');
-  expect(englishContact('input[name="locale"]').attr('value')).toBe('en');
 });

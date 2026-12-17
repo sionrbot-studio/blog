@@ -17,17 +17,7 @@ export const nav = (t: typeof en) =>
     header: [
       { label: t.blog, href: '/articles' },
       { label: t.about, href: '/about' },
-      { label: t.contact, href: '/contact' },
       { label: t.search, action: 'search' },
-    ],
-    footer: [
-      {
-        title: t.legal,
-        links: [
-          { label: t.privacy, href: '/privacy' },
-          { label: t.terms, href: '/terms' },
-        ],
-      },
     ],
     social: [
       {
@@ -41,7 +31,6 @@ export const nav = (t: typeof en) =>
 
 export const seo = {
   titleTemplate: `%s · ${site.name}`,
-  twitterHandle: '',
   jsonLd: { type: 'Person' as 'Person' | 'Organization', name: site.author },
 };
 
@@ -52,22 +41,4 @@ export const blog = {
 
 export const features = {
   darkMode: true,
-};
-
-// Forms post to static-friendly endpoints. With an empty action the form still renders but won't submit.
-export const forms = {
-  contact: {
-    action: '', // /contact — static-friendly form endpoint URL
-  },
-  newsletter: {
-    action: '', // subscribe URL that accepts a single `email` field
-  },
-};
-
-export const analytics = {
-  provider: null as null | 'plausible' | 'ga4' | 'umami',
-  id: '',
-  // Self-hosted Plausible or Umami: the origin serving the script, no trailing slash.
-  // Empty means the hosted service. GA4 ignores it.
-  host: '',
 };

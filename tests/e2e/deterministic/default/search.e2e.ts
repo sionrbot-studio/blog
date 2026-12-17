@@ -704,9 +704,20 @@ describe('search', { tags: ['search'] }, () => {
       await expect(searchDialog(screen, 'en')).toBeHidden();
     });
 
-    test('does not open when typing slash in another input field', async ({ app, screen }) => {
-      await app.open('/contact/');
-      const field = screen.getByRole('textbox', 'Name');
+    test('does not open when typing slash in another input field', async ({
+      app,
+      browser,
+      screen,
+    }) => {
+      await app.open('/');
+      await browser.evaluate(() => {
+        const input = document.createElement('input');
+        input.type = 'text';
+        input.setAttribute('aria-label', 'Note');
+        document.querySelector('main')?.prepend(input);
+        return true;
+      });
+      const field = screen.getByRole('textbox', 'Note');
       await field.fill('Reader');
 
       await field.press('/');

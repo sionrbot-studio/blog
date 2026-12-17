@@ -3,7 +3,6 @@ import { dirname, join, relative, resolve } from 'node:path';
 import { ESLint } from 'eslint';
 import { describe, expect, test } from 'vite-plus/test';
 import eslintConfig from '../../../eslint.config.js';
-import { analytics } from '../../../src/config';
 import { projectRoot } from '../../support/build-fixture';
 
 function walkFiles(dir: string, base = dir): string[] {
@@ -127,7 +126,7 @@ describe('repository structural invariants', () => {
     }
   });
 
-  test('linked toolchain pins and analytics host configuration stay aligned', () => {
+  test('linked toolchain pins stay aligned', () => {
     const pkg = JSON.parse(readFileSync(join(projectRoot, 'package.json'), 'utf8')) as {
       devEngines?: { runtime?: { name?: string; version?: string; onFail?: string } };
       packageManager?: string;
@@ -148,7 +147,6 @@ describe('repository structural invariants', () => {
     expect(pkg.devDependencies?.['vite-plus']).toBe('catalog:');
     expect(workspace).toMatch(/^\s+vite:\s+npm:@voidzero-dev\/vite-plus-core@/mu);
     expect(workspace).toMatch(/^\s+vite@\*:\s+'catalog:'|^\s+'vite@\*':\s+'catalog:'/mu);
-    expect(analytics.host.endsWith('/')).toBe(false);
   });
 
   test('source files do not perform browser-locale or storage/cookie locale redirects', () => {
@@ -510,26 +508,5 @@ const { posts } = Astro.props;
 <section class="rounded-full"><a href="#top">{posts.length}</a></section>
 `;
     expect(await lintAstro(validSection, 'src/components/sections/GoodSection.astro')).toEqual([]);
-  });
-
-  test('allows opt-in external analytics scripts only inside Analytics.astro while keeping base rules active', async () => {
-    const validAnalytics = `---
-const id = 'example.com';
----
-<script is:inline defer src={\`https://plausible.io/js/script.js\`} data-domain={id}></script>
-`;
-    expect(await lintAstro(validAnalytics, 'src/components/common/Analytics.astro')).toEqual([]);
-
-    const badAnalytics = `---
----
-<img src="/pixel.gif" class="bg-[#000]" />
-`;
-    const errors = await lintAstro(badAnalytics, 'src/components/common/Analytics.astro');
-    expect(errors).toEqual(
-      expect.arrayContaining([
-        expect.stringContaining('raw <img>'),
-        expect.stringContaining('arbitrary hex classes'),
-      ]),
-    );
   });
 });

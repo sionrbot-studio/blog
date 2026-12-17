@@ -31,23 +31,6 @@ const areaRules: readonly {
     ],
   },
   {
-    prefixes: [
-      'src/components/sections/Newsletter.astro',
-      'src/templates/Contact.astro',
-      'src/pages/contact.astro',
-      'src/pages/zh/contact.astro',
-    ],
-    tests: [
-      'tests/e2e/deterministic/default/forms.e2e.ts',
-      'tests/e2e/deterministic/default/accessibility.e2e.ts',
-      'tests/e2e/deterministic/default/search.e2e.ts',
-      'tests/e2e/deterministic/configured-forms/submission.e2e.ts',
-      'tests/e2e/deterministic/rendering/reading.e2e.ts',
-      'tests/e2e/deterministic/rendering/visual.e2e.ts',
-      'tests/e2e/ai/rendering/reading.e2e.ts',
-    ],
-  },
-  {
     prefixes: ['src/utils/math.ts', 'src/utils/table-scroll.ts'],
     tests: [
       'tests/e2e/deterministic/rendering/reading.e2e.ts',
@@ -63,7 +46,6 @@ const areaRules: readonly {
       'tests/e2e/deterministic/default/accessibility.e2e.ts',
       'tests/e2e/deterministic/default/layout.e2e.ts',
       'tests/e2e/deterministic/default/search.e2e.ts',
-      'tests/e2e/deterministic/configured-forms/submission.e2e.ts',
     ],
   },
 ];

@@ -18,7 +18,7 @@ test('subpath pages preserve language identity and canonical policy', () => {
   expect(canonicalPath('/sionrbot-blog/zh/articles/post/', base)).toBe(
     '/sionrbot-blog/articles/post/',
   );
-  expect(canonicalPath('/sionrbot-blog/zh/contact/', base)).toBe('/sionrbot-blog/zh/contact/');
+  expect(canonicalPath('/sionrbot-blog/zh/about/', base)).toBe('/sionrbot-blog/about/');
   expect(localeFromPath('/sionrbot-blog/zh/articles/', base)).toBe('zh-Hans');
   expect(isErrorPage('/sionrbot-blog/404.html', base)).toBe(true);
   expect(isErrorPage('/sionrbot-blog/zh/404/', base)).toBe(true);
@@ -33,5 +33,5 @@ test('a deployment prefix matching a site route preserves both path segments', (
   expect(pageIdentity('/blog/zh/articles/post/?q=1#title', base)).toBe('/articles/post/');
   expect(canonicalPath('/blog/articles/post/', base)).toBe('/blog/articles/post/');
   expect(canonicalPath('/blog/zh/articles/post/', base)).toBe('/blog/articles/post/');
-  expect(canonicalPath('/blog/zh/contact/', base)).toBe('/blog/zh/contact/');
+  expect(canonicalPath('/blog/zh/about/', base)).toBe('/blog/about/');
 });

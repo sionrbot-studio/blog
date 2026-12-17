@@ -22,14 +22,7 @@ describe.each(['', '/sionrbot-blog', '/blog'])('deployment base %s', (base) => {
   });
   afterAll(async () => fixture?.dispose());
 
-  const routes = [
-    '/',
-    '/articles/',
-    '/articles/sample/',
-    '/articles/tag/writing/',
-    '/about/',
-    '/contact/',
-  ];
+  const routes = ['/', '/articles/', '/articles/sample/', '/articles/tag/writing/', '/about/'];
 
   test('bilingual navigation and article links retain the deployment prefix', async () => {
     for (const prefix of ['', '/zh']) {
@@ -79,7 +72,7 @@ describe.each(['', '/sionrbot-blog', '/blog'])('deployment base %s', (base) => {
     // SEO owns the full page-policy matrix; these two cases check prefix composition.
     for (const [route, canonical] of [
       ['/articles/sample/', '/articles/sample/'],
-      ['/contact/', '/zh/contact/'],
+      ['/about/', '/about/'],
     ]) {
       const $ = await readHtml(fixture.dist, `/zh${route}`);
       expect($('link[rel="canonical"]').attr('href'), route).toBe(`${origin}${base}${canonical}`);
@@ -92,7 +85,8 @@ describe.each(['', '/sionrbot-blog', '/blog'])('deployment base %s', (base) => {
   test('sitemap, RSS and robots connect published content to the deployment prefix', async () => {
     const urls = await sitemapUrls(fixture.dist, base);
     expect(urls).toContain(`${origin}${base}/articles/sample/`);
-    expect(urls).toContain(`${origin}${base}/zh/contact/`);
+    expect(urls).toContain(`${origin}${base}/about/`);
+    expect(urls).not.toContain(`${origin}${base}/zh/about/`);
     const rss = await readFile(join(fixture.dist, 'rss.xml'), 'utf8');
     expect(rssPosts(rss).map((post) => post.url)).toEqual([`${origin}${base}/articles/sample/`]);
     expect(load(rss, { xml: true })('channel > link').text()).toBe(`${origin}${base}/`);

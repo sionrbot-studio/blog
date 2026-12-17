@@ -131,16 +131,6 @@
   }
 }
 
-/* Breakout: lets a block escape the max-w-prose column of a post or page and span the full
-   viewport. Section components re-center themselves (mx-auto max-w-5xl px-4), so wrap one in
-   .not-prose.breakout and it keeps the width it has on the home page.
-   Needs html { overflow-x: clip } below, or a classic scrollbar adds horizontal scroll. */
-@utility breakout {
-  width: 100vw;
-  max-width: 100vw;
-  margin-inline: calc(50% - 50vw);
-}
-
 @layer base {
   .dark {
     --color-background: #141312;
@@ -152,8 +142,7 @@
 
   html {
     color-scheme: light;
-    /* A .breakout block is 100vw wide, which overflows by the scrollbar width. Clip, don't scroll.
-       Unlike overflow-x: hidden this keeps position: sticky working */
+    /* Clip horizontal overflow without breaking position: sticky. */
     overflow-x: clip;
     background-color: var(--color-background);
     color: var(--color-foreground);
@@ -213,7 +202,7 @@
 }
 
 /* Markdown body (.prose). Styles only the elements we need, no typography plugin.
-   Wrap blocks that should opt out (forms, embedded section components, etc.) in .not-prose.
+   Wrap blocks that should opt out (embedded widgets, custom blocks, etc.) in .not-prose.
    Every rule below honours it, so a component keeps the look it has elsewhere.
    Add the guard to any rule you add here. */
 @layer components {

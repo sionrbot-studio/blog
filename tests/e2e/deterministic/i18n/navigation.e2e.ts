@@ -26,12 +26,10 @@ describe('i18n navigation', { tags: ['i18n'] }, () => {
     { path: '/', locale: 'en' as UILocale },
     { path: '/articles/', locale: 'en' as UILocale },
     { path: '/about/', locale: 'en' as UILocale },
-    { path: '/contact/', locale: 'en' as UILocale },
     { path: '/articles/original-chinese/', locale: 'en' as UILocale },
     { path: '/zh/', locale: 'zh-Hans' as UILocale },
     { path: '/zh/articles/', locale: 'zh-Hans' as UILocale },
     { path: '/zh/about/', locale: 'zh-Hans' as UILocale },
-    { path: '/zh/contact/', locale: 'zh-Hans' as UILocale },
     { path: '/zh/articles/original-chinese/', locale: 'zh-Hans' as UILocale },
   ] as const;
 

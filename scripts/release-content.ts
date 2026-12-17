@@ -20,9 +20,7 @@ export function isContentChange(change: ContentChange): boolean {
   if (/^src\/content\/blog\/.+\.mdx?$/u.test(path)) return true;
   if (/^src\/assets\/content\/.+\.(png|jpe?g|webp|avif|gif)$/u.test(path)) return true;
   return (
-    status === 'M' &&
-    (['about', 'privacy', 'terms'].some((name) => path === `src/content/pages/${name}.mdx`) ||
-      path === 'THIRD-PARTY-NOTICES.md')
+    status === 'M' && (path === 'src/content/pages/about.mdx' || path === 'THIRD-PARTY-NOTICES.md')
   );
 }
 
