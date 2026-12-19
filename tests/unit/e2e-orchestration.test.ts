@@ -1,7 +1,7 @@
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { globSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, relative } from 'node:path';
+import { join } from 'node:path';
 import { describe, expect, test, vi } from 'vite-plus/test';
 import e2eDefaultConfig from '../../e2e.config.ts';
 import {
@@ -10,9 +10,8 @@ import {
   parseLighthouseShard,
   runLighthouse,
 } from '../../scripts/run-lighthouse.ts';
-import { resolvePreviewUrl } from '../../scripts/verify-preview-browser.ts';
-import { projectRoot } from '../support/build-fixture.ts';
-import { areasFilter, prDecisionFilter } from '../support/e2e-filters.ts';
+import readingConfig from '../../test/E2E/e2e.config.ts';
+import { areasFilter, prDecisionFilter } from '../../test/E2E/support/e2e-filters.ts';
 import {
   assertBuiltDist,
   deterministicWorkers,
@@ -24,8 +23,14 @@ import {
   targetExcludeTags,
   validateE2EManifest,
   type E2EManifest,
-} from '../support/e2e-targets.ts';
-import { detectVariantRoutingTags, parseE2EArgs, planTargetRuns } from '../support/run-e2e.ts';
+} from '../../test/E2E/support/e2e-targets.ts';
+import {
+  detectVariantRoutingTags,
+  parseE2EArgs,
+  planTargetRuns,
+} from '../../test/E2E/support/run-e2e.ts';
+import { resolvePreviewUrl } from '../../test/E2E/verify-preview-browser.ts';
+import { projectRoot } from '../support/build-fixture.ts';
 
 function validManifest(overrides: Partial<E2EManifest> = {}): E2EManifest {
   const mode = overrides.mode ?? 'deterministic';
@@ -40,7 +45,7 @@ function validManifest(overrides: Partial<E2EManifest> = {}): E2EManifest {
     root,
     port: 43210,
     dist: join(root, 'dist'),
-    testsGlob: `tests/e2e/${mode}/${variant}/**/*.e2e.ts`,
+    testsGlob: `test/E2E/${mode}/${variant}/**/*.e2e.ts`,
     reportDir: join(projectRoot, '.e2e', 'runs', 'latest', mode, variant),
     ...overrides,
   };
@@ -75,12 +80,12 @@ describe('parseE2EArgs', () => {
       forwarded: ['--retries', '1', '--no-cache', '--target', 'desktop,narrow'],
     });
     expect(
-      parseE2EArgs(['live', '--target', 'desktop', 'tests/e2e/live/core-reading-flow.e2e.ts']),
+      parseE2EArgs(['live', '--target', 'desktop', 'test/E2E/core-reading-flow.e2e.ts']),
     ).toEqual({
       mode: 'live',
       list: false,
       archive: false,
-      forwarded: ['--target', 'desktop', 'tests/e2e/live/core-reading-flow.e2e.ts'],
+      forwarded: ['--target', 'desktop', 'test/E2E/core-reading-flow.e2e.ts'],
     });
   });
 
@@ -108,7 +113,7 @@ describe('parseE2EArgs', () => {
         '--last-failed',
         '--archive',
         '--list',
-        'tests/e2e/deterministic/i18n/navigation.e2e.ts:12',
+        'test/E2E/deterministic/i18n/navigation.e2e.ts:12',
       ]),
     ).toEqual({
       mode: 'deterministic',
@@ -132,7 +137,7 @@ describe('parseE2EArgs', () => {
         '--fully-parallel',
         '--step',
         '--last-failed',
-        'tests/e2e/deterministic/i18n/navigation.e2e.ts:12',
+        'test/E2E/deterministic/i18n/navigation.e2e.ts:12',
       ],
     });
   });
@@ -162,7 +167,7 @@ describe('parseE2EArgs', () => {
       /Missing value/,
     );
     expect(() => parseE2EArgs(['deterministic', '--unknown-flag'])).toThrow(/Unsupported argument/);
-    expect(() => parseE2EArgs(['deterministic', 'tests/e2e/../unit/posts.e2e.ts'])).toThrow(
+    expect(() => parseE2EArgs(['deterministic', 'test/E2E/../unit/posts.e2e.ts'])).toThrow(
       /Unsupported argument/,
     );
   });
@@ -212,7 +217,7 @@ describe('validateE2EManifest', () => {
       ),
     ).toThrow(/Invalid E2E manifest/);
     expect(() =>
-      validateE2EManifest(validManifest({ testsGlob: 'tests/e2e/deterministic/i18n/**/*.e2e.ts' })),
+      validateE2EManifest(validManifest({ testsGlob: 'test/E2E/deterministic/i18n/**/*.e2e.ts' })),
     ).toThrow(/Invalid E2E manifest/);
   });
 });
@@ -261,8 +266,30 @@ describe('E2E replay cache configuration', () => {
 });
 
 describe('E2E direct configs, parallelism, and test filters', () => {
+  test('discovers the reading flow once in live runs and alone in standalone runs', () => {
+    expect(
+      globSync('tests/**/*.e2e.ts', { cwd: projectRoot, exclude: ['tests/test-results/**'] }),
+    ).toEqual([]);
+    expect(globSync('test/E2E/*.e2e.ts', { cwd: projectRoot }).sort()).toEqual([
+      'test/E2E/core-reading-flow.e2e.ts',
+      'test/E2E/home.e2e.ts',
+    ]);
+    expect(globSync(readingConfig.tests, { cwd: join(projectRoot, 'test/E2E') })).toEqual([
+      'core-reading-flow.e2e.ts',
+    ]);
+    expect(readingConfig.targets.map((target) => target.name)).toEqual(['desktop', 'narrow']);
+  });
+
+  test('uses Gemini 4 Neon with high thinking for all browser agents', () => {
+    const { default: primary, reader, explore } = e2eDefaultConfig.agents;
+    for (const agent of [primary, reader, explore, readingConfig.agents.reader]) {
+      expect(agent.model.modelId).toBe('gemini-4-neon');
+      expect(agent.providerOptions.google.thinkingConfig.thinkingLevel).toBe('high');
+    }
+  });
+
   test('unified e2e config exposes desktop and narrow targets, live tests, preview server, and default/explore agents without requiring a manifest', () => {
-    expect(e2eDefaultConfig.tests).toBe('tests/e2e/live/**/*.e2e.ts');
+    expect(e2eDefaultConfig.tests).toBe('test/E2E/*.e2e.ts');
     expect(e2eDefaultConfig.targets.map((target) => target.name)).toEqual(['desktop', 'narrow']);
     expect(e2eDefaultConfig.fullyParallel).toBe(true);
     expect(e2eDefaultConfig.workers).toBe(deterministicWorkers());
@@ -325,23 +352,49 @@ describe('E2E direct configs, parallelism, and test filters', () => {
     }
   });
 
+  test.each([
+    'src/scripts/search.ts',
+    'src/components/common/LanguageSwitcher.astro',
+    'src/components/common/ThemeToggle.astro',
+  ])('selects the reading flow for changes to %s', async (file) => {
+    const result = await areasFilter.filter(
+      [
+        {
+          id: 'reader',
+          file: 'test/E2E/core-reading-flow.e2e.ts',
+          titlePath: ['reading'],
+          tags: [],
+        },
+      ],
+      {
+        projectRoot,
+        changes: { base: 'a'.repeat(40), root: projectRoot, files: [file] },
+        signal: AbortSignal.timeout(5_000),
+        log: () => {},
+        redact: (text: string) => text,
+      },
+    );
+    expect(result.relevance).toEqual({ reader: 1 });
+    expect(result.exclude).toEqual({});
+  });
+
   test('areasFilter scopes search changes, keeps unmapped changes open, and tracks direct snapshot edits', async () => {
     const candidates = [
       {
         id: 'search::finds',
-        file: 'tests/e2e/deterministic/default/search.e2e.ts',
+        file: 'test/E2E/deterministic/default/search.e2e.ts',
         titlePath: ['finds'],
         tags: [],
       },
       {
         id: 'theme::toggles',
-        file: 'tests/e2e/deterministic/default/theme.e2e.ts',
+        file: 'test/E2E/deterministic/default/theme.e2e.ts',
         titlePath: ['toggles'],
         tags: [],
       },
       {
         id: 'visual::light',
-        file: 'tests/e2e/deterministic/rendering/visual.e2e.ts',
+        file: 'test/E2E/deterministic/rendering/visual.e2e.ts',
         titlePath: ['rendering visual baselines', 'light'],
         tags: ['visual'],
       },
@@ -360,14 +413,14 @@ describe('E2E direct configs, parallelism, and test filters', () => {
 
     const snapshotOnly = await areasFilter.filter(
       candidates,
-      makeContext(['tests/e2e/deterministic/rendering/visual.e2e.ts-snapshots/specimen-light.png']),
+      makeContext(['test/E2E/deterministic/rendering/visual.e2e.ts-snapshots/specimen-light.png']),
     );
     expect(snapshotOnly.relevance).toEqual({ 'visual::light': 1 });
     expect(Object.keys(snapshotOnly.exclude)).toEqual(['search::finds', 'theme::toggles']);
 
     const docsOnly = await areasFilter.filter(
       candidates,
-      makeContext(['README.md', 'tests/unit/posts.test.ts']),
+      makeContext(['README.md', 'test/E2E/README.md', 'tests/unit/posts.test.ts']),
     );
     expect(Object.keys(docsOnly.exclude)).toEqual([
       'search::finds',
@@ -400,7 +453,7 @@ describe('E2E direct configs, parallelism, and test filters', () => {
         [
           {
             id: 'theme::toggles',
-            file: 'tests/e2e/deterministic/default/theme.e2e.ts',
+            file: 'test/E2E/deterministic/default/theme.e2e.ts',
             titlePath: ['toggles'],
             tags: [],
           },
@@ -414,16 +467,6 @@ describe('E2E direct configs, parallelism, and test filters', () => {
     }
   });
 });
-
-function listDeterministicSpecs(dir: string): string[] {
-  const files: string[] = [];
-  for (const entry of readdirSync(dir, { withFileTypes: true })) {
-    const full = join(dir, entry.name);
-    if (entry.isDirectory()) files.push(...listDeterministicSpecs(full));
-    else if (entry.isFile() && entry.name.endsWith('.e2e.ts')) files.push(full);
-  }
-  return files.toSorted();
-}
 
 describe('deterministic target tag routing and spec guardrails', () => {
   test('planTargetRuns attaches target exclude tags without splitting single-target runs', () => {
@@ -592,13 +635,12 @@ describe('deterministic target tag routing and spec guardrails', () => {
   });
 
   test('every deterministic E2E spec declares a top-level describe and avoids sniffing or raw fetch', () => {
-    const specs = listDeterministicSpecs(join(projectRoot, 'tests/e2e/deterministic'));
+    const specs = globSync('test/E2E/deterministic/**/*.e2e.ts', { cwd: projectRoot });
     expect(specs.length).toBeGreaterThanOrEqual(9);
     const knownRouting = new Set<string>(e2eRoutingTags);
 
-    for (const file of specs) {
-      const rel = relative(projectRoot, file);
-      const source = readFileSync(file, 'utf8');
+    for (const rel of specs) {
+      const source = readFileSync(join(projectRoot, rel), 'utf8');
       expect(source, `${rel} must wrap tests in a top-level describe`).toMatch(/^describe\(/m);
       expect(source, `${rel} must not use legacy SEARCH_TEST_BASE`).not.toContain(
         'SEARCH_TEST_BASE',

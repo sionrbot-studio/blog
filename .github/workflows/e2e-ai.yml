@@ -17,10 +17,7 @@ on:
     paths:
       - 'e2e.config.ts'
       - 'src/**'
-      - 'tests/e2e/live/**'
-      - 'tests/e2e/ai/**'
-      - 'tests/support/e2e-*.ts'
-      - 'tests/support/run-e2e.ts'
+      - 'test/E2E/**'
       - '.github/workflows/e2e-ai.yml'
 
 permissions:
@@ -92,15 +89,13 @@ jobs:
         if: steps.secret_check.outputs.configured == 'true' && (inputs.suite == '' || inputs.suite == 'all' || inputs.suite == 'live')
         env:
           GOOGLE_GENERATIVE_AI_API_KEY: ${{ secrets.GOOGLE_GENERATIVE_AI_API_KEY }}
-          E2E_MODEL: ${{ vars.E2E_MODEL }}
-        run: vp run test:e2e:live:ci --timings .e2e/timings-ai.json
+        run: vp run test:e2e:live:ci --no-cache --timings .e2e/timings-ai.json
 
       - name: Run AI visual legibility suite
         if: steps.secret_check.outputs.configured == 'true' && (inputs.suite == '' || inputs.suite == 'all' || inputs.suite == 'visual')
         env:
           GOOGLE_GENERATIVE_AI_API_KEY: ${{ secrets.GOOGLE_GENERATIVE_AI_API_KEY }}
-          E2E_MODEL: ${{ vars.E2E_MODEL }}
-        run: vp run test:e2e:ai
+        run: vp run test:e2e:ai --no-cache
 
       - name: Save E2E timings history
         if: ${{ !cancelled() && steps.secret_check.outputs.configured == 'true' && steps.timings_cache.outputs.cache-primary-key != '' }}

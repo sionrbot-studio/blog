@@ -206,7 +206,12 @@ export default defineConfig({
         cache: false,
       },
       'test:e2e:live': {
-        command: 'node tests/support/run-e2e.ts live',
+        command: 'node test/E2E/support/run-e2e.ts live',
+        dependsOn: ['build'],
+        cache: false,
+      },
+      'test:e2e:reading': {
+        command: 'e2e run --config test/E2E/e2e.config.ts',
         dependsOn: ['build'],
         cache: false,
       },

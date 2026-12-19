@@ -15,6 +15,8 @@ To preview against the standalone content repository (`../sionrbot-content` by d
 CONTENT_DIR=../sionrbot-content vp run dev
 ```
 
+See the [end-to-end test guide](test/E2E/README.md) for browser suites, fixture data, and replay commands.
+
 ## Content management
 
 Articles (`blog/`) and the About page (`pages/about.mdx`) are managed independently from code releases via `vp run content`:

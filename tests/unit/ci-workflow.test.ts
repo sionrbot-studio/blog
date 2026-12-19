@@ -298,8 +298,11 @@ describe('Supporting CI workflows', () => {
     expect(aiWorkflow).toContain('target: desktop,narrow');
     expect(aiWorkflow).toContain('SITE_URL: https://sionrbot.xyz/');
     expect(aiWorkflow).toContain('run: SITE_URL=https://sionrbot.xyz/ vp run build');
-    expect(aiWorkflow).toContain('run: vp run test:e2e:live:ci --timings .e2e/timings-ai.json');
-    expect(aiWorkflow).toContain('run: vp run test:e2e:ai');
+    expect(aiWorkflow).toContain("- 'test/E2E/**'");
+    expect(aiWorkflow).toContain(
+      'run: vp run test:e2e:live:ci --no-cache --timings .e2e/timings-ai.json',
+    );
+    expect(aiWorkflow).toContain('run: vp run test:e2e:ai --no-cache');
     expect(aiWorkflow).toContain(
       'GOOGLE_GENERATIVE_AI_API_KEY: ${{ secrets.GOOGLE_GENERATIVE_AI_API_KEY }}',
     );
