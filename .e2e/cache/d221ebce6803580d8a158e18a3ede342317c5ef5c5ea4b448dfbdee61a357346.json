@@ -1,0 +1,119 @@
+{
+  "schemaVersion": "trace-1",
+  "createdAt": "2026-12-19T18:27:30.793Z",
+  "payload": {
+    "actions": [
+      {
+        "name": "tap",
+        "summary": "tap node \"Language\"",
+        "target": {
+          "name": "Language"
+        }
+      },
+      {
+        "name": "tap",
+        "summary": "tap link \"简体中文\" in \"English\"",
+        "target": {
+          "role": "link",
+          "name": "简体中文",
+          "within": "English"
+        }
+      }
+    ],
+    "executor": {
+      "name": "e2e-default-agent",
+      "version": "2"
+    },
+    "recordedFor": {
+      "testId": "test/E2E/deterministic/i18n/navigation.e2e.ts::i18n%20navigation::keeps%20Chinese%20article%20prose%20intact%20when%20switching%20from%20English%20to%20Chinese%20UI",
+      "targetId": "desktop",
+      "instructionDigest": "cfa8b05651b319347cd63da27e8ac4ddf816cb33a91a04d02eed84465b31157c",
+      "paramsDigest": "29475963551f5e1b9bebb75c65a19a1ca284c7325d7d387af16c257442a5dd3e",
+      "callIndex": 0,
+      "agent": "default"
+    },
+    "recordedBy": {
+      "provider": "google.generative-ai",
+      "model": "gemini-4-neon"
+    },
+    "summary": "Opened the Language menu and selected \"简体中文\". The page navigated to /zh/articles/original-chinese/ with the interface now displayed in Simplified Chinese (e.g., 博客, 关于, 搜索, 语言, ← 返回全部文章).",
+    "startPath": "/articles/original-chinese/",
+    "endPath": "/zh/articles/original-chinese/",
+    "endAnchors": [
+      {
+        "role": "link",
+        "name": "跳转到正文"
+      },
+      {
+        "role": "button",
+        "name": "切换深色模式"
+      },
+      {
+        "name": "语言"
+      },
+      {
+        "role": "link",
+        "name": "博客"
+      },
+      {
+        "role": "link",
+        "name": "关于"
+      },
+      {
+        "role": "button",
+        "name": "搜索"
+      },
+      {
+        "text": "2025年1月11日 · 1 分钟阅读"
+      },
+      {
+        "role": "link",
+        "name": "← 返回全部文章"
+      }
+    ],
+    "goneAnchors": [
+      {
+        "role": "link",
+        "name": "Skip to content"
+      },
+      {
+        "role": "button",
+        "name": "Toggle dark mode"
+      },
+      {
+        "name": "Language"
+      },
+      {
+        "role": "link",
+        "name": "Blog"
+      },
+      {
+        "role": "link",
+        "name": "About"
+      },
+      {
+        "role": "button",
+        "name": "Search"
+      },
+      {
+        "role": "link",
+        "name": "← Back to all posts"
+      },
+      {
+        "role": "link",
+        "name": "RSS feed"
+      }
+    ],
+    "endWaitMs": 15846,
+    "keyedBy": {
+      "cacheSchema": "trace-1",
+      "policyVersion": "conservative/6",
+      "project": "ffd78b4d9e8924e36f542f16a61b1f96552e6e78ca448383684b4b51e5022f68",
+      "platform": "web",
+      "engineName": "web",
+      "engineSpiVersion": 1,
+      "appIdentity": "c32588bbd8f8e1c5f728e09050f0d49660a3035a6449e874e1d25886e2c17b7e",
+      "agentContextDigest": "b4ce444e9354f57575a2338f88dbda4f54e6a157c2f27983251cd56086ecd94a"
+    }
+  }
+}

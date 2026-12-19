@@ -32,6 +32,7 @@ tests/test-results/
 .vitest/
 
 # E2E reports, logs, and ephemeral run manifests (keep .e2e/cache/ committable)
+/test/E2E/.e2e/
 .e2e/*
 !.e2e/cache/
 

@@ -20,13 +20,13 @@
     "content": "node scripts/content.ts",
     "format": "vp fmt .",
     "audit": "vp pm audit --level high",
-    "test:e2e": "node tests/support/run-e2e.ts deterministic",
-    "test:e2e:ai": "node tests/support/run-e2e.ts ai",
-    "test:e2e:live:ci": "node tests/support/run-e2e.ts live",
+    "test:e2e": "node test/E2E/support/run-e2e.ts deterministic",
+    "test:e2e:ai": "node test/E2E/support/run-e2e.ts ai",
+    "test:e2e:live:ci": "node test/E2E/support/run-e2e.ts live",
     "test:build:ci": "vp test --project build",
     "lighthouse:ci": "node scripts/run-lighthouse.ts",
     "links:check:ci": "vp exec linkinator dist --recurse --skip '^https?://(?!(localhost|127\\.0\\.0\\.1|\\[::1\\])[:/])'",
-    "verify:preview:browser": "node scripts/verify-preview-browser.ts",
+    "verify:preview:browser": "node test/E2E/verify-preview-browser.ts",
     "verify:pins": "node scripts/verify-release-pins.ts"
   },
   "dependencies": {

@@ -15,14 +15,14 @@ vp run quality && vp run test:unit && vp run test:unit:tz && vp run build
 
 ## 2. Deterministic browser verification (`e2e`)
 
-All variants build an isolated static preview fixture and run in parallel (`desktop` `1280x800` and `narrow` `360x800` by default). Viewport/engine-specific tests route by tags (`desktop-only`, `narrow-only`, `desktop-or-webkit`) automatically via `tests/support/run-e2e.ts` rather than runtime sniffing:
+Specs, browser fixtures, snapshots and runner code live under `test/E2E/`. All variants build an isolated static preview fixture and run in parallel (`desktop` `1280x800` and `narrow` `360x800` by default). Viewport/engine-specific tests route by tags (`desktop-only`, `narrow-only`, `desktop-or-webkit`) automatically via `test/E2E/support/run-e2e.ts` rather than runtime sniffing:
 
 ```bash
 # Inner loop: run only tests affected since origin/main (deterministic area filter + Google gemini-decision-1 when GOOGLE_GENERATIVE_AI_API_KEY is set)
 vp run test:e2e --changed-since origin/main
 
 # Iterate on one failing test quickly
-vp run test:e2e tests/e2e/deterministic/default/search.e2e.ts:19 --action-timeout 5000 --retries 0
+vp run test:e2e test/E2E/deterministic/default/search.e2e.ts --grep "whitespace-only" --action-timeout 5000 --retries 0
 
 # Rerun only failures from the previous run
 vp run test:e2e --last-failed
@@ -33,7 +33,7 @@ vp run test:e2e --variant i18n
 vp run test:e2e --variant rendering
 ```
 
-On failure, read `.e2e/runs/latest/deterministic/<variant>/results/<test>/trace.md` and `summary.md` before re-running.
+On failure, read `summary.md` in `.e2e/runs/latest/deterministic/<variant>/` and the failed test’s `results/<test>/trace.md` under that directory or its target subdirectory.
 
 ## 3. Visual regression checks
 
@@ -52,7 +52,9 @@ On failure, read `.e2e/runs/latest/deterministic/<variant>/results/<test>/trace.
 
 ## 4. Live UI inspection over `e2e mcp`
 
-`e2e.config.ts` exposes `desktop` (`1280x800`) and `narrow` (`360x800`) sharing one `http://127.0.0.1:4321` dev server (`reuseExisting: true`).
+Run `vp run test:e2e:reading` for just the reader journey or `vp run test:e2e:live` for all top-level specs. Both build the sample site. The agent uses Gemini 4 Neon with high thinking and reads `GOOGLE_GENERATIVE_AI_API_KEY` from the environment or the root `.env.e2e` file.
+
+`e2e.config.ts` exposes `desktop` (`1280x800`) and `narrow` (`360x800`) sharing one `http://127.0.0.1:4321` preview server (`reuseExisting: true`).
 
 - Check both `desktop` and `narrow` (`360px` has zero horizontal overflow).
 - Check both light and dark modes (`browser.emulateMedia({ colorScheme: 'dark' })` and the `Toggle dark mode` button).

@@ -1,0 +1,95 @@
+{
+  "schemaVersion": "trace-1",
+  "createdAt": "2026-12-19T18:26:18.232Z",
+  "payload": {
+    "actions": [
+      {
+        "name": "tap",
+        "summary": "tap link \"Back to the front page\"",
+        "target": {
+          "role": "link",
+          "name": "Back to the front page"
+        }
+      }
+    ],
+    "executor": {
+      "name": "e2e-default-agent",
+      "version": "2"
+    },
+    "recordedFor": {
+      "testId": "test/E2E/deterministic/default/navigation.e2e.ts::navigation::navigates%20back%20to%20the%20front%20page%20from%20the%20404%20screen",
+      "targetId": "webkit",
+      "instructionDigest": "3cd3cfbc9d250bfbd109f123e9bd1915221816343e05dd1494d3cff0526037da",
+      "paramsDigest": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+      "callIndex": 0,
+      "agent": "default"
+    },
+    "recordedBy": {
+      "provider": "google.generative-ai",
+      "model": "gemini-4-neon"
+    },
+    "summary": "Tapped the \"Back to the front page\" link on the 404 screen and navigated to the front page at path / showing \"Recent writing\" and the list of recent posts.",
+    "startPath": "/definitely-missing/",
+    "endPath": "/",
+    "endAnchors": [
+      {
+        "role": "heading",
+        "name": "Recent writing"
+      },
+      {
+        "role": "link",
+        "name": "All posts →"
+      },
+      {
+        "role": "link",
+        "name": "自由计算与长文本阅读"
+      },
+      {
+        "text": "用于固定验证中文排版尺度、搜索高亮与页面滚动锁定的测试文章。"
+      },
+      {
+        "role": "link",
+        "name": "#开源"
+      },
+      {
+        "role": "link",
+        "name": "The Unhurried Newsletter"
+      },
+      {
+        "text": "A fixed English essay for layout, search, and reading-measure checks."
+      },
+      {
+        "role": "link",
+        "name": "#reading"
+      }
+    ],
+    "goneAnchors": [
+      {
+        "role": "heading",
+        "name": "Page not found"
+      },
+      {
+        "text": "The page you were looking for has moved, or never existed."
+      },
+      {
+        "role": "link",
+        "name": "Back to the front page"
+      },
+      {
+        "role": "document",
+        "name": "Page not found · Sionrbot personal blog"
+      }
+    ],
+    "endWaitMs": 13518,
+    "keyedBy": {
+      "cacheSchema": "trace-1",
+      "policyVersion": "conservative/6",
+      "project": "ffd78b4d9e8924e36f542f16a61b1f96552e6e78ca448383684b4b51e5022f68",
+      "platform": "web",
+      "engineName": "web",
+      "engineSpiVersion": 1,
+      "appIdentity": "65de010eaeea5c4463c8639f3eae2e72cf8eeb575754c16391494ab03d72db7e",
+      "agentContextDigest": "b4ce444e9354f57575a2338f88dbda4f54e6a157c2f27983251cd56086ecd94a"
+    }
+  }
+}

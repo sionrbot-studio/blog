@@ -1,0 +1,103 @@
+{
+  "schemaVersion": "trace-1",
+  "createdAt": "2026-12-19T18:27:45.400Z",
+  "payload": {
+    "actions": [
+      {
+        "name": "tap",
+        "summary": "tap link \"An English original\" in \"2025年1月12日\"",
+        "target": {
+          "role": "link",
+          "name": "An English original",
+          "within": "2025年1月12日"
+        }
+      }
+    ],
+    "executor": {
+      "name": "e2e-default-agent",
+      "version": "2"
+    },
+    "recordedFor": {
+      "testId": "test/E2E/deterministic/i18n/navigation.e2e.ts::i18n%20navigation::retains%20Chinese%20UI%20when%20following%20an%20article%20and%20its%20tag%20from%20the%20Chinese%20blog%20list",
+      "targetId": "desktop",
+      "instructionDigest": "70b182510a9b045360d4c87686c83313d2d9b944ab6e28b1982d4ae9671c6b1b",
+      "paramsDigest": "e0d8aa24bb6e0eb8e4bf516c0abb22d17368d66e3a0e45ba1fd5cfa230b07a91",
+      "callIndex": 0,
+      "agent": "default"
+    },
+    "recordedBy": {
+      "provider": "google.generative-ai",
+      "model": "gemini-4-neon"
+    },
+    "summary": "Tapped \"An English original\" on the Chinese blog list. The article opened at /zh/articles/original-english/ showing heading \"An English original\", Chinese UI controls, and the #shared tag link.",
+    "startPath": "/zh/articles/",
+    "endPath": "/zh/articles/original-english/",
+    "endAnchors": [
+      {
+        "text": "2025年1月12日 · 1 分钟阅读"
+      },
+      {
+        "role": "heading",
+        "name": "Original section"
+      },
+      {
+        "text": "This English paragraph stays unchanged."
+      },
+      {
+        "text": "const"
+      },
+      {
+        "text": "message"
+      },
+      {
+        "text": "="
+      },
+      {
+        "text": "\"original\""
+      },
+      {
+        "text": ";"
+      }
+    ],
+    "goneAnchors": [
+      {
+        "role": "heading",
+        "name": "博客"
+      },
+      {
+        "text": "随笔与笔记，最新文章在前。"
+      },
+      {
+        "text": "2025年1月12日"
+      },
+      {
+        "role": "link",
+        "name": "An English original"
+      },
+      {
+        "text": "2025年1月11日"
+      },
+      {
+        "role": "link",
+        "name": "一篇中文原文"
+      },
+      {
+        "text": "保持不变的中文摘要。"
+      },
+      {
+        "text": "2025年1月9日"
+      }
+    ],
+    "endWaitMs": 13989,
+    "keyedBy": {
+      "cacheSchema": "trace-1",
+      "policyVersion": "conservative/6",
+      "project": "ffd78b4d9e8924e36f542f16a61b1f96552e6e78ca448383684b4b51e5022f68",
+      "platform": "web",
+      "engineName": "web",
+      "engineSpiVersion": 1,
+      "appIdentity": "c32588bbd8f8e1c5f728e09050f0d49660a3035a6449e874e1d25886e2c17b7e",
+      "agentContextDigest": "b4ce444e9354f57575a2338f88dbda4f54e6a157c2f27983251cd56086ecd94a"
+    }
+  }
+}

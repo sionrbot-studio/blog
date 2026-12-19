@@ -1,0 +1,108 @@
+{
+  "schemaVersion": "trace-1",
+  "createdAt": "2026-12-19T18:26:00.553Z",
+  "payload": {
+    "actions": [
+      {
+        "name": "tap",
+        "summary": "tap link \"A Typography Specimen\" in \"August 1, 2026\"",
+        "target": {
+          "role": "link",
+          "name": "A Typography Specimen",
+          "within": "August 1, 2026"
+        }
+      }
+    ],
+    "executor": {
+      "name": "e2e-default-agent",
+      "version": "2"
+    },
+    "recordedFor": {
+      "testId": "test/E2E/deterministic/default/navigation.e2e.ts::navigation::opens%20an%20article%20from%20the%20blog%20list%20and%20keeps%20Blog%20marked%20as%20current",
+      "targetId": "narrow",
+      "instructionDigest": "70b182510a9b045360d4c87686c83313d2d9b944ab6e28b1982d4ae9671c6b1b",
+      "paramsDigest": "04146d797c37fb26dffe00931de6775e8cd26a50f93d30d6d057ac5a597ab1fa",
+      "callIndex": 0,
+      "agent": "default"
+    },
+    "recordedBy": {
+      "provider": "google.generative-ai",
+      "model": "gemini-4-neon"
+    },
+    "summary": "Tapped the \"A Typography Specimen\" link on the blog list. The article page opened at /articles/typography-specimen/ with heading \"A Typography Specimen\".",
+    "startPath": "/articles/",
+    "endPath": "/articles/typography-specimen/",
+    "endAnchors": [
+      {
+        "text": "Typography rewards patience and clear hierarchy across headings, paragraphs, tables, and code snippets so that technical notes remain easy to read on every viewport width."
+      },
+      {
+        "role": "columnheader",
+        "name": "Property"
+      },
+      {
+        "role": "columnheader",
+        "name": "Value"
+      },
+      {
+        "role": "cell",
+        "name": "Measure"
+      },
+      {
+        "role": "cell",
+        "name": "Balanced reading width with local table scrolling when needed"
+      },
+      {
+        "text": "export"
+      },
+      {
+        "text": "const"
+      },
+      {
+        "text": "measure"
+      }
+    ],
+    "goneAnchors": [
+      {
+        "role": "heading",
+        "name": "Blog"
+      },
+      {
+        "text": "Essays and notes, newest first."
+      },
+      {
+        "role": "link",
+        "name": "自由计算与长文本阅读"
+      },
+      {
+        "text": "用于固定验证中文排版尺度、搜索高亮与页面滚动锁定的测试文章。"
+      },
+      {
+        "role": "link",
+        "name": "#开源"
+      },
+      {
+        "role": "link",
+        "name": "The Unhurried Newsletter"
+      },
+      {
+        "text": "A fixed English essay for layout, search, and reading-measure checks."
+      },
+      {
+        "role": "link",
+        "name": "#reading"
+      }
+    ],
+    "endWaitMs": 22619,
+    "keyedBy": {
+      "cacheSchema": "trace-1",
+      "policyVersion": "conservative/6",
+      "project": "ffd78b4d9e8924e36f542f16a61b1f96552e6e78ca448383684b4b51e5022f68",
+      "platform": "web",
+      "engineName": "web",
+      "engineSpiVersion": 1,
+      "appIdentity": "65de010eaeea5c4463c8639f3eae2e72cf8eeb575754c16391494ab03d72db7e",
+      "agentContextDigest": "b4ce444e9354f57575a2338f88dbda4f54e6a157c2f27983251cd56086ecd94a"
+    }
+  }
+}
