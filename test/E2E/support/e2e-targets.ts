@@ -4,7 +4,7 @@ import { availableParallelism } from 'node:os';
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import type { E2EConfig } from 'e2e';
 import { DEFAULT_SITE_URL } from '../../../src/site-url.ts';
-import { projectRoot } from '../../../tests/support/build-fixture.ts';
+import { projectRoot } from '../../support/build-fixture.ts';
 import { browserTargets } from './browser-targets.ts';
 import { e2eFilters } from './e2e-filters.ts';
 

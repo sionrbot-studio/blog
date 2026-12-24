@@ -7,7 +7,7 @@ import { createServer } from 'node:net';
 import { once } from 'node:events';
 import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { projectRoot, type BuildFixture } from '../../../tests/support/build-fixture.ts';
+import { projectRoot, type BuildFixture } from '../../support/build-fixture.ts';
 import { prepareE2EVariant } from './e2e-variants.ts';
 import {
   assertBuiltDist,

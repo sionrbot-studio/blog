@@ -88,7 +88,7 @@ export async function createFixture(
   const root = await mkdtemp(join(tmpdir(), `sionrbot-${name}-`));
   const reportDir = join(
     projectRoot,
-    'tests',
+    'test',
     'test-results',
     'build',
     runId,

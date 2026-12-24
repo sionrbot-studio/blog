@@ -10,7 +10,7 @@ for (const timezone of ['UTC', 'America/Los_Angeles', 'Asia/Singapore']) {
   );
   const result = spawnSync(
     process.execPath,
-    [cli, 'test', '--project', 'unit', 'tests/unit/dates.test.ts'],
+    [cli, 'test', '--project', 'unit', 'test/unit/dates.test.ts'],
     {
       env: { ...process.env, TZ: timezone },
       stdio: 'inherit',

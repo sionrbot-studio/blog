@@ -22,6 +22,7 @@ interface PartitionProbeResult {
   orderedAll: string[];
   shard1: string[];
   shard2: string[];
+  integrationShard1: string[];
   sorted1: string[];
   sorted2: string[];
   load1: number;
@@ -40,12 +41,15 @@ interface PartitionProbeResult {
 function probeBuildSequencer(actualFiles: readonly string[], unknownFile: string) {
   const configUrl = pathToFileURL(join(projectRoot, 'vite.config.ts')).href;
   const script = `
+    import { join, relative } from 'node:path';
     import {
+      BuildBalancedSequencer,
       buildFileWeights,
       partitionBuildFiles,
       sortBuildFiles,
       weightForBuildFile,
     } from ${JSON.stringify(configUrl)};
+    const root = ${JSON.stringify(projectRoot)};
     const files = JSON.parse(process.argv[1]);
     const unknown = process.argv[2];
     const id = (file) => file;
@@ -54,6 +58,17 @@ function probeBuildSequencer(actualFiles: readonly string[], unknownFile: string
     const shard2 = partitionBuildFiles(files, id, 2, 2);
     const load = (list) => list.reduce((sum, file) => sum + weightForBuildFile(file), 0);
     const withUnknown = [...files, unknown];
+    const sequencer = new BuildBalancedSequencer({
+      config: { root, shard: { index: 1, count: 2 }, sequence: { seed: 42 } },
+    });
+    const specs = files.map((relPath) => ({
+      project: { name: 'integration', config: { sequence: { groupOrder: 1 } } },
+      moduleId: join(root, relPath),
+      pool: 'forks',
+    }));
+    const integrationShard1 = (await sequencer.shard(specs)).map((spec) =>
+      relative(root, spec.moduleId).replaceAll('\\\\', '/'),
+    );
     const errors = [];
     for (const [index, count] of [[0, 2], [3, 2], [1, 0]]) {
       try {
@@ -68,6 +83,7 @@ function probeBuildSequencer(actualFiles: readonly string[], unknownFile: string
       orderedAll,
       shard1,
       shard2,
+      integrationShard1,
       sorted1: sortBuildFiles(shard1, id),
       sorted2: sortBuildFiles(shard2, id),
       load1: load(shard1),
@@ -88,15 +104,17 @@ function probeBuildSequencer(actualFiles: readonly string[], unknownFile: string
 }
 
 describe('BuildBalancedSequencer partitioning', () => {
-  const actualBuildFiles = listBuildTestFiles(join(projectRoot, 'tests/build'));
-  const unknown = 'tests/build/brand-new-contract.test.ts';
-  const probe = probeBuildSequencer(actualBuildFiles, unknown);
+  const actualIntegrationFiles = listBuildTestFiles(join(projectRoot, 'test/integration'));
+  const unknown = 'test/integration/brand-new-contract.test.ts';
+  const probe = probeBuildSequencer(actualIntegrationFiles, unknown);
 
-  test('covers every real tests/build file exactly once across 2 shards with balanced load', () => {
-    expect(actualBuildFiles.length).toBeGreaterThanOrEqual(14);
+  test('covers every real test/integration file exactly once across 2 shards with balanced load', () => {
+    expect(actualIntegrationFiles.length).toBeGreaterThanOrEqual(24);
+    expect(Object.keys(probe.weights).toSorted()).toEqual(actualIntegrationFiles);
     const combined = [...probe.shard1, ...probe.shard2];
     expect(new Set(combined).size).toBe(combined.length);
-    expect(combined.toSorted()).toEqual(actualBuildFiles);
+    expect(combined.toSorted()).toEqual(actualIntegrationFiles);
+    expect(probe.integrationShard1).toEqual(probe.shard1);
 
     // Heaviest-first ordering inside each shard so slowest files launch at t=0.
     expect(probe.shard1).toEqual(probe.sorted1);
@@ -110,17 +128,17 @@ describe('BuildBalancedSequencer partitioning', () => {
     expect(probe.shard1.includes(heaviest!)).not.toBe(probe.shard1.includes(secondHeaviest!));
   });
 
-  test('never drops a newly added build test file absent from buildFileWeights', () => {
+  test('never drops a newly added integration test file absent from buildFileWeights', () => {
     expect(Object.hasOwn(probe.weights, unknown)).toBe(false);
     expect(probe.unknownWeight).toBe(1);
 
     const combined = [...probe.unknownShard1, ...probe.unknownShard2];
     expect(combined.filter((file) => file === unknown)).toHaveLength(1);
-    expect(combined.toSorted()).toEqual([...actualBuildFiles, unknown].toSorted());
+    expect(combined.toSorted()).toEqual([...actualIntegrationFiles, unknown].toSorted());
   });
 
   test('validates shard bounds and supports arbitrary shard counts', () => {
-    expect(probe.threeShards.flat().toSorted()).toEqual(actualBuildFiles);
+    expect(probe.threeShards.flat().toSorted()).toEqual(actualIntegrationFiles);
     expect(probe.errors[0]).toMatch(/Invalid shard index/);
     expect(probe.errors[1]).toMatch(/Invalid shard index/);
     expect(probe.errors[2]).toMatch(/Invalid shard count/);

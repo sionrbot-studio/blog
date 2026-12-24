@@ -1,4 +1,4 @@
-import type { FixturePost } from '../../../tests/support/build-fixture.ts';
+import type { FixturePost } from '../../support/build-fixture.ts';
 
 export const defaultChineseSearchTerm = '寒蝉效应';
 export const defaultChineseSearchDateZh = '2026年10月13日';

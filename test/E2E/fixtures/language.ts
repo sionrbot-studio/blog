@@ -1,11 +1,6 @@
 import { test as base } from '@e2e-dev/web';
 import { expect, type Locator } from 'e2e';
-import {
-  chinesePost,
-  englishPost,
-  i18nFirstPage,
-  i18nPosts,
-} from '../../../tests/fixtures/i18n.ts';
+import { chinesePost, englishPost, i18nFirstPage, i18nPosts } from '../../fixtures/i18n.ts';
 import { nextControlKey } from '../support/e2e-dom.ts';
 import {
   languageMenu,

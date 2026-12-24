@@ -247,9 +247,12 @@ describe('E2E replay cache configuration', () => {
 
 describe('E2E direct configs, parallelism, and test filters', () => {
   test('discovers the reading flow once in live runs and alone in standalone runs', () => {
-    expect(
-      globSync('tests/**/*.e2e.ts', { cwd: projectRoot, exclude: ['tests/test-results/**'] }),
-    ).toEqual([]);
+    const allE2ESpecs = globSync('**/*.e2e.ts', {
+      cwd: projectRoot,
+      exclude: ['node_modules/**', 'dist/**', '.astro/**', '**/test-results/**', 't3-*/**'],
+    });
+    expect(allE2ESpecs.length).toBeGreaterThan(0);
+    expect(allE2ESpecs.every((file) => file.startsWith('test/E2E/'))).toBe(true);
     expect(globSync('test/E2E/*.e2e.ts', { cwd: projectRoot }).sort()).toEqual([
       'test/E2E/core-reading-flow.e2e.ts',
       'test/E2E/home.e2e.ts',
@@ -400,7 +403,13 @@ describe('E2E direct configs, parallelism, and test filters', () => {
 
     const docsOnly = await areasFilter.filter(
       candidates,
-      makeContext(['README.md', 'test/E2E/README.md', 'tests/unit/posts.test.ts']),
+      makeContext([
+        'README.md',
+        'test/E2E/README.md',
+        'test/unit/posts.test.ts',
+        'test/property/url-routing.property.test.ts',
+        'test/integration/routes.test.ts',
+      ]),
     );
     expect(Object.keys(docsOnly.exclude)).toEqual([
       'search::finds',

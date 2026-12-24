@@ -1,5 +1,5 @@
-import { i18nPosts } from '../../../tests/fixtures/i18n.ts';
-import { createFixture, type BuildFixture } from '../../../tests/support/build-fixture.ts';
+import { i18nPosts } from '../../fixtures/i18n.ts';
+import { createFixture, type BuildFixture } from '../../support/build-fixture.ts';
 import { defaultE2EPosts, renderingPost } from '../fixtures/posts.ts';
 import type { E2EManifest } from './e2e-targets.ts';
 
