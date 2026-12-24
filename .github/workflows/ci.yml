@@ -51,6 +51,8 @@ jobs:
       - id: unit_tests
         name: Run unit tests
         run: vp run --no-cache test:unit
+      - name: Run property tests
+        run: vp run --no-cache test:property
       - if: ${{ !cancelled() && steps.unit_tests.outcome != 'skipped' }}
         name: Run timezone unit tests
         run: vp run --no-cache test:unit:tz

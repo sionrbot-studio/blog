@@ -10,7 +10,7 @@ Run the cheapest layer that catches the risk first, then escalate to browser and
 ## 1. Fast static gate (always required)
 
 ```bash
-vp run quality && vp run test:unit && vp run test:unit:tz && vp run build
+vp run quality && vp run test:unit && vp run test:property && vp run test:unit:tz && vp run build
 ```
 
 ## 2. Deterministic browser verification (`e2e`)

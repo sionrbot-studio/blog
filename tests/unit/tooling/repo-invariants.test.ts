@@ -234,6 +234,7 @@ jobs:
     expect(errors).toEqual(
       expect.arrayContaining([
         'ci.yml: stage_preflight: missing command vp run --no-cache quality',
+        'ci.yml: stage_preflight: missing command vp run --no-cache test:property',
         'ci.yml: Invalid E2E matrix',
         'ci.yml: Invalid Lighthouse matrix',
         'ci.yml: verify_preview: invalid permissions',
@@ -254,6 +255,7 @@ jobs:
     ['update-snapshots.yml', 'Delegate browser installation to ./.github/actions/browsers'],
     ['audit-dependencies.yml', 'Invalid dependency audit options'],
     ['update-dependencies.yml', 'Missing dependency verification: quality'],
+    ['update-dependencies.yml', 'Missing dependency verification: test:property'],
   ])('rejects missing contracts in %s (%s)', (file, diagnostic) => {
     expect(checkWorkflow(file, workflow)).toContain(file + ': ' + diagnostic);
   });
