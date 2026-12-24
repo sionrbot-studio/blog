@@ -15,11 +15,11 @@ process.env.TSRS_LINT_RUN_EXTERNAL_CODE = '1';
  */
 export const buildFileWeights: Readonly<Record<string, number>> = {
   'tests/build/search.test.ts': 17.3,
-  'tests/build/schema.test.ts': 17.2,
   'tests/build/pagination.test.ts': 12.2,
   'tests/build/base-path.test.ts': 11.2,
   'tests/build/tooling/interruption.test.ts': 8.8,
   'tests/build/publication.test.ts': 5.9,
+  'tests/build/schema.test.ts': 4.9,
   'tests/build/tooling/isolation.test.ts': 4.9,
   'tests/build/seo.test.ts': 3.3,
   'tests/build/i18n.test.ts': 2.9,
@@ -27,6 +27,15 @@ export const buildFileWeights: Readonly<Record<string, number>> = {
   'tests/build/tooling/x18n-tooling.test.ts': 2.7,
   'tests/build/page-math.test.ts': 2.6,
   'tests/build/rendering.test.ts': 2.4,
+  'tests/build/tooling/ci-fast-path-git.test.ts': 2.4,
+  'tests/build/tooling/release-format-cli.test.ts': 2.3,
+  'tests/build/tooling/astro-prefer-const.test.ts': 1.6,
+  'tests/build/tooling/test-style-lint.test.ts': 1.6,
+  'tests/build/tooling/eslint-rules.test.ts': 1.0,
+  'tests/build/tooling/minimatch-eslint.test.ts': 0.5,
+  'tests/build/tooling/ci-workflow.test.ts': 0.4,
+  'tests/build/tooling/build-sequencer.test.ts': 0.2,
+  'tests/build/tooling/e2e-and-lighthouse-cli.test.ts': 0.2,
   'tests/build/routes.test.ts': 0.1,
 };
 

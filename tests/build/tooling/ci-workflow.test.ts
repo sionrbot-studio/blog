@@ -5,7 +5,7 @@ import { parse } from 'yaml';
 
 test('ci_gate enforces fail-closed verification for full and release fast-path scopes', () => {
   const workflow = parse(
-    readFileSync(new URL('../../.github/workflows/ci.yml', import.meta.url), 'utf8'),
+    readFileSync(new URL('../../../.github/workflows/ci.yml', import.meta.url), 'utf8'),
   );
   const step = workflow.jobs.ci_gate.steps.find((s: { run?: string }) =>
     s.run?.includes('node --input-type=module'),

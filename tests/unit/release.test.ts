@@ -69,7 +69,7 @@ test('renders first-release notes without comparing against the inherited theme 
   expect(notes).not.toContain('v1.4.1');
 });
 
-test('formats real release-please updates before creating the release PR', async () => {
+test('wraps release-please updaters with the formatter before creating the release PR', async () => {
   const version = Version.parse('1.5.0');
   const updates = [
     {
@@ -79,6 +79,13 @@ test('formats real release-please updates before creating the release PR', async
     },
     { path: 'package.json', createIfMissing: false, updater: new PackageJson({ version }) },
   ];
+  const formattedPaths: string[] = [];
+  const formatFile = vi.fn((path: string, content: string) => {
+    formattedPaths.push(path);
+    return path.endsWith('.json')
+      ? `${JSON.stringify(JSON.parse(content), null, 2)}\n`
+      : content.replace(/\n{3,}/g, '\n\n').replace(/^\* /gm, '- ');
+  });
   const scan = vi.fn(async () => [{ updates }]);
   const manifest = {
     buildPullRequests: scan,
@@ -91,8 +98,9 @@ test('formats real release-please updates before creating the release PR', async
       expect(pkg).toBe('{\n  "name": "example",\n  "version": "1.5.0"\n}\n');
     },
   };
-  await createFormattedPullRequests(manifest);
+  await createFormattedPullRequests(manifest, formatFile);
   expect(scan).toHaveBeenCalledTimes(1);
+  expect(formattedPaths).toEqual(['CHANGELOG.md', 'package.json']);
 });
 
 test('targets main exclusively and only accepts sync, pr, or check modes', () => {

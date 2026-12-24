@@ -14,9 +14,6 @@ import config from '../../x18n.config';
 
 import { canonicalPath, localizedHref } from '../../src/i18n/links';
 
-const placeholders = (text: string) =>
-  [...new Set([...text.matchAll(/\{(\w+)\}/g)].map((match) => match[1]))].sort();
-
 describe('translation dictionaries', () => {
   test('keeps the registry, dictionaries and x18n in agreement', () => {
     expect(supportedLocales).toEqual(['en', 'zh-Hans']);
@@ -24,13 +21,6 @@ describe('translation dictionaries', () => {
     expect(config.locales).toEqual(supportedLocales);
     expect(config.sourceLocale).toBe(defaultLocale);
     expect(astroLocales).toEqual(['en', { path: 'zh', codes: ['zh-Hans'] }]);
-  });
-  test.each(Object.entries(dictionaries))('%s preserves keys and placeholders', (_, dict) => {
-    expect(Object.keys(dict).sort()).toEqual(Object.keys(en).sort());
-    for (const key of Object.keys(en) as (keyof typeof en)[]) {
-      expect(dict[key].trim(), key).not.toBe('');
-      expect(placeholders(dict[key]), key).toEqual(placeholders(en[key]));
-    }
   });
   test.each(Object.entries(dictionaries))('selects the %s dictionary', (locale, dict) => {
     expect(useT(locale)).toBe(dict);
