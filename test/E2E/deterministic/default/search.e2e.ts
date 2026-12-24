@@ -1,4 +1,4 @@
-import { describe } from '@e2e-dev/web';
+import { describe, type Browser } from '@e2e-dev/web';
 import { expect } from 'e2e';
 import {
   defaultChinesePost,
@@ -9,6 +9,22 @@ import {
 } from '../../fixtures/posts.ts';
 import { noMatchQuery, searchArticleUrl, test } from '../../fixtures/search.ts';
 import { languageMenu, openLanguageMenu, searchCopy, themeToggle } from '../../support/e2e-ui.ts';
+
+function startComposition() {
+  const field = document.querySelector<HTMLInputElement>('#search-query')!;
+  field.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true }));
+  field.value = '中文';
+  return field.dispatchEvent(new InputEvent('input', { bubbles: true, isComposing: true }));
+}
+
+async function trackPagefindRequests(browser: Browser) {
+  let requests = 0;
+  await browser.route('**/pagefind/pagefind.js*', async (route) => {
+    requests++;
+    await route.continue();
+  });
+  return () => requests;
+}
 
 describe('search', { tags: ['search'] }, () => {
   describe('real index', () => {
@@ -272,15 +288,27 @@ describe('search', { tags: ['search'] }, () => {
       await expect(controlledSearch.resultLink('slow 0')).toHaveCount(0);
     });
 
-    test('moves focus down and up through search results with arrow keys', async ({
+    test('moves focus from the first result to the second with ArrowDown', async ({
       controlledSearch,
     }) => {
       const first = controlledSearch.resultLink('many 0');
       const second = controlledSearch.resultLink('many 1');
-      await controlledSearch.search('many', first);
+      await controlledSearch.search('many', second);
+      await first.focus();
 
-      await controlledSearch.input.press('ArrowDown');
       await first.press('ArrowDown');
+
+      await expect(second).toBeFocused();
+    });
+
+    test('moves focus from the second result to the first with ArrowUp', async ({
+      controlledSearch,
+    }) => {
+      const first = controlledSearch.resultLink('many 0');
+      const second = controlledSearch.resultLink('many 1');
+      await controlledSearch.search('many', second);
+      await second.focus();
+
       await second.press('ArrowUp');
 
       await expect(first).toBeFocused();
@@ -309,65 +337,52 @@ describe('search', { tags: ['search'] }, () => {
       await expect(last).toBeFocused();
     });
 
-    test('ignores arrow navigation and dialog cancel during IME composition until compositionend', async ({
+    test('keeps focus in the open dialog during IME composition', async ({
       browser,
       controlledSearch,
     }) => {
       await controlledSearch.search('many', controlledSearch.resultLink('many 0'));
       await controlledSearch.input.focus();
+      await browser.evaluate(startComposition);
 
-      const composition = await browser.evaluate(() => {
+      const events = await browser.evaluate(() => {
         const dialog = document.querySelector<HTMLDialogElement>('[data-search-dialog]')!;
         const field = document.querySelector<HTMLInputElement>('#search-query')!;
-        field.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true }));
-        field.value = '中文';
-        field.dispatchEvent(new InputEvent('input', { bubbles: true, isComposing: true }));
-        const arrow = new KeyboardEvent('keydown', {
-          key: 'ArrowDown',
-          isComposing: true,
-          bubbles: true,
-          cancelable: true,
-        });
-        const enter = new KeyboardEvent('keydown', {
-          key: 'Enter',
-          isComposing: true,
-          bubbles: true,
-          cancelable: true,
-        });
-        const escapeKey = new KeyboardEvent('keydown', {
-          key: 'Escape',
-          isComposing: true,
-          bubbles: true,
-          cancelable: true,
-        });
+        const preventedKeys = ['ArrowDown', 'Enter', 'Escape'].filter(
+          (key) =>
+            !field.dispatchEvent(
+              new KeyboardEvent('keydown', {
+                key,
+                isComposing: true,
+                bubbles: true,
+                cancelable: true,
+              }),
+            ),
+        );
         const cancel = new Event('cancel', { cancelable: true });
-        field.dispatchEvent(arrow);
-        field.dispatchEvent(enter);
-        field.dispatchEvent(escapeKey);
         dialog.dispatchEvent(cancel);
-        return {
-          focused: document.activeElement === field,
-          arrowPrevented: arrow.defaultPrevented,
-          enterPrevented: enter.defaultPrevented,
-          cancelPrevented: cancel.defaultPrevented,
-          dialogOpen: dialog.open,
-        };
+        return { preventedKeys, cancelPrevented: cancel.defaultPrevented };
       });
-      await controlledSearch.input.press('Enter');
+
+      expect(events).toEqual({ preventedKeys: [], cancelPrevented: true });
+      await expect(controlledSearch.input).toBeFocused();
+      await expect(controlledSearch.dialog).toBeVisible();
+      await expect(browser).toHaveURL('/');
+    });
+
+    test('submits the composed query after compositionend', async ({
+      browser,
+      controlledSearch,
+    }) => {
+      await browser.evaluate(startComposition);
+
       await browser.evaluate(() =>
         document
           .querySelector('#search-query')!
           .dispatchEvent(new CompositionEvent('compositionend', { bubbles: true })),
       );
+      await controlledSearch.input.press('Enter');
 
-      expect(composition).toEqual({
-        focused: true,
-        arrowPrevented: false,
-        enterPrevented: false,
-        cancelPrevented: true,
-        dialogOpen: true,
-      });
-      await expect(browser).toHaveURL('/');
       await expect(controlledSearch.resultLink('中文 0')).toBeVisible();
     });
   });
@@ -497,27 +512,26 @@ describe('search', { tags: ['search'] }, () => {
         .toBeGreaterThan(articleSearch.initialScroll);
     });
 
-    test('loads the Pagefind bundle lazily only on the first query', async ({
+    test('opens the search dialog without requesting the Pagefind bundle', async ({
       browser,
       search,
     }) => {
-      let indexRequests = 0;
-      await browser.route('**/pagefind/pagefind.js*', async (route) => {
-        indexRequests++;
-        await route.fulfill({
-          status: 200,
-          headers: { 'content-type': 'text/javascript' },
-          body: 'export async function options() {} export async function search() { return { results: [] }; }',
-        });
-      });
-      const modal = await search.open('/');
-      const requestsBeforeQuery = indexRequests;
+      const requests = await trackPagefindRequests(browser);
 
-      await modal.input.fill('missing');
+      const modal = await search.open('/');
+
+      await expect(modal.input).toBeFocused();
+      expect(requests()).toBe(0);
+    });
+
+    test('requests the Pagefind bundle once on the first query', async ({ browser, search }) => {
+      const requests = await trackPagefindRequests(browser);
+      const modal = await search.open('/');
+
+      await modal.input.fill(noMatchQuery);
 
       await expect(modal.status).toHaveText(searchCopy.en.empty);
-      expect(requestsBeforeQuery).toBe(0);
-      expect(indexRequests).toBe(1);
+      expect(requests()).toBe(1);
     });
 
     test('keeps Tab focus inside the open modal dialog', async ({ app, browser, search }) => {

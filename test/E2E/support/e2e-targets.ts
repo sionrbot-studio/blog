@@ -3,6 +3,7 @@ import { createRequire } from 'node:module';
 import { availableParallelism } from 'node:os';
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import type { E2EConfig } from 'e2e';
+import { DEFAULT_SITE_URL } from '../../../src/site-url.ts';
 import { projectRoot } from '../../../tests/support/build-fixture.ts';
 import { browserTargets } from './browser-targets.ts';
 import { e2eFilters } from './e2e-filters.ts';
@@ -23,13 +24,6 @@ export const targetExcludeTags: Record<E2ETargetName, readonly E2ERoutingTag[]> 
 
 export function deterministicWorkers(): number {
   return Math.max(2, Math.min(4, availableParallelism()));
-}
-
-function configuredSiteUrl(): string {
-  const source = readFileSync(join(projectRoot, 'src/config.ts'), 'utf8');
-  const match = /\burl:\s*['"]([^'"]+)['"]/.exec(source);
-  if (!match?.[1]) throw new Error('Expected site.url in src/config.ts');
-  return match[1];
 }
 
 /** Fail loudly before running local live checks against a missing build output. */
@@ -58,7 +52,7 @@ export function directE2EConfig(
   }
   // Share one preview server across desktop and narrow targets when running locally;
   // when APP_URL is provided (e.g. Cloudflare Preview URL), drive it directly without spawning a server.
-  const deployment = new URL(process.env.SITE_URL ?? configuredSiteUrl());
+  const deployment = new URL(process.env.SITE_URL ?? DEFAULT_SITE_URL);
   const url = new URL(rawAppUrl || `http://127.0.0.1:4321${deployment.pathname}`);
   const app = {
     url: url.href,
