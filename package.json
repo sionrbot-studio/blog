@@ -58,6 +58,7 @@
     "e2e": "0.26.1",
     "eslint": "^10.17.0",
     "eslint-plugin-astro": "^3.2.3",
+    "fast-check": "^5.0.1",
     "fast-xml-parser": "5.12.1",
     "linkinator": "^8.1.0",
     "pagefind": "^1.6.0",

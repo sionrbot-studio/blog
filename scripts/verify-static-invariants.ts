@@ -479,6 +479,7 @@ function checkCI(workflow: Workflow): string[] {
           'vp run --no-cache quality',
           'vp run verify:pins',
           'vp run --no-cache test:unit',
+          'vp run --no-cache test:property',
           'vp run --no-cache test:unit:tz',
           'vp run audit',
         ])
@@ -725,7 +726,7 @@ function checkSupportingWorkflow(file: string, workflow: Workflow): string[] {
       const verify = String(update?.verify)
         .split('\n')
         .map((s) => s.trim());
-      for (const task of ['quality', 'test:unit', 'build']) {
+      for (const task of ['quality', 'test:unit', 'test:property', 'build']) {
         if (!verify.includes('vp run --no-cache ' + task))
           errors.push(`Missing dependency verification: ${task}`);
       }

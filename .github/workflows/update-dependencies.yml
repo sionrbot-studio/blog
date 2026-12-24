@@ -55,4 +55,5 @@ jobs:
           verify: |
             vp run --no-cache quality
             vp run --no-cache test:unit
+            vp run --no-cache test:property
             vp run --no-cache build

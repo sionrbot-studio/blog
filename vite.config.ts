@@ -181,6 +181,11 @@ export class BuildBalancedSequencer {
   }
 }
 
+const astroStubAliases = {
+  'astro:i18n': fileURLToPath(new URL('./tests/support/astro-i18n.stub.ts', import.meta.url)),
+  'astro:content': fileURLToPath(new URL('./tests/support/astro-content.stub.ts', import.meta.url)),
+};
+
 const sharedWorkers = {
   isolate: false,
   restoreMocks: true,
@@ -208,6 +213,7 @@ export default defineConfig({
         'node scripts/verify-static-invariants.ts',
       ],
       'test:unit': 'vp test --project unit',
+      'test:property': 'vp test --project property',
       'test:unit:tz': 'node tests/support/run-date-timezones.ts',
       build: {
         command: 'astro build',
@@ -259,14 +265,15 @@ export default defineConfig({
           ...sharedWorkers,
           name: 'unit',
           include: ['tests/unit/**/*.test.ts'],
-          alias: {
-            'astro:i18n': fileURLToPath(
-              new URL('./tests/support/astro-i18n.stub.ts', import.meta.url),
-            ),
-            'astro:content': fileURLToPath(
-              new URL('./tests/support/astro-content.stub.ts', import.meta.url),
-            ),
-          },
+          alias: astroStubAliases,
+        },
+      },
+      {
+        test: {
+          ...sharedWorkers,
+          name: 'property',
+          include: ['tests/property/**/*.property.test.ts'],
+          alias: astroStubAliases,
         },
       },
       {
