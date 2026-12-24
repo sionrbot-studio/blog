@@ -186,10 +186,18 @@ export default defineConfig({
   run: {
     tasks: {
       check: 'astro sync && tsc --noEmit --runExternalCode',
-      'lint:astro': 'eslint "**/*.astro"',
+      'lint:astro': 'eslint "**/*.astro" "src/**/*.{ts,js,mjs}"',
       lint: ['vp lint .', 'vp run lint:astro'],
       'i18n:check': 'x18n check --strict',
-      quality: ['vp run check', 'vp check', 'vp run lint:astro', 'vp run i18n:check'],
+      quality: [
+        'vp run check',
+        'vp check',
+        'vp run lint:astro',
+        'vp run i18n:check',
+        'node scripts/content.ts check --dir src/content',
+        'node scripts/verify-release-pins.ts',
+        'node scripts/verify-static-invariants.ts',
+      ],
       'test:unit': 'vp test --project unit',
       'test:unit:tz': 'node tests/support/run-date-timezones.ts',
       build: {

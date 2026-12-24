@@ -213,7 +213,7 @@
     :where(p, ul, ol, blockquote, pre, table, figure, hr):not(:where(.not-prose, .not-prose *)) {
     margin-block: 1.4em;
   }
-  .prose > :first-child {
+  .prose > :first-child:not(:where(.not-prose, .not-prose *)) {
     margin-top: 0;
   }
   .prose :where(h2, h3, h4):not(:where(.not-prose, .not-prose *)) {
@@ -273,7 +273,7 @@
     content: '¶';
     color: var(--color-primary);
   }
-  .prose :where(code):not(:where(pre code, .not-prose *)) {
+  .prose :where(code):not(:where(pre code)):not(:where(.not-prose, .not-prose *)) {
     font-family: var(--font-mono);
     font-size: 0.85em;
     padding: 0.1em 0.3em;
@@ -329,7 +329,8 @@
   /* Rubricated initial: the first letter drops two lines in the accent color. blog.dropCap in config.ts.
      Browsers without initial-letter (Firefox) show a plain first letter */
   @supports (initial-letter: 2) {
-    .prose.drop-cap:not(:lang(ko)) > p:first-child::first-letter {
+    .prose.drop-cap:not(:lang(ko))
+      > p:first-child:not(:where(.not-prose, .not-prose *))::first-letter {
       initial-letter: 2;
       margin-right: 0.12em;
       color: var(--color-primary);

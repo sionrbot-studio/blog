@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { globSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { globSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, test, vi } from 'vite-plus/test';
@@ -20,7 +20,6 @@ import {
   e2eCacheDir,
   e2eConfiguration,
   e2eProjectId,
-  e2eRoutingTags,
   targetExcludeTags,
   validateE2EManifest,
   type E2EManifest,
@@ -472,7 +471,7 @@ describe('E2E direct configs, parallelism, and test filters', () => {
   });
 });
 
-describe('deterministic target tag routing and spec guardrails', () => {
+describe('deterministic target tag routing', () => {
   test('planTargetRuns attaches target exclude tags without splitting single-target runs', () => {
     expect(planTargetRuns('deterministic', ['--target', 'desktop', '--strict-cache'])).toEqual([
       {
@@ -637,31 +636,6 @@ describe('deterministic target tag routing and spec guardrails', () => {
       },
     ]);
   });
-
-  test('every deterministic E2E spec declares a top-level describe and avoids sniffing or raw fetch', () => {
-    const specs = globSync('test/E2E/deterministic/**/*.e2e.ts', { cwd: projectRoot });
-    expect(specs.length).toBeGreaterThanOrEqual(9);
-    const knownRouting = new Set<string>(e2eRoutingTags);
-
-    for (const rel of specs) {
-      const source = readFileSync(join(projectRoot, rel), 'utf8');
-      expect(source, `${rel} must wrap tests in a top-level describe`).toMatch(/^describe\(/m);
-      expect(source, `${rel} must not use legacy SEARCH_TEST_BASE`).not.toContain(
-        'SEARCH_TEST_BASE',
-      );
-      expect(source, `${rel} must not sniff viewportWidth`).not.toMatch(/\bviewportWidth\s*\(/);
-      expect(source, `${rel} must not sniff navigator.userAgent`).not.toContain(
-        'navigator.userAgent',
-      );
-      expect(source, `${rel} must use the request fixture instead of raw fetch`).not.toMatch(
-        /(?<!\.)\bfetch\s*\(/,
-      );
-
-      for (const [, tag] of source.matchAll(/['"]([\w-]+-only|desktop-or-webkit)['"]/g)) {
-        expect(knownRouting.has(tag!), `${rel} uses unknown routing tag: ${tag}`).toBe(true);
-      }
-    }
-  });
 });
 
 describe('deployed preview suite', () => {
@@ -764,14 +738,6 @@ describe('deployed preview suite', () => {
       `search [network]: GET ${missing} 503 Unavailable`,
       `search [network]: GET ${missing} 404 Not Found`,
     ]);
-  });
-
-  test('keeps direct playwright-core dependencies out of the E2E suite', () => {
-    const files = globSync('test/E2E/**/*', { cwd: projectRoot, withFileTypes: true });
-    for (const file of files.filter((entry) => entry.isFile())) {
-      const path = join(file.parentPath, file.name);
-      expect(readFileSync(path).includes('playwright-core'), path).toBe(false);
-    }
   });
 });
 

@@ -1,6 +1,4 @@
-// Oxlint (`vp lint`) covers JavaScript and TypeScript. ESLint remains for
-// `.astro` files only: eslint-plugin-astro needs a custom parser and processor
-// that Oxlint's JS plugin API does not support.
+import { relative } from 'node:path';
 import tseslint from 'typescript-eslint';
 import astro from 'eslint-plugin-astro';
 
@@ -96,6 +94,101 @@ const externalScriptRestrictedSyntax = [
   },
 ];
 
+const themeFiles = new Set([
+  'src/layouts/BaseLayout.astro',
+  'src/components/common/ThemeToggle.astro',
+]);
+
+function propertyName(node) {
+  const key = node.property ?? node.key;
+  return node.computed || key.type === 'Literal' ? key.value : key.name;
+}
+
+function browserObject(node) {
+  if (node.type === 'Identifier') return node.name;
+  if (node.type === 'MemberExpression' && ['window', 'globalThis'].includes(node.object.name)) {
+    return propertyName(node);
+  }
+}
+
+function isThemeCall(node) {
+  const member = node.parent;
+  const call = member.parent;
+  if (
+    member.type !== 'MemberExpression' ||
+    member.object !== node ||
+    member.computed ||
+    member.optional ||
+    call.type !== 'CallExpression' ||
+    call.callee !== member ||
+    call.optional
+  )
+    return false;
+  const method = member.property.name;
+  return (
+    ['getItem', 'setItem', 'removeItem'].includes(method) &&
+    call.arguments.length === (method === 'setItem' ? 2 : 1) &&
+    call.arguments[0].type === 'Literal' &&
+    call.arguments[0].value === 'theme'
+  );
+}
+
+const browserState = {
+  create(context) {
+    const allowTheme = themeFiles.has(
+      relative(context.cwd, context.physicalFilename).replaceAll('\\', '/'),
+    );
+    function check(node, object, key) {
+      if (object === 'navigator' && (key === 'language' || key === 'languages')) {
+        context.report({ node, message: 'Use the URL locale instead of navigator.' + key + '.' });
+      } else if (object === 'document' && key === 'cookie') {
+        context.report({ node, message: 'Do not access document.cookie.' });
+      } else if (object === 'window' || object === 'globalThis') {
+        if (key === 'sessionStorage')
+          context.report({ node, message: 'Do not access sessionStorage.' });
+        if (key === 'localStorage')
+          context.report({
+            node,
+            message:
+              "Only direct localStorage calls for 'theme' in BaseLayout and ThemeToggle are allowed.",
+          });
+      }
+    }
+    function checkPattern(pattern, object) {
+      for (const prop of pattern.properties) {
+        if (prop.type !== 'Property') continue;
+        const key = propertyName(prop);
+        check(prop, object, key);
+        if (
+          prop.value.type === 'ObjectPattern' &&
+          (object === 'window' || object === 'globalThis')
+        ) {
+          checkPattern(prop.value, key);
+        }
+      }
+    }
+    return {
+      Identifier(node) {
+        if (node.name !== 'localStorage' && node.name !== 'sessionStorage') return;
+        const parent = node.parent;
+        if (parent.type === 'MemberExpression' && parent.property === node && !parent.computed)
+          return;
+        if (parent.type === 'Property' && parent.key === node && !parent.computed) return;
+        if (allowTheme && node.name === 'localStorage' && isThemeCall(node)) return;
+        check(node, 'globalThis', node.name);
+      },
+      MemberExpression(node) {
+        check(node, browserObject(node.object), propertyName(node));
+      },
+      ObjectPattern(node) {
+        const parent = node.parent;
+        const source = parent.type === 'VariableDeclarator' ? parent.init : parent.right;
+        if (source) checkPattern(node, browserObject(source));
+      },
+    };
+  },
+};
+
 export default [
   {
     ignores: [
@@ -111,6 +204,11 @@ export default [
   },
   ...tseslint.configs.recommended,
   ...astro.configs.recommended,
+  {
+    files: ['src/**/*.{astro,ts,js,mjs}', 'src/**/*.astro/*.{ts,js}'],
+    plugins: { site: { rules: { 'browser-state': browserState } } },
+    rules: { 'site/browser-state': 'error' },
+  },
   {
     files: ['**/*.astro'],
     rules: {

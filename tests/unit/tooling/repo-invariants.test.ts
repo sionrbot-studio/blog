@@ -1,421 +1,335 @@
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
-import { dirname, join, relative, resolve } from 'node:path';
 import { ESLint } from 'eslint';
 import { describe, expect, test } from 'vite-plus/test';
-import eslintConfig from '../../../eslint.config.js';
-import { projectRoot } from '../../support/build-fixture';
+import {
+  checkE2E,
+  checkLinks,
+  checkMessages,
+  checkStructure,
+  checkStyles,
+  checkWorkflow,
+  checkWorkspace,
+} from '../../../scripts/verify-static-invariants.ts';
 
-function walkFiles(dir: string, base = dir): string[] {
-  const entries = readdirSync(dir, { withFileTypes: true });
-  const files: string[] = [];
-  for (const entry of entries) {
-    const full = join(dir, entry.name);
-    if (entry.isDirectory()) {
-      files.push(...walkFiles(full, base));
-    } else if (entry.isFile()) {
-      files.push(relative(base, full).replace(/\\/g, '/'));
-    }
-  }
-  return files.toSorted();
-}
-
-function extractCssBlock(css: string, header: RegExp): string {
-  const match = header.exec(css);
-  if (!match) throw new Error(`CSS block not found: ${header}`);
-  const start = css.indexOf('{', match.index);
-  let depth = 0;
-  for (let i = start; i < css.length; i += 1) {
-    if (css[i] === '{') depth += 1;
-    else if (css[i] === '}') {
-      depth -= 1;
-      if (depth === 0) return css.slice(start + 1, i);
-    }
-  }
-  throw new Error(`Unclosed CSS block: ${header}`);
-}
-
-function parseColorTokens(block: string): Record<string, string> {
-  const clean = block.replace(/\/\*[\s\S]*?\*\//g, '');
-  const tokens: Record<string, string> = {};
-  for (const [, name, value] of clean.matchAll(/(--color-[\w-]+)\s*:\s*([^;]+);/g)) {
-    tokens[name] = value.trim();
-  }
-  return tokens;
-}
-
-function relativeLuminance(hex: string): number {
-  const [r, g, b] = [1, 3, 5]
-    .map((offset) => Number.parseInt(hex.slice(offset, offset + 2), 16) / 255)
-    .map((channel) => (channel <= 0.03928 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4));
-  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
-}
-
-function contrastRatio(firstHex: string, secondHex: string): number {
-  const [lighter, darker] = [relativeLuminance(firstHex), relativeLuminance(secondHex)].sort(
-    (a, b) => b - a,
-  );
-  return (lighter + 0.05) / (darker + 0.05);
-}
-
-describe('repository structural invariants', () => {
-  test('package.json contains no UI framework islands and root has no tailwind.config.*', () => {
-    const pkg = JSON.parse(readFileSync(join(projectRoot, 'package.json'), 'utf8')) as {
-      dependencies?: Record<string, string>;
-      devDependencies?: Record<string, string>;
-    };
-    const installed = new Set([
-      ...Object.keys(pkg.dependencies ?? {}),
-      ...Object.keys(pkg.devDependencies ?? {}),
+describe('repository contracts', () => {
+  const pkg = { devDependencies: { vite: 'catalog:', 'vite-plus': 'catalog:' } };
+  const workspace = `packages: ['.']
+pmOnFail: ignore
+catalog: { vite: 'npm:@voidzero-dev/vite-plus-core@8.4.2000' }
+overrides: { 'vite@*': 'catalog:' }`;
+  test('requires single-root catalog pins without framework dependencies', () => {
+    expect(checkWorkspace(pkg, workspace)).toEqual([]);
+    expect(checkWorkspace(pkg, 'packages: [')).toEqual([expect.stringContaining('invalid YAML')]);
+    expect(checkWorkspace({ ...pkg, dependencies: { react: '1' } }, workspace)).toEqual([
+      'package.json: forbidden UI framework react',
     ]);
-    const forbiddenFrameworks = [
-      '@astrojs/react',
-      '@astrojs/vue',
-      '@astrojs/svelte',
-      '@astrojs/solid-js',
-      '@astrojs/preact',
-      '@astrojs/alpinejs',
-      '@astrojs/lit',
-      'react',
-      'react-dom',
-      'vue',
-      'svelte',
-      'solid-js',
-      'preact',
-    ];
-    for (const name of forbiddenFrameworks) {
-      expect(installed.has(name), `forbidden UI framework: ${name}`).toBe(false);
-    }
-
-    const rootEntries = readdirSync(projectRoot);
-    expect(rootEntries.filter((name) => name.startsWith('tailwind.config.'))).toEqual([]);
-  });
-
-  test('public/ holds only favicon assets and Cloudflare _headers', () => {
-    const publicFiles = walkFiles(join(projectRoot, 'public'));
-    expect(publicFiles.length).toBeGreaterThan(0);
-    expect(publicFiles).toContain('_headers');
-    for (const file of publicFiles) {
-      expect(file, `unexpected file in public/: ${file}`).toMatch(
-        /^(?:favicon\.(?:ico|svg|png)|_headers)$/u,
-      );
-    }
-  });
-
-  test('src/components/ uses one component per file without barrel index files', () => {
-    const componentFiles = walkFiles(join(projectRoot, 'src/components'));
-    expect(componentFiles.filter((file) => /(?:^|\/)index\./u.test(file))).toEqual([]);
-  });
-
-  test('English and Chinese routes stay in 1-to-1 thin-entrypoint parity backed by src/templates/', () => {
-    const pagesDir = join(projectRoot, 'src/pages');
-    const allPages = walkFiles(pagesDir);
-    const enRoutes = allPages.filter(
-      (file) => file.endsWith('.astro') && !file.startsWith('zh/') && !/(?:^|\/)_/u.test(file),
-    );
-    const zhRoutes = allPages
-      .filter((file) => file.startsWith('zh/') && file.endsWith('.astro'))
-      .map((file) => file.slice('zh/'.length));
-
-    expect(zhRoutes).toEqual(enRoutes);
-
-    for (const route of [...enRoutes, ...zhRoutes.map((file) => `zh/${file}`)]) {
-      const source = readFileSync(join(pagesDir, route), 'utf8');
-      expect(source, `${route} should delegate to src/templates/`).toMatch(
-        /from ['"](?:\.\.\/)+templates\//u,
-      );
-    }
-  });
-
-  test('linked toolchain pins stay aligned', () => {
-    const pkg = JSON.parse(readFileSync(join(projectRoot, 'package.json'), 'utf8')) as {
-      devEngines?: { runtime?: { name?: string; version?: string; onFail?: string } };
-      packageManager?: string;
-      devDependencies?: Record<string, string>;
-    };
-    const workspace = readFileSync(join(projectRoot, 'pnpm-workspace.yaml'), 'utf8');
-
-    expect(pkg.devEngines?.runtime?.name).toBe('node');
-    expect(pkg.devEngines?.runtime?.version).toMatch(/^\d+\.\d+\.\d+$/u);
-    expect(pkg.devEngines?.runtime?.onFail).toBe('error');
-    expect(pkg.packageManager).toMatch(/^pnpm@\d+\.\d+\.\d+$/u);
-    expect(workspace).toMatch(/^packages:\r?\n  - '\.'\r?\n/u);
-    expect(workspace).not.toMatch(/^  - 'workers\//mu);
-    expect(workspace).not.toMatch(/^nodeVersion:/mu);
-    expect(workspace).not.toMatch(/^runtimeOnFail:/mu);
-    expect(workspace).toMatch(/^pmOnFail:\s*ignore\s*$/mu);
-    expect(pkg.devDependencies?.vite).toBe('catalog:');
-    expect(pkg.devDependencies?.['vite-plus']).toBe('catalog:');
-    expect(workspace).toMatch(/^\s+vite:\s+npm:@voidzero-dev\/vite-plus-core@/mu);
-    expect(workspace).toMatch(/^\s+vite@\*:\s+'catalog:'|^\s+'vite@\*':\s+'catalog:'/mu);
-  });
-
-  test('source files do not perform browser-locale or storage/cookie locale redirects', () => {
-    const srcDir = join(projectRoot, 'src');
-    const codeFiles = walkFiles(srcDir).filter((file) => /\.(?:astro|ts|js|mjs)$/u.test(file));
-    for (const file of codeFiles) {
-      const content = readFileSync(join(srcDir, file), 'utf8');
-      expect(content, `${file} must not inspect navigator.language(s)`).not.toMatch(
-        /\bnavigator\.languages?\b/u,
-      );
-      expect(content, `${file} must not read or write document.cookie`).not.toMatch(
-        /\bdocument\.cookie\b/u,
-      );
-      expect(content, `${file} must not use sessionStorage`).not.toMatch(/\bsessionStorage\b/u);
-
-      const themeStorageFiles = new Set([
-        'layouts/BaseLayout.astro',
-        'components/common/ThemeToggle.astro',
-      ]);
-      if (!themeStorageFiles.has(file)) {
-        expect(content, `${file} must not access localStorage`).not.toMatch(/\blocalStorage\b/u);
-      } else {
-        const allAccesses = [...content.matchAll(/\blocalStorage\b/gu)];
-        const allowedThemeAccesses = [
-          ...content.matchAll(/\blocalStorage\.(?:getItem|setItem|removeItem)\(\s*['"]theme['"]/gu),
-        ];
-        expect(
-          allowedThemeAccesses.length,
-          `${file} localStorage access must stay restricted to the 'theme' key`,
-        ).toBe(allAccesses.length);
-      }
-    }
-  });
-
-  function extractRelativeMarkdownLinks(markdown: string): string[] {
-    const withoutCode = markdown
-      .replace(/^(`{3,}|~{3,})[^\n]*\n[\s\S]*?^\1[ \t]*$/gmu, '')
-      .replace(/`[^`\n]+`/g, '');
-    const rawTargets = [
-      ...[
-        ...withoutCode.matchAll(
-          /!?\[[^\]]*\]\(\s*(<[^>\n]+>|[^)\s]+)(?:\s+["'][^"']*["'])?\s*\)/gu,
-        ),
-      ].map((match) => match[1]!),
-      ...[...withoutCode.matchAll(/^\[[^\]]+\]:\s*(<[^>\n]+>|\S+)/gmu)].map((match) => match[1]!),
-    ];
-    const relativeTargets: string[] = [];
-    for (const raw of rawTargets) {
-      const unwrapped = raw.startsWith('<') && raw.endsWith('>') ? raw.slice(1, -1) : raw;
-      const target = unwrapped.split('#')[0]!.split('?')[0]!;
-      if (!target || /^(?:[a-z][a-z0-9+.-]*:|\/\/|\/)/iu.test(target)) continue;
-      relativeTargets.push(target);
-    }
-    return relativeTargets;
-  }
-
-  test('relative markdown links in surviving docs resolve to existing files in the repo', () => {
-    const ignoredDirs = new Set([
-      '.git',
-      'node_modules',
-      'dist',
-      '.astro',
-      '.cloudflare',
-      '.vitest',
-      '.e2e',
-      '.agents',
-    ]);
-    const walkMarkdown = (dir: string, base = dir): string[] => {
-      const files: string[] = [];
-      for (const entry of readdirSync(dir, { withFileTypes: true })) {
-        if (entry.isDirectory()) {
-          if (ignoredDirs.has(entry.name)) continue;
-          const relDir = relative(base, join(dir, entry.name)).replace(/\\/g, '/');
-          if (relDir === 'tests/test-results') continue;
-          files.push(...walkMarkdown(join(dir, entry.name), base));
-        } else if (entry.isFile() && entry.name.endsWith('.md')) {
-          const rel = relative(base, join(dir, entry.name)).replace(/\\/g, '/');
-          if (rel !== 'CHANGELOG.md') files.push(rel);
-        }
-      }
-      return files.toSorted();
-    };
-
-    const markdownFiles = walkMarkdown(projectRoot);
-    expect(markdownFiles).toContain('AGENTS.md');
-    expect(markdownFiles).toContain('README.md');
-    expect(markdownFiles).toContain('THIRD-PARTY-NOTICES.md');
-
-    const rootPrefix = `${resolve(projectRoot)}/`;
-    const broken: string[] = [];
-    for (const file of markdownFiles) {
-      const fullPath = join(projectRoot, file);
-      const content = readFileSync(fullPath, 'utf8');
-      for (const target of extractRelativeMarkdownLinks(content)) {
-        const resolved = resolve(dirname(fullPath), decodeURIComponent(target));
-        if (!resolved.startsWith(rootPrefix) || !existsSync(resolved)) {
-          broken.push(`${file} -> ${target}`);
-        }
-      }
-    }
-    expect(broken).toEqual([]);
-
-    // Regression probe: catches broken relative targets while ignoring code blocks and external URLs.
     expect(
-      extractRelativeMarkdownLinks(`
-See [MIT](LICENSE), [ADR](docs/adr/001.md#L10), [Web](https://example.com), [Top](#top), and \`[Code](missing.md)\`.
-\`\`\`md
-[Fenced](also-ignored.md)
-\`\`\`
-[ref]: ./missing-ref.md "Title"
-`),
-    ).toEqual(['LICENSE', 'docs/adr/001.md', './missing-ref.md']);
+      checkWorkspace(
+        { devDependencies: { '@astrojs/vue': '1' } },
+        "packages: ['.', 'workers/*']\nnodeVersion: 24\nruntimeOnFail: warn",
+      ),
+    ).toEqual([
+      'package.json: forbidden UI framework @astrojs/vue',
+      'package.json: vite must use catalog:',
+      'package.json: vite-plus must use catalog:',
+      'pnpm-workspace.yaml: packages must contain only "."',
+      'pnpm-workspace.yaml: remove duplicate nodeVersion',
+      'pnpm-workspace.yaml: remove duplicate runtimeOnFail',
+      'pnpm-workspace.yaml: pmOnFail must be ignore',
+      'pnpm-workspace.yaml: vite must alias vite-plus-core',
+      'pnpm-workspace.yaml: vite@* must use catalog:',
+    ]);
+  });
+  test('requires mirrored template entrypoints and restricts public assets and barrels', () => {
+    const pages = { 'index.astro': "import Page from '../templates/Home.astro';\n<Page />" };
+    const paths = ['public/_headers', 'public/favicon.svg'];
+    expect(
+      checkStructure(paths, {
+        ...pages,
+        'zh/index.astro': "import Page from '../../templates/Home.astro';\n<Page />",
+      }),
+    ).toEqual([]);
+    expect(checkStructure([...paths, 'public/bad.js'], pages)).toEqual([
+      'Unexpected public asset: public/bad.js',
+      'Missing src/pages/zh/index.astro',
+    ]);
+    expect(
+      checkStructure(['tailwind.config.js', 'src/components/ui/index.ts'], {
+        'zh/a.astro': '<p>inline</p>',
+      }),
+    ).toEqual([
+      'Missing public/_headers',
+      'Unexpected Tailwind config: tailwind.config.js',
+      'Component barrel: src/components/ui/index.ts',
+      'Missing src/pages/a.astro',
+      'src/pages/zh/a.astro: delegate to src/templates/',
+    ]);
+  });
+  test('checks relative Markdown links including references and keeps targets in the repo', () => {
+    const markdown = `[ok](../a%20b.md#top) [web](https://example.org) [top](#top) \`[code](missing.md)\`
+~~~md
+[example](missing.md)
+~~~
+[ref]: ../a%20b.md?q=1 "title"`;
+    expect(checkLinks('docs/index.md', markdown, (path) => path === 'a b.md')).toEqual([]);
+    expect(
+      checkLinks(
+        'README.md',
+        '[bad](missing.md)\n[ref]: ../escape',
+        (path) => path === '../escape',
+      ),
+    ).toEqual(['README.md: broken link missing.md', 'README.md: broken link ../escape']);
+  });
+  test('rejects whitespace-only messages after trimming', () => {
+    expect(checkMessages('en', { one: ' text ', two: ' \n\t ' })).toEqual([
+      'src/i18n/en.ts: blank message two',
+    ]);
+    expect(checkMessages('zh-Hans', { one: '你好' })).toEqual([]);
   });
 });
 
-describe('design system, typography, and self-hosted asset invariants', () => {
-  const cssPath = join(projectRoot, 'src/styles/global.css');
-  const css = readFileSync(cssPath, 'utf8');
-  const cssWithoutComments = css.replace(/\/\*[\s\S]*?\*\//g, '');
-
-  test('@theme and .dark declare matching hex color tokens meeting WCAG AA (4.5:1) contrast', () => {
-    const requiredTokens = [
-      '--color-background',
-      '--color-foreground',
-      '--color-muted',
-      '--color-border',
-      '--color-primary',
-    ] as const;
-
-    const light = parseColorTokens(extractCssBlock(cssWithoutComments, /@theme\s*\{/u));
-    const dark = parseColorTokens(extractCssBlock(cssWithoutComments, /\.dark\s*\{/u));
-
-    for (const [mode, tokens] of [
-      ['light', light],
-      ['dark', dark],
-    ] as const) {
-      for (const token of requiredTokens) {
-        expect(tokens[token], `${mode} ${token}`).toMatch(/^#[0-9a-f]{6}$/iu);
-      }
-      for (const foreground of [
-        '--color-foreground',
-        '--color-muted',
-        '--color-primary',
-      ] as const) {
-        expect(
-          contrastRatio(tokens[foreground], tokens['--color-background']),
-          `${mode} contrast for ${foreground}`,
-        ).toBeGreaterThanOrEqual(4.5);
-      }
-    }
-
-    expect(cssWithoutComments).toContain('@custom-variant dark (&:where(.dark, .dark *));');
-    expect(extractCssBlock(cssWithoutComments, /\bhtml\s*\{/u)).toMatch(/overflow-x:\s*clip\s*;/u);
-  });
-
-  function splitTopLevelCommas(selectorList: string): string[] {
-    const parts: string[] = [];
-    let current = '';
-    let parenDepth = 0;
-    let bracketDepth = 0;
-    for (let i = 0; i < selectorList.length; i += 1) {
-      const char = selectorList[i];
-      if (char === '(') parenDepth += 1;
-      else if (char === ')') parenDepth -= 1;
-      else if (char === '[') bracketDepth += 1;
-      else if (char === ']') bracketDepth -= 1;
-      else if (char === ',' && parenDepth === 0 && bracketDepth === 0) {
-        const trimmed = current.trim();
-        if (trimmed) parts.push(trimmed);
-        current = '';
-        continue;
-      }
-      current += char;
-    }
-    const trailing = current.trim();
-    if (trailing) parts.push(trailing);
-    return parts;
-  }
-
-  function findUnguardedProseSelectors(stylesheet: string): string[] {
-    const clean = stylesheet.replace(/\/\*[\s\S]*?\*\//g, '');
-    const headers: string[] = [];
-    let buffer = '';
-
-    for (let i = 0; i < clean.length; i += 1) {
-      const char = clean[i];
-      if (char === '{') {
-        const header = buffer.trim().replace(/\s+/g, ' ');
-        if (header && !header.startsWith('@')) headers.push(header);
-        buffer = '';
-      } else if (char === '}' || char === ';') {
-        buffer = '';
-      } else {
-        buffer += char;
-      }
-    }
-
-    const exempt = new Set([
-      '.prose',
-      '.prose > :first-child',
-      '.prose.drop-cap:not(:lang(ko)) > p:first-child::first-letter',
+describe('design tokens and assets', () => {
+  const tokens =
+    '--color-background:#ffffff;--color-foreground:#000000;--color-primary:#111111;--color-muted:#222222;--color-border:#eeeeee;';
+  const css = `@custom-variant dark (&:where(.dark, .dark *));
+  @theme {${tokens}} @layer base { .dark {${tokens}} html { overflow-x: clip; } }
+  @font-face { src: url('../assets/fonts/demo.woff2'); }
+  .prose :where(p, h2):not(:where(.not-prose, .not-prose *)) {color: black;}`;
+  const fonts = ['src/assets/fonts/demo.woff2', 'src/assets/fonts/OFL-demo.txt'];
+  const check = (source: string) => checkStyles(source, fonts, 'OFL-demo.txt');
+  test('requires matching hex colors and contrasts text with its own background', () => {
+    expect(check(css)).toEqual([]);
+    expect(check(css.replace('#222222', '#aaaaaa'))).toEqual([
+      '@theme: --color-muted contrast below 4.5:1',
     ]);
-    const unguarded: string[] = [];
-    for (const header of headers) {
-      for (const selector of splitTopLevelCommas(header)) {
-        if (!/(?:^|[\s,])\.prose\b/u.test(selector) || exempt.has(selector)) continue;
-        if (!/:not\(:where\([^)]*\.not-prose \*/u.test(selector)) {
-          unguarded.push(selector);
-        }
-      }
-    }
-    return unguarded;
-  }
-
-  test('every descendant .prose rule across the entire stylesheet guards against .not-prose', () => {
-    expect(findUnguardedProseSelectors(css)).toEqual([]);
-
-    // Regression probes: top-level rules, second @layer blocks, and comma-separated selectors.
-    expect(
-      findUnguardedProseSelectors(`
-        /* comment with } brace */
-        .prose aside.editorial-note { color: var(--color-muted); }
-        @layer components {
-          .prose p:not(:where(.not-prose, .not-prose *)) { margin: 0; }
-        }
-        @layer components {
-          .prose aside.editorial-note:not(:where(.not-prose, .not-prose *)),
-          .prose aside.editorial-note p { font-size: 0.9em; }
-        }
-      `),
-    ).toEqual(['.prose aside.editorial-note', '.prose aside.editorial-note p']);
+    expect(check(css.replace('#111111', 'red'))).toEqual([
+      '@theme: missing or invalid --color-primary (expected #rrggbb)',
+    ]);
+    expect(check(css.replace('.dark {', '.dark {--color-extra:#000000;'))).toEqual([
+      '@theme: missing or invalid --color-extra (expected #rrggbb)',
+    ]);
+    expect(check('')).toEqual(
+      expect.arrayContaining([
+        'Missing @custom-variant dark',
+        'Missing html overflow-x: clip',
+        'Missing .woff2 references',
+      ]),
+    );
   });
+  test('checks each selector inside layers, skipping comments and nested commas', () => {
+    expect(
+      check(
+        css +
+          `/* .prose a {} */ .prose aside {} @layer components {
+      .prose p:not(:where(.not-prose, .not-prose *)), .prose aside p { color: red; }
+    }`,
+      ),
+    ).toEqual([
+      'Unguarded .prose selector: .prose aside',
+      'Unguarded .prose selector: .prose aside p',
+    ]);
+  });
+  test('rejects external, missing, or out-of-tree fonts and missing license attribution', () => {
+    for (const resource of ['@import "https://example.org";', 'url(http://example.org/font)'])
+      expect(check(css + resource)).toContain('External CSS resource');
+    for (const url of ['../missing.woff2', '../assets/fonts/other.woff2'])
+      expect(check(css.replace('../assets/fonts/demo.woff2', url))).toEqual([
+        'Missing or nonlocal font: ' + url,
+      ]);
+    expect(checkStyles(css, fonts, '')).toEqual([
+      'THIRD-PARTY-NOTICES.md: missing attribution for src/assets/fonts/OFL-demo.txt',
+    ]);
+    expect(checkStyles(css, fonts.slice(0, 1), '')).toEqual(['Missing OFL licenses']);
+  });
+});
 
-  test('fonts and stylesheets are self-hosted and attributed in THIRD-PARTY-NOTICES.md', () => {
-    expect(cssWithoutComments).not.toMatch(/@import\s+(?:url\(\s*)?['"]?https?:\/\//iu);
-    expect(cssWithoutComments).not.toMatch(/url\(\s*['"]?https?:\/\//iu);
+describe('E2E sources', () => {
+  const file = 'test/E2E/deterministic/demo.e2e.ts';
+  test('checks all E2E files for direct browser driver dependencies', () => {
+    expect(checkE2E('test/E2E/support/demo.ts', Buffer.from('playwright-core'))).toEqual([
+      'test/E2E/support/demo.ts: playwright-core is forbidden in test/E2E',
+    ]);
+    expect(checkE2E('test/E2E/README.md', 'fetch()')).toEqual([]);
+    expect(checkE2E('scripts/run-lighthouse.ts', 'playwright-core')).toEqual([]);
+    expect(checkE2E('scripts/verify-ci-browsers.ts', 'playwright-core')).toEqual([]);
+  });
+  test('distinguishes top-level suites and request fixtures from nested calls and raw requests', () => {
+    expect(checkE2E(file, "describe('desktop-only',()=>request.fetch('/')); // fetch()")).toEqual(
+      [],
+    );
+    expect(
+      checkE2E(
+        file,
+        "function nested(){\ndescribe('other-only',()=>{fetch('/'); viewportWidth(); navigator.userAgent; SEARCH_TEST_BASE;});}",
+      ),
+    ).toEqual([
+      file + ': expected a top-level describe',
+      file + ': unknown routing tag other-only',
+      file + ': use the request fixture instead of raw fetch',
+      file + ': do not sniff viewportWidth',
+      file + ': do not sniff navigator.userAgent',
+      file + ': obsolete SEARCH_TEST_BASE',
+    ]);
+  });
+});
 
-    const fontUrls = [
-      ...cssWithoutComments.matchAll(/url\(\s*['"]?([^'")\s]+\.woff2)['"]?\s*\)/gu),
-    ].map((match) => match[1]!);
-    expect(fontUrls.length).toBeGreaterThan(0);
-
-    const fontsDir = resolve(projectRoot, 'src/assets/fonts');
-    for (const fontUrl of fontUrls) {
-      const resolved = resolve(dirname(cssPath), fontUrl);
-      expect(resolved.startsWith(`${fontsDir}/`), fontUrl).toBe(true);
-      expect(existsSync(resolved), `missing font file: ${fontUrl}`).toBe(true);
-    }
-
-    const notices = readFileSync(join(projectRoot, 'THIRD-PARTY-NOTICES.md'), 'utf8');
-    const licenseFiles = readdirSync(fontsDir).filter((name) => /^OFL-.*\.txt$/u.test(name));
-    expect(licenseFiles.length).toBeGreaterThan(0);
-    for (const license of licenseFiles) {
-      expect(notices, `missing attribution for ${license}`).toContain(license);
-    }
+describe('parsed Actions contracts', () => {
+  const job = `runs-on: ubuntu-24.04
+timeout-minutes: 3
+steps:
+  - uses: actions/checkout@${'a'.repeat(40)}`;
+  const workflow = `permissions: { contents: read }
+jobs:
+  example:
+    ${job.replaceAll('\n', '\n    ')}`;
+  test('validates real uses fields in workflows and composite actions, ignoring comments', () => {
+    expect(checkWorkflow('example.yml', workflow + '\n# uses: actions/bad@main')).toEqual([]);
+    expect(checkWorkflow('example.yml', workflow.replace('a'.repeat(40), 'main'))).toEqual([
+      'example.yml: Unpinned action: actions/checkout@main',
+    ]);
+    expect(
+      checkWorkflow('action.yml', 'runs: {using: composite, steps: [{uses: tool/run@v1}]}'),
+    ).toEqual(['action.yml: Unpinned action: tool/run@v1']);
+    expect(checkWorkflow('ci.yml', 'jobs: [')).toEqual([expect.stringContaining('invalid YAML')]);
+    expect(checkWorkflow('ci.yml', 'jobs: 42')).toEqual([
+      expect.stringContaining('invalid workflow'),
+    ]);
+  });
+  test('rejects broken needs, scope, runners, permissions and matrices', () => {
+    const errors = checkWorkflow(
+      'ci.yml',
+      workflow
+        .replace(
+          'example:',
+          `verify_contracts:
+    needs: [wrong]
+    strategy: {matrix: {shard: [1]}}`,
+        )
+        .replace('ubuntu-24.04', 'ubuntu-latest')
+        .replace('minutes: 3', 'minutes: 0'),
+    );
+    expect(errors).toEqual(
+      expect.arrayContaining([
+        'ci.yml: verify_contracts.needs must be [stage_preflight]',
+        'ci.yml: Unexpected CI job set',
+        'ci.yml: Invalid workflow permissions',
+        'ci.yml: verify_contracts: expected ubuntu-24.04',
+        'ci.yml: verify_contracts: invalid timeout-minutes',
+        'ci.yml: Invalid contracts shard matrix',
+        'ci.yml: verify_contracts: invalid scope condition',
+      ]),
+    );
+  });
+  test('checks every CI branch even when unrelated job definitions are incomplete', () => {
+    const errors = checkWorkflow(
+      'ci.yml',
+      `permissions: {contents: read, actions: read}
+jobs:
+  stage_preflight: {}
+  verify_contracts: {needs: stage_preflight}
+  verify_e2e: {needs: stage_preflight, steps: [{run: 'docker run mcr.microsoft.com/playwright'}]}
+  verify_lighthouse: {needs: stage_preflight}
+  verify_preview: {needs: stage_preflight, permissions: {contents: write}}
+  ci_gate: {needs: [verify_lighthouse, stage_preflight, verify_contracts, verify_e2e]}`,
+    );
+    expect(errors.filter((e) => e.includes('.needs') || e.includes('job set'))).toEqual([]);
+    expect(errors).toEqual(
+      expect.arrayContaining([
+        'ci.yml: stage_preflight: missing command vp run --no-cache quality',
+        'ci.yml: Invalid E2E matrix',
+        'ci.yml: Invalid Lighthouse matrix',
+        'ci.yml: verify_preview: invalid permissions',
+        'ci.yml: Use host browsers resolved from the lockfile',
+        'ci.yml: ci_gate must evaluate all required results without actions',
+      ]),
+    );
+  });
+  test.each([
+    ['deploy-site.yml', 'Invalid deployment triggers, defaults or concurrency'],
+    ['deploy-site.yml', 'build_site: missing command vp run links:check:ci'],
+    [
+      'deploy-site.yml',
+      'deploy_workers: missing command node scripts/smoke-site.ts --check-headers https://sionrbot.xyz/',
+    ],
+    ['preview-cleanup.yml', 'Invalid preview cleanup trigger or guard'],
+    ['e2e-ai.yml', 'Invalid AI E2E triggers or browser setup'],
+    ['update-snapshots.yml', 'Delegate browser installation to ./.github/actions/browsers'],
+    ['audit-dependencies.yml', 'Invalid dependency audit options'],
+    ['update-dependencies.yml', 'Missing dependency verification: quality'],
+  ])('rejects missing contracts in %s (%s)', (file, diagnostic) => {
+    expect(checkWorkflow(file, workflow)).toContain(file + ': ' + diagnostic);
   });
 });
 
 describe('Astro ESLint invariant rule regressions', () => {
-  const eslint = new ESLint({
-    cwd: projectRoot,
-    overrideConfigFile: true,
-    overrideConfig: eslintConfig as never,
-  });
+  const eslint = new ESLint();
 
-  async function lintAstro(code: string, relativePath: string) {
-    const [result] = await eslint.lintText(code, { filePath: join(projectRoot, relativePath) });
+  async function lintAstro(code: string, filePath: string) {
+    const [result] = await eslint.lintText(code, { filePath });
     return result!.messages.map((message) => `${message.ruleId}: ${message.message}`);
   }
+
+  test.each([
+    ['---\nvoid navigator.language;\n---\n<p />', 'navigator.language'],
+    ['<p>{document.cookie}</p>', 'document.cookie'],
+    ['<script>void sessionStorage;</script>', 'sessionStorage'],
+    ['<script is:inline>void localStorage;</script>', 'localStorage'],
+  ])('checks Astro frontmatter, markup and client scripts in %s', async (code, name) => {
+    expect(await lintAstro(code, 'src/components/Probe.astro')).toEqual([
+      expect.stringMatching(new RegExp('^site/browser-state: .*' + name)),
+    ]);
+  });
+
+  test.each(['ts', 'js', 'mjs'])(
+    'checks direct, computed and destructured browser access in %s',
+    async (ext) => {
+      const path = 'src/scripts/probe.' + ext;
+      const code = `void window.navigator.language;
+    void globalThis['navigator']['languages'];
+    void globalThis.localStorage;
+    void document.cookie;
+    void sessionStorage;
+    void window['sessionStorage'];
+    void window.document['cookie'];
+    const {language: alias} = navigator; void alias;
+    const {cookie} = globalThis.document; void cookie;
+    void globalThis['localStorage'];
+    void window.sessionStorage;`;
+      const errors = await lintAstro(code, path);
+      expect(errors).toHaveLength(11);
+      expect(errors.every((m) => m.startsWith('site/browser-state:'))).toBe(true);
+      expect(
+        await lintAstro(
+          "void obj.language; void obj.cookie; void 'navigator.language'; // localStorage",
+          path,
+        ),
+      ).toEqual([]);
+    },
+  );
+
+  test.each(['src/components/common/ThemeToggle.astro', 'src/layouts/BaseLayout.astro'])(
+    'only allows direct theme calls in %s',
+    async (path) => {
+      const good = `<script>localStorage.getItem('theme'); localStorage.removeItem('theme');</script>
+    <script is:inline>localStorage.setItem('theme','dark');</script>`;
+      expect(await lintAstro(good, path)).toEqual([]);
+      expect(await lintAstro(good, 'src/components/ThemeToggle.astro')).toHaveLength(3);
+      for (const expr of [
+        "localStorage.setItem('locale','zh')",
+        "window.localStorage.getItem('theme')",
+        "globalThis['localStorage'].removeItem('theme')",
+        'localStorage.clear()',
+        'localStorage.getItem(key)',
+        "localStorage['getItem']('theme')",
+        'localStorage',
+        'localStorage.getItem',
+        "localStorage.setItem('theme')",
+      ]) {
+        expect(await lintAstro(`<script is:inline>void ${expr};</script>`, path), expr).toEqual([
+          "site/browser-state: Only direct localStorage calls for 'theme' in BaseLayout and ThemeToggle are allowed.",
+        ]);
+      }
+    },
+  );
 
   test('rejects raw img, client:* islands, hex/chrome classes, external links/scripts, root hrefs, and dynamic t access', async () => {
     const bad = `---
