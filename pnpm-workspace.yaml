@@ -20,6 +20,11 @@ overrides:
   glob@<=14.0.5: ^14.0.6
   domutils@>=1.0.0 <=4.0.2: ^4.1.0
   parse5@>=7.0.0 <8.1.1: ^8.1.1
+# domutils 4 dropped the isTag re-export. Remove these patches once Cheerio
+# moves off the domutils 3 and css-select 5 dependency chain.
+patchedDependencies:
+  cheerio-select@2.1.0: patches/cheerio-select@2.1.0.patch
+  css-select@5.2.2: patches/css-select@5.2.2.patch
 minimumReleaseAgeExclude:
   - '@cloudflare/build-output-utils@0.9.10'
   - '@cloudflare/config@0.30.2'

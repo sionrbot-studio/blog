@@ -22,6 +22,10 @@ overrides:
   domutils@>=1.0.0 <=4.0.2: ^4.1.0
   parse5@>=7.0.0 <8.1.1: ^8.1.1
 
+patchedDependencies:
+  cheerio-select@2.1.0: 23ad3c8cf23f01d0d3bf0c2edb9b8fb684945bc98433aa4b4e8c1c8ee95c772f
+  css-select@5.2.2: 5911bddcbe5bb9d327d1bf923ed6ea5db98dc0584466b1dad711f2cd57de4b92
+
 importers:
 
   .:
@@ -8006,10 +8010,10 @@ snapshots:
 
   chardet@2.2.0: {}
 
-  cheerio-select@2.1.0:
+  cheerio-select@2.1.0(patch_hash=23ad3c8cf23f01d0d3bf0c2edb9b8fb684945bc98433aa4b4e8c1c8ee95c772f):
     dependencies:
       boolbase: 1.0.0
-      css-select: 5.2.2
+      css-select: 5.2.2(patch_hash=5911bddcbe5bb9d327d1bf923ed6ea5db98dc0584466b1dad711f2cd57de4b92)
       css-what: 8.1.0
       domelementtype: 2.3.0
       domhandler: 5.0.3
@@ -8017,7 +8021,7 @@ snapshots:
 
   cheerio@1.2.0:
     dependencies:
-      cheerio-select: 2.1.0
+      cheerio-select: 2.1.0(patch_hash=23ad3c8cf23f01d0d3bf0c2edb9b8fb684945bc98433aa4b4e8c1c8ee95c772f)
       dom-serializer: 2.0.0
       domhandler: 5.0.3
       domutils: 4.1.2
@@ -8181,7 +8185,7 @@ snapshots:
 
   csp_evaluator@1.1.8: {}
 
-  css-select@5.2.2:
+  css-select@5.2.2(patch_hash=5911bddcbe5bb9d327d1bf923ed6ea5db98dc0584466b1dad711f2cd57de4b92):
     dependencies:
       boolbase: 1.0.0
       css-what: 8.1.0
@@ -9353,7 +9357,7 @@ snapshots:
 
   node-html-parser@6.1.13:
     dependencies:
-      css-select: 5.2.2
+      css-select: 5.2.2(patch_hash=5911bddcbe5bb9d327d1bf923ed6ea5db98dc0584466b1dad711f2cd57de4b92)
       he: 1.2.0
 
   node-mock-http@1.0.5: {}
