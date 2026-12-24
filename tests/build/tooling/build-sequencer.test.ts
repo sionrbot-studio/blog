@@ -3,7 +3,7 @@ import { readdirSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { describe, expect, test } from 'vite-plus/test';
-import { projectRoot } from '../support/build-fixture.ts';
+import { projectRoot } from '../../support/build-fixture.ts';
 
 function listBuildTestFiles(dir: string): string[] {
   const files: string[] = [];
@@ -19,6 +19,7 @@ function listBuildTestFiles(dir: string): string[] {
 
 interface PartitionProbeResult {
   weights: Record<string, number>;
+  orderedAll: string[];
   shard1: string[];
   shard2: string[];
   sorted1: string[];
@@ -34,7 +35,7 @@ interface PartitionProbeResult {
 
 /**
  * Evaluate the exported sequencer helpers from `vite.config.ts` in an isolated Node process
- * so importing `vite-plus` never installs process-level globals inside the unit test worker.
+ * so importing `vite-plus` never installs process-level globals inside the test worker.
  */
 function probeBuildSequencer(actualFiles: readonly string[], unknownFile: string) {
   const configUrl = pathToFileURL(join(projectRoot, 'vite.config.ts')).href;
@@ -48,6 +49,7 @@ function probeBuildSequencer(actualFiles: readonly string[], unknownFile: string
     const files = JSON.parse(process.argv[1]);
     const unknown = process.argv[2];
     const id = (file) => file;
+    const orderedAll = sortBuildFiles(files, id);
     const shard1 = partitionBuildFiles(files, id, 1, 2);
     const shard2 = partitionBuildFiles(files, id, 2, 2);
     const load = (list) => list.reduce((sum, file) => sum + weightForBuildFile(file), 0);
@@ -63,6 +65,7 @@ function probeBuildSequencer(actualFiles: readonly string[], unknownFile: string
     }
     console.log(JSON.stringify({
       weights: buildFileWeights,
+      orderedAll,
       shard1,
       shard2,
       sorted1: sortBuildFiles(shard1, id),
@@ -103,9 +106,8 @@ describe('BuildBalancedSequencer partitioning', () => {
     expect(Math.abs(probe.load1 - probe.load2) / Math.max(probe.load1, probe.load2)).toBeLessThan(
       0.1,
     );
-    expect(probe.shard1.includes('tests/build/search.test.ts')).not.toBe(
-      probe.shard1.includes('tests/build/schema.test.ts'),
-    );
+    const [heaviest, secondHeaviest] = probe.orderedAll;
+    expect(probe.shard1.includes(heaviest!)).not.toBe(probe.shard1.includes(secondHeaviest!));
   });
 
   test('never drops a newly added build test file absent from buildFileWeights', () => {

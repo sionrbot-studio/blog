@@ -18,19 +18,20 @@ export function setInitialRelease(manifest: {
   }
 }
 
-export async function createFormattedPullRequests<
-  T extends Pick<ReleasePullRequest, 'updates'>,
->(manifest: {
-  buildPullRequests(): Promise<T[]>;
-  createPullRequests(): Promise<unknown>;
-}): Promise<unknown> {
+export async function createFormattedPullRequests<T extends Pick<ReleasePullRequest, 'updates'>>(
+  manifest: {
+    buildPullRequests(): Promise<T[]>;
+    createPullRequests(): Promise<unknown>;
+  },
+  formatFile: (path: string, content: string) => string = formatReleaseFile,
+): Promise<unknown> {
   const candidates = await manifest.buildPullRequests();
   for (const candidate of candidates) {
     for (const update of candidate.updates) {
       const updater = update.updater;
       update.updater = {
         updateContent(content, logger) {
-          return formatReleaseFile(update.path, updater.updateContent(content, logger));
+          return formatFile(update.path, updater.updateContent(content, logger));
         },
       };
     }

@@ -5,6 +5,7 @@ import { canonicalPath, localizedHref } from '../../i18n/links';
 import { resolveLocale } from '../../i18n/locales';
 import { seo, site } from '../../config';
 import { withBase, withoutBase } from '../../utils/base-path';
+import { serializeJsonLd } from '../../utils/json-ld';
 
 interface Props {
   title?: string; // site name only when omitted
@@ -41,8 +42,7 @@ const schema = [
   },
   ...jsonLd.map((d) => ({ '@context': 'https://schema.org', ...d })),
 ];
-// prevent </script> injection
-const schemaJson = JSON.stringify(schema).replace(/</g, '\\u003c');
+const schemaJson = serializeJsonLd(schema);
 ---
 
 <title>{fullTitle}</title>

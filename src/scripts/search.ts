@@ -21,6 +21,15 @@ interface SearchIndex {
   search(query: string): Promise<{ results: SearchResult[] }>;
 }
 
+export function formatSearchResultHref(postBase: string, slug: string): string {
+  const base = postBase.endsWith('/') ? postBase : `${postBase}/`;
+  return `${base}${slug.split('/').map(encodeURIComponent).join('/')}/`;
+}
+
+export function formatSearchTags(rawTagsJson: string): string {
+  return (JSON.parse(rawTagsJson) as string[]).map((tag) => `#${tag}`).join(' · ');
+}
+
 /** Keep Pagefind's match markers, treating all other excerpt markup as text. */
 function excerptFragment(excerpt: string): DocumentFragment {
   const template = document.createElement('template');
@@ -85,7 +94,7 @@ export function setupSearch(root: HTMLElement) {
         const link = item.querySelector<HTMLAnchorElement>('[data-result-link]')!;
         link.textContent = result.meta.title;
         link.lang = result.meta.lang;
-        link.href = `${messages.postBase}${result.meta.slug.split('/').map(encodeURIComponent).join('/')}/`;
+        link.href = formatSearchResultHref(messages.postBase!, result.meta.slug);
         const time = item.querySelector('time')!;
         time.dateTime = result.meta.pubDate;
         time.textContent = dateFormat.format(new Date(result.meta.pubDate));
@@ -94,9 +103,7 @@ export function setupSearch(root: HTMLElement) {
         excerpt.append(excerptFragment(result.excerpt || result.meta.description));
         const tags = item.querySelector<HTMLElement>('[data-result-tags]')!;
         tags.lang = result.meta.lang;
-        tags.textContent = (JSON.parse(result.meta.tags) as string[])
-          .map((tag) => `#${tag}`)
-          .join(' · ');
+        tags.textContent = formatSearchTags(result.meta.tags);
         fragment.append(item);
       }
       list.append(fragment);
