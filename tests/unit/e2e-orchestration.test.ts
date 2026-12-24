@@ -11,6 +11,7 @@ import {
   runLighthouse,
 } from '../../scripts/run-lighthouse.ts';
 import readingConfig from '../../test/E2E/e2e.config.ts';
+import { createPreviewE2EConfig } from '../../test/E2E/preview.e2e.config.ts';
 import { areasFilter, prDecisionFilter } from '../../test/E2E/support/e2e-filters.ts';
 import {
   assertBuiltDist,
@@ -29,7 +30,10 @@ import {
   parseE2EArgs,
   planTargetRuns,
 } from '../../test/E2E/support/run-e2e.ts';
-import { resolvePreviewUrl } from '../../test/E2E/verify-preview-browser.ts';
+import {
+  collectPreviewAppLogFailures,
+  resolvePreviewUrl,
+} from '../../test/E2E/verify-preview-browser.ts';
 import { projectRoot } from '../support/build-fixture.ts';
 
 function validManifest(overrides: Partial<E2EManifest> = {}): E2EManifest {
@@ -656,6 +660,117 @@ describe('deterministic target tag routing and spec guardrails', () => {
       for (const [, tag] of source.matchAll(/['"]([\w-]+-only|desktop-or-webkit)['"]/g)) {
         expect(knownRouting.has(tag!), `${rel} uses unknown routing tag: ${tag}`).toBe(true);
       }
+    }
+  });
+});
+
+describe('deployed preview suite', () => {
+  const base = 'https://preview.example/';
+  const missing = `${base}definitely-missing-preview-check/`;
+  const allowed = new Set([missing]);
+
+  test('runs only the preview smoke tests against the supplied URL without a model or server', () => {
+    const config = createPreviewE2EConfig({
+      APP_URL: base,
+      PREVIEW_URL: 'https://fallback.example/',
+      E2E_PREVIEW_REPORT_DIR: '.e2e/isolated',
+    });
+    expect(config).toMatchObject({
+      projectId: 'sionrbot-blog-preview',
+      tests: 'deterministic/preview/**/*.e2e.ts',
+      targets: [{ name: 'desktop', app: { url: base }, engine: { platform: 'web' } }],
+      workers: 1,
+      fullyParallel: false,
+      retries: 0,
+      reporters: ['list', 'json', 'markdown'],
+      output: '.e2e/isolated',
+    });
+    expect(config.targets[0]?.app?.command).toBeUndefined();
+    expect(config.agents).toBeUndefined();
+    expect(config.filters).toBeUndefined();
+    expect(globSync(config.tests ?? [], { cwd: join(projectRoot, 'test/E2E') })).toEqual([
+      'deterministic/preview/smoke.e2e.ts',
+    ]);
+  });
+
+  test('supports PREVIEW_URL and a local default when loading the config alone', () => {
+    expect(createPreviewE2EConfig({ PREVIEW_URL: base }).targets[0]?.app?.url).toBe(base);
+    const config = createPreviewE2EConfig({});
+    expect(config.targets[0]?.app?.url).toBe('http://127.0.0.1:4321/');
+    expect(config.output).toBe('.e2e/runs/latest/preview');
+  });
+
+  test('accepts quiet attempts, normal console output and the intentional missing page', () => {
+    const report = {
+      run: {
+        summary: { selected: 1, passed: 1, failed: 0 },
+        errors: [],
+        results: [
+          {
+            titlePath: ['missing'],
+            attempts: [
+              {},
+              {
+                appLog: [
+                  { source: 'console', level: 'info', text: 'ready' },
+                  { source: 'console', level: 'warning', text: 'deprecation' },
+                  { source: 'network', level: 'warning', text: `GET ${missing} 404 Not Found` },
+                ],
+              },
+            ],
+          },
+        ],
+      },
+    };
+    expect(collectPreviewAppLogFailures(report, allowed)).toEqual([]);
+  });
+
+  test('reports console errors, uncaught exceptions and unexpected HTTP failures across all attempts', () => {
+    const report = {
+      run: {
+        summary: { selected: 2, passed: 2, failed: 0 },
+        errors: [],
+        results: [
+          {
+            titlePath: ['home'],
+            attempts: [
+              { appLog: [{ source: 'console', level: 'error', text: 'boom' }] },
+              { appLog: [{ source: 'error', level: 'error', text: 'Error: uncaught' }] },
+            ],
+          },
+          {
+            titlePath: ['search'],
+            attempts: [
+              {
+                appLog: [
+                  {
+                    source: 'network',
+                    level: 'warning',
+                    text: `GET ${base}missing-asset.js 404 Not Found`,
+                  },
+                  { source: 'network', level: 'warning', text: `GET ${missing} 503 Unavailable` },
+                  { source: 'network', level: 'error', text: `GET ${missing} 404 Not Found` },
+                ],
+              },
+            ],
+          },
+        ],
+      },
+    };
+    expect(collectPreviewAppLogFailures(report, allowed)).toEqual([
+      'home [console]: boom',
+      'home [error]: Error: uncaught',
+      `search [network]: GET ${base}missing-asset.js 404 Not Found`,
+      `search [network]: GET ${missing} 503 Unavailable`,
+      `search [network]: GET ${missing} 404 Not Found`,
+    ]);
+  });
+
+  test('keeps direct playwright-core dependencies out of the E2E suite', () => {
+    const files = globSync('test/E2E/**/*', { cwd: projectRoot, withFileTypes: true });
+    for (const file of files.filter((entry) => entry.isFile())) {
+      const path = join(file.parentPath, file.name);
+      expect(readFileSync(path).includes('playwright-core'), path).toBe(false);
     }
   });
 });
