@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { google } from '@ai-sdk/google';
 import { decisionFilter } from '@e2e-dev/decision';
 import type { TestFilter, TestFilterCandidate } from 'e2e';
-import { projectRoot } from '../../../tests/support/build-fixture.ts';
+import { projectRoot } from '../../support/build-fixture.ts';
 
 const readingFlow = 'test/E2E/core-reading-flow.e2e.ts';
 
@@ -62,8 +62,9 @@ const nonBrowserPrefixes = [
   'CHANGELOG.md',
   'docs/',
   '.agents/',
-  'tests/unit/',
-  'tests/build/',
+  'test/unit/',
+  'test/property/',
+  'test/integration/',
 ];
 
 function matchesPrefix(file: string, prefix: string): boolean {

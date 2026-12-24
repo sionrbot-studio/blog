@@ -8,35 +8,36 @@ import type { TestSpecification, Vitest } from 'vite-plus/test/node';
 process.env.TSRS_LINT_RUN_EXTERNAL_CODE = '1';
 
 /**
- * Median warm-CI durations (seconds) for `tests/build/` files, used to partition
+ * Measured warm durations (seconds) for `test/integration/` files, used to partition
  * `--shard=i/n` evenly via Greedy LPT instead of Vitest's default SHA-1 slice.
  * Any newly added file not listed here defaults to weight `1` and is still placed
  * deterministically into the lightest shard.
  */
 export const buildFileWeights: Readonly<Record<string, number>> = {
-  'tests/build/search.test.ts': 17.3,
-  'tests/build/pagination.test.ts': 12.2,
-  'tests/build/base-path.test.ts': 11.2,
-  'tests/build/tooling/interruption.test.ts': 8.8,
-  'tests/build/publication.test.ts': 5.9,
-  'tests/build/schema.test.ts': 4.9,
-  'tests/build/tooling/isolation.test.ts': 4.9,
-  'tests/build/seo.test.ts': 3.3,
-  'tests/build/i18n.test.ts': 2.9,
-  'tests/build/navigation-config.test.ts': 2.8,
-  'tests/build/tooling/x18n-tooling.test.ts': 2.7,
-  'tests/build/page-math.test.ts': 2.6,
-  'tests/build/rendering.test.ts': 2.4,
-  'tests/build/tooling/ci-fast-path-git.test.ts': 2.4,
-  'tests/build/tooling/release-format-cli.test.ts': 2.3,
-  'tests/build/tooling/astro-prefer-const.test.ts': 1.6,
-  'tests/build/tooling/test-style-lint.test.ts': 1.6,
-  'tests/build/tooling/eslint-rules.test.ts': 1.0,
-  'tests/build/tooling/minimatch-eslint.test.ts': 0.5,
-  'tests/build/tooling/ci-workflow.test.ts': 0.4,
-  'tests/build/tooling/build-sequencer.test.ts': 0.2,
-  'tests/build/tooling/e2e-and-lighthouse-cli.test.ts': 0.2,
-  'tests/build/routes.test.ts': 0.1,
+  'test/integration/search.test.ts': 8.4,
+  'test/integration/pagination.test.ts': 5.6,
+  'test/integration/base-path.test.ts': 4.9,
+  'test/integration/tooling/interruption.test.ts': 3.7,
+  'test/integration/external-content.test.ts': 3.4,
+  'test/integration/publication.test.ts': 3.1,
+  'test/integration/tooling/isolation.test.ts': 2.2,
+  'test/integration/schema.test.ts': 2.2,
+  'test/integration/seo.test.ts': 1.5,
+  'test/integration/tooling/x18n-tooling.test.ts': 1.4,
+  'test/integration/i18n.test.ts': 1.3,
+  'test/integration/navigation-config.test.ts': 1.2,
+  'test/integration/tooling/ci-fast-path-git.test.ts': 1.2,
+  'test/integration/tooling/release-format-cli.test.ts': 1.2,
+  'test/integration/rendering.test.ts': 1.1,
+  'test/integration/page-math.test.ts': 1.1,
+  'test/integration/tooling/test-style-lint.test.ts': 0.7,
+  'test/integration/tooling/astro-prefer-const.test.ts': 0.7,
+  'test/integration/tooling/eslint-rules.test.ts': 0.3,
+  'test/integration/tooling/ci-workflow.test.ts': 0.2,
+  'test/integration/tooling/minimatch-eslint.test.ts': 0.2,
+  'test/integration/tooling/build-sequencer.test.ts': 0.1,
+  'test/integration/tooling/e2e-and-lighthouse-cli.test.ts': 0.1,
+  'test/integration/routes.test.ts': 0.1,
 };
 
 function normalizePath(path: string): string {
@@ -139,7 +140,7 @@ export class BuildBalancedSequencer {
   async shard(files: TestSpecification[]): Promise<TestSpecification[]> {
     const shard = this.ctx.config.shard;
     if (!shard) return files;
-    if (files.length > 0 && files.every((spec) => spec.project.name === 'build')) {
+    if (files.length > 0 && files.every((spec) => spec.project.name === 'integration')) {
       return partitionBuildFiles(
         files,
         (spec) => this.relativePath(spec),
@@ -162,8 +163,8 @@ export class BuildBalancedSequencer {
     const seed = this.ctx.config.sequence.seed;
     const output: TestSpecification[] = [];
     for (const [, group] of sortedGroups) {
-      const buildSpecs = group.filter((spec) => spec.project.name === 'build');
-      const otherSpecs = group.filter((spec) => spec.project.name !== 'build');
+      const buildSpecs = group.filter((spec) => spec.project.name === 'integration');
+      const otherSpecs = group.filter((spec) => spec.project.name !== 'integration');
       if (otherSpecs.length > 0) {
         const canonical = [...otherSpecs].sort(
           (a, b) =>
@@ -182,8 +183,8 @@ export class BuildBalancedSequencer {
 }
 
 const astroStubAliases = {
-  'astro:i18n': fileURLToPath(new URL('./tests/support/astro-i18n.stub.ts', import.meta.url)),
-  'astro:content': fileURLToPath(new URL('./tests/support/astro-content.stub.ts', import.meta.url)),
+  'astro:i18n': fileURLToPath(new URL('./test/support/astro-i18n.stub.ts', import.meta.url)),
+  'astro:content': fileURLToPath(new URL('./test/support/astro-content.stub.ts', import.meta.url)),
 };
 
 const sharedWorkers = {
@@ -191,7 +192,7 @@ const sharedWorkers = {
   restoreMocks: true,
   unstubEnvs: true,
   unstubGlobals: true,
-  setupFiles: ['tests/support/reset-test-state.ts'],
+  setupFiles: ['test/support/reset-test-state.ts'],
   sequence: { shuffle: { tests: true } },
 };
 
@@ -214,7 +215,7 @@ export default defineConfig({
       ],
       'test:unit': 'vp test --project unit',
       'test:property': 'vp test --project property',
-      'test:unit:tz': 'node tests/support/run-date-timezones.ts',
+      'test:unit:tz': 'node test/support/run-date-timezones.ts',
       build: {
         command: 'astro build',
         cache: {
@@ -224,7 +225,12 @@ export default defineConfig({
         },
       },
       'test:build': {
-        command: 'vp test --project build',
+        command: 'vp test --project integration',
+        dependsOn: ['build'],
+        cache: false,
+      },
+      'test:integration': {
+        command: 'vp test --project integration',
         dependsOn: ['build'],
         cache: false,
       },
@@ -264,7 +270,7 @@ export default defineConfig({
         test: {
           ...sharedWorkers,
           name: 'unit',
-          include: ['tests/unit/**/*.test.ts'],
+          include: ['test/unit/**/*.test.ts'],
           alias: astroStubAliases,
         },
       },
@@ -272,15 +278,15 @@ export default defineConfig({
         test: {
           ...sharedWorkers,
           name: 'property',
-          include: ['tests/property/**/*.property.test.ts'],
+          include: ['test/property/**/*.property.test.ts'],
           alias: astroStubAliases,
         },
       },
       {
         test: {
           ...sharedWorkers,
-          name: 'build',
-          include: ['tests/build/**/*.test.ts'],
+          name: 'integration',
+          include: ['test/integration/**/*.test.ts'],
           // Fixtures own their sources, output and caches; match 4-vCPU runners without oversubscribing.
           fileParallelism: true,
           maxWorkers: 3,
@@ -311,7 +317,7 @@ export default defineConfig({
       '.cloudflare/',
       '**/.cloudflare/',
       'node_modules/',
-      'tests/test-results/',
+      'test/test-results/',
       '.vitest/',
       '.e2e/',
     ],
@@ -441,7 +447,7 @@ export default defineConfig({
       '.cloudflare/',
       '**/.cloudflare/',
       'pnpm-lock.yaml',
-      'tests/test-results/',
+      'test/test-results/',
       '.vitest/',
       '.e2e/',
       '.agents/skills/e2e/',

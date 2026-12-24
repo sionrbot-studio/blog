@@ -110,7 +110,7 @@ test('failed ordinary builds remove their temporary root and retain actionable d
     failure = error;
   }
   expect(failure).toBeInstanceOf(Error);
-  const reports = join(projectRoot, 'tests/test-results/build');
+  const reports = join(projectRoot, 'test/test-results/build');
   const manifests = (await readdir(reports, { recursive: true })).filter(
     (path) => path.includes(`${name}-`) && path.endsWith('/manifest.json'),
   );

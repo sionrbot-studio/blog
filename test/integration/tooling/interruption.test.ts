@@ -20,7 +20,7 @@ test.each([
   async ({ signal, dev, code }) => {
     const child = spawn(
       process.execPath,
-      [join(projectRoot, 'tests/fixtures/interruption-worker.ts'), ...(dev ? ['--dev'] : [])],
+      [join(projectRoot, 'test/fixtures/interruption-worker.ts'), ...(dev ? ['--dev'] : [])],
       { cwd: projectRoot, stdio: ['ignore', 'pipe', 'pipe', 'ipc'] },
     );
     let output = '';

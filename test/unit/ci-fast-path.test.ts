@@ -57,8 +57,11 @@ describe('classifyCiScope pre-git guards', () => {
         repository: REPO,
         eventName: 'merge_group',
         event: prEvent('main', BASE_SHA, releaseVersionBranch, HEAD_SHA),
-      }).scope,
-    ).toBe('full');
+      }),
+    ).toEqual({
+      scope: 'full',
+      reason: 'event "merge_group" requires full CI',
+    });
 
     expect(
       classifyCiScope({
@@ -66,8 +69,11 @@ describe('classifyCiScope pre-git guards', () => {
         repository: 'not a repo',
         eventName: 'pull_request',
         event: prEvent('main', BASE_SHA, releaseVersionBranch, HEAD_SHA),
-      }).scope,
-    ).toBe('full');
+      }),
+    ).toEqual({
+      scope: 'full',
+      reason: 'invalid repository identifier',
+    });
 
     expect(
       classifyCiScope({
@@ -75,8 +81,11 @@ describe('classifyCiScope pre-git guards', () => {
         repository: REPO,
         eventName: 'pull_request',
         event: prEvent('main', BASE_SHA, releaseVersionBranch, HEAD_SHA, 'fork/blog'),
-      }).scope,
-    ).toBe('full');
+      }),
+    ).toEqual({
+      scope: 'full',
+      reason: 'not a same-repository pull request with complete SHAs',
+    });
 
     expect(
       classifyCiScope({
@@ -84,7 +93,10 @@ describe('classifyCiScope pre-git guards', () => {
         repository: REPO,
         eventName: 'pull_request',
         event: prEvent('main', 'short-sha', releaseVersionBranch, HEAD_SHA),
-      }).scope,
-    ).toBe('full');
+      }),
+    ).toEqual({
+      scope: 'full',
+      reason: 'not a same-repository pull request with complete SHAs',
+    });
   });
 });

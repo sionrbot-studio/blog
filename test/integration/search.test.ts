@@ -73,7 +73,7 @@ describe.each(['/', '/sionrbot-blog/', '/blog/'])('search under %s', (base) => {
     entry = JSON.parse(await readFile(join(directory, 'pagefind-entry.json'), 'utf8'));
     for (const locale of ['en', 'zh-Hans']) {
       const { stdout } = await run(process.execPath, [
-        join(projectRoot, 'tests/support/search-index.mjs'),
+        join(projectRoot, 'test/support/search-index.mjs'),
         directory,
         base,
         locale,

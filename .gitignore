@@ -28,6 +28,7 @@ pnpm-debug.log*
 .cloudflare/
 
 # test reports
+test/test-results/
 tests/test-results/
 .vitest/
 

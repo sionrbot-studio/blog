@@ -7,7 +7,7 @@ const env = process.env;
 const envValues = { ...env };
 const workerGlobal = globalThis;
 // Initialize Node's lazy fetch runtime before recording its permanent globals.
-void Response;
+Reflect.get(workerGlobal, 'Response');
 const globals = Object.getOwnPropertyDescriptors(workerGlobal);
 
 afterAll(() => {

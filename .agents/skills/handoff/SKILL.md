@@ -18,7 +18,7 @@ so the working tree stays clean for `scripts/check-closeout.ts`).
 
 1. Gather exact repository state before writing:
    - `git status --short --branch` and `git rev-parse HEAD`
-   - Exact file paths touched or inspected, plus any ignored report paths (`.e2e/runs/latest/...`, `tests/test-results/...`)
+   - Exact file paths touched or inspected, plus any ignored report paths (`.e2e/runs/latest/...`, `test/test-results/...`)
 2. If the user states what the next session will focus on, tailor the note to that focus.
 3. Reference existing artifacts (specs, plans, ADRs, issues, PRs, commits, diffs) by path or URL instead of duplicating their contents, and redact any secrets, tokens, passwords, or PII.
 4. Write `.agents/handoffs/<YYYY-MM-DD>-<slug>.md` with only load-bearing state:

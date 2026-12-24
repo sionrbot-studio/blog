@@ -197,7 +197,7 @@ export default [
       '.cloudflare/',
       '**/.cloudflare/',
       'node_modules/',
-      'tests/test-results/',
+      'test/test-results/',
       '.vitest/',
       '.e2e/',
     ],

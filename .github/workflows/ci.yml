@@ -109,7 +109,7 @@ jobs:
         with:
           name: ${{ github.job }}-${{ strategy.job-index }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: |
-            tests/test-results/build/
+            test/test-results/build/
           include-hidden-files: true
           if-no-files-found: warn
           retention-days: 7
@@ -206,7 +206,7 @@ jobs:
         with:
           name: ${{ github.job }}-${{ strategy.job-index }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: |
-            tests/test-results/build/
+            test/test-results/build/
             .e2e/runs/
           include-hidden-files: true
           if-no-files-found: warn
