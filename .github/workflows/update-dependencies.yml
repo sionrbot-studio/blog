@@ -14,10 +14,6 @@ concurrency:
 
 env:
   SITE_URL: https://sionrbot.xyz/
-  # Prevent local .vite-hooks/pre-commit (re-registered by `prepare`) from running during automated dependency commits in CI.
-  GIT_CONFIG_COUNT: '1'
-  GIT_CONFIG_KEY_0: core.hooksPath
-  GIT_CONFIG_VALUE_0: /dev/null
 
 jobs:
   update:
@@ -36,7 +32,7 @@ jobs:
           permission-workflows: write
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          token: ${{ steps.app_token.outputs.token }}
+          persist-credentials: false
       - uses: voidzero-dev/setup-vp@12ac3887d08942687c0a9b09c59b320aacd7bf11 # v1.22.1
         with:
           cache-toolchain: true
@@ -52,8 +48,5 @@ jobs:
           changesets: false
           commit-message: 'chore(deps): update dependencies'
           pr-title: 'chore(deps): update dependencies'
-          verify: |
-            vp run --no-cache quality
-            vp run --no-cache test:unit
-            vp run --no-cache test:property
-            vp run --no-cache build
+          post-update: vp fmt package.json pnpm-workspace.yaml .github/workflows .github/actions
+          verify: vp run --no-cache verify

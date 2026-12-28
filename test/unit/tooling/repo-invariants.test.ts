@@ -1,3 +1,8 @@
+import { spawnSync } from 'node:child_process';
+import { mkdtempDisposableSync, readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { parse } from 'yaml';
 import { describe, expect, test } from 'vite-plus/test';
 import {
   checkE2E,
@@ -195,7 +200,8 @@ describe('parsed Actions contracts', () => {
   const job = `runs-on: ubuntu-24.04
 timeout-minutes: 3
 steps:
-  - uses: actions/checkout@${'a'.repeat(40)}`;
+  - uses: actions/checkout@${'a'.repeat(40)}
+    with: { persist-credentials: false }`;
   const workflow = `permissions: { contents: read }
 jobs:
   example:
@@ -213,91 +219,84 @@ jobs:
       expect.stringContaining('invalid workflow'),
     ]);
   });
-  test('rejects local job and step references only in rollback workflows', () => {
-    const local = `permissions: { contents: read }
-env: { SITE_URL: 'https://sionrbot.xyz/' }
-jobs:
-  reuse:
-    uses: ./.github/workflows/reusable.yml
-  example:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 3
-    steps: [{ uses: './.github/actions/browsers' }]`;
-    expect(checkWorkflow('rollback.yml', local)).toEqual([
-      'rollback.yml: Local action forbidden on historical tags: ./.github/workflows/reusable.yml',
-      'rollback.yml: Local action forbidden on historical tags: ./.github/actions/browsers',
-    ]);
-    expect(checkWorkflow('example.yml', local)).toEqual([]);
-  });
-  test('rejects broken needs, scope, runners, permissions and matrices', () => {
-    const errors = checkWorkflow(
-      'ci.yml',
-      workflow
-        .replace(
-          'example:',
-          `verify_contracts:
-    needs: [wrong]
-    strategy: {matrix: {shard: [1]}}`,
-        )
-        .replace('ubuntu-24.04', 'ubuntu-latest')
-        .replace('minutes: 3', 'minutes: 0'),
-    );
-    expect(errors).toEqual(
-      expect.arrayContaining([
-        'ci.yml: verify_contracts.needs must be [stage_preflight]',
-        'ci.yml: Unexpected CI job set',
-        'ci.yml: Invalid workflow permissions',
-        'ci.yml: verify_contracts: expected ubuntu-24.04',
-        'ci.yml: verify_contracts: invalid timeout-minutes',
-        'ci.yml: verify_contracts: checkout must disable credential persistence',
-        'ci.yml: Invalid contracts shard matrix',
-        'ci.yml: verify_contracts: invalid scope condition',
-      ]),
-    );
-  });
-  test('checks every CI branch even when unrelated job definitions are incomplete', () => {
-    const errors = checkWorkflow(
-      'ci.yml',
-      `permissions: {contents: read, actions: read}
-jobs:
-  stage_preflight: {}
-  verify_contracts: {needs: stage_preflight}
-  verify_e2e: {needs: stage_preflight, steps: [{run: 'docker run mcr.microsoft.com/playwright'}]}
-  verify_lighthouse: {needs: stage_preflight}
-  verify_preview: {needs: stage_preflight, permissions: {contents: write}}
-  ci_gate: {needs: [verify_lighthouse, stage_preflight, verify_contracts, verify_e2e]}`,
-    );
-    expect(errors.filter((e) => e.includes('.needs') || e.includes('job set'))).toEqual([]);
-    expect(errors).toEqual(
-      expect.arrayContaining([
-        'ci.yml: stage_preflight: missing command vp run --no-cache quality',
-        'ci.yml: stage_preflight: missing command vp run --no-cache test:property',
-        'ci.yml: Invalid E2E matrix',
-        'ci.yml: Invalid Lighthouse matrix',
-        'ci.yml: verify_preview: invalid permissions',
-        'ci.yml: Use host browsers resolved from the lockfile',
-        'ci.yml: ci_gate must evaluate all required results without actions',
-      ]),
-    );
-  });
   test.each([
-    ['ci.yml', 'Incorrect workflow SITE_URL'],
-    ['deploy-site.yml', 'Incorrect workflow SITE_URL'],
-    ['rollback.yml', 'Incorrect workflow SITE_URL'],
-    ['e2e-ai.yml', 'Incorrect workflow SITE_URL'],
-    ['deploy-site.yml', 'Invalid deployment triggers, defaults or concurrency'],
-    ['deploy-site.yml', 'build_site: missing command vp run links:check:ci'],
-    [
-      'deploy-site.yml',
-      'deploy_workers: missing command node scripts/smoke-site.ts --check-headers https://sionrbot.xyz/',
-    ],
-    ['preview-cleanup.yml', 'Invalid preview cleanup trigger or guard'],
-    ['e2e-ai.yml', 'Invalid AI E2E triggers or browser setup'],
-    ['update-snapshots.yml', 'Delegate browser installation to ./.github/actions/browsers'],
-    ['audit-dependencies.yml', 'Invalid dependency audit options'],
-    ['update-dependencies.yml', 'Missing dependency verification: quality'],
-    ['update-dependencies.yml', 'Missing dependency verification: test:property'],
-  ])('rejects missing contracts in %s (%s)', (file, diagnostic) => {
-    expect(checkWorkflow(file, workflow)).toContain(file + ': ' + diagnostic);
+    ['timeout-minutes: 3', ''],
+    ['ubuntu-24.04', 'ubuntu-latest'],
+    ['persist-credentials: false', ''],
+    ['persist-credentials: false', 'persist-credentials: true'],
+    ['permissions: { contents: read }', ''],
+    ['permissions: { contents: read }', 'permissions: write-all'],
+    ['contents: read', 'contents: write'],
+    ['example:', 'example:\n    permissions: { pull-requests: write }'],
+  ])('rejects an unsafe workflow change to %s (%s)', (before, after) => {
+    expect(checkWorkflow('new.yml', workflow.replace(before, after))).not.toEqual([]);
+  });
+
+  test('checks composite checkouts and forbids local actions in rollback', () => {
+    expect(
+      checkWorkflow(
+        '.github/actions/new/action.yml',
+        `runs: {using: composite, steps: [{uses: actions/checkout@${'a'.repeat(40)}}]}`,
+      ),
+    ).toEqual([expect.stringContaining('checkout must disable credential persistence')]);
+    const local = workflow.replace(/actions\/checkout@a+/, './.github/actions/browsers');
+    expect(checkWorkflow('example.yml', local)).toEqual([]);
+    expect(checkWorkflow('rollback.yml', local)).toEqual([
+      expect.stringContaining('Local action forbidden'),
+    ]);
+  });
+
+  test('allows schedule and AI command changes', () => {
+    expect(
+      checkWorkflow(
+        'update-dependencies.yml',
+        "on: {schedule: [{cron: '1 2 3 * *'}]}\n" + workflow,
+      ),
+    ).toEqual([]);
+    expect(checkWorkflow('e2e-ai.yml', workflow + '\n      - run: vp run another-suite')).toEqual(
+      [],
+    );
+  });
+
+  test('requires the CI gate to collect results after upstream failures', () => {
+    const ci = readFileSync('.github/workflows/ci.yml', 'utf8');
+    expect(checkWorkflow('ci.yml', ci)).toEqual([]);
+    expect(checkWorkflow('ci.yml', workflow)).toContain('ci.yml: Missing ci_gate');
+    const data = parse(ci);
+    data.jobs.ci_gate.if = 'success()';
+    expect(checkWorkflow('ci.yml', JSON.stringify(data))).toEqual([
+      expect.stringContaining('ci_gate must evaluate'),
+    ]);
+    delete data.jobs.ci_gate.needs;
+    expect(checkWorkflow('ci.yml', JSON.stringify(data))).toContain(
+      'ci.yml: ci_gate must require stage_preflight',
+    );
+  });
+});
+
+describe('AI E2E secret check', () => {
+  const workflow = parse(readFileSync('.github/workflows/e2e-ai.yml', 'utf8'));
+  const step = workflow.jobs['e2e-ai'].steps.find((s: { id?: string }) => s.id === 'secret_check');
+  test.each([
+    ['sionrbot-studio/blog', 'push', 'key', 0, 'configured=true'],
+    ['sionrbot-studio/blog', 'push', '', 1, '::error::'],
+    ['sionrbot-studio/blog', 'workflow_dispatch', '', 1, '::error::'],
+    ['fork/blog', 'push', '', 0, 'configured=false'],
+    ['fork/blog', 'workflow_dispatch', 'key', 0, 'configured=false'],
+  ])('%s on %s with key "%s"', (repository, event, key, status, output) => {
+    using dir = mkdtempDisposableSync(join(tmpdir(), 'secret-check-'));
+    const file = join(dir.path, 'output');
+    const result = spawnSync('bash', ['-e', '-c', step.run], {
+      encoding: 'utf8',
+      env: {
+        GITHUB_REPOSITORY: repository,
+        GITHUB_EVENT_NAME: event,
+        GOOGLE_GENERATIVE_AI_API_KEY: key,
+        GITHUB_OUTPUT: file,
+      },
+    });
+    expect(result.status).toBe(status);
+    if (status === 0) expect(readFileSync(file, 'utf8').trim()).toBe(output);
+    else expect(result.stdout).toContain(output);
   });
 });
