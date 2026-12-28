@@ -16,6 +16,13 @@ test('skips only known non-runtime paths', () => {
   ).toBe(false);
 });
 
+test.each(['.github/PULL_REQUEST_TEMPLATE.md', 'scripts/check-commit-msg.ts'])(
+  'skips changes to %s',
+  (path) => {
+    expect(shouldDeploy(before, sha, () => `${path}\0`)).toBe(false);
+  },
+);
+
 test.each([
   'unknown.md',
   'src/content/post.md',
