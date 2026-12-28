@@ -26,7 +26,6 @@ export const searchCopy = {
     clear: '清除',
     more: '显示更多结果',
     empty: '没有找到相关文章，请换个关键词或短语。',
-    error: '搜索未能加载，请刷新页面后重试。',
     languageNav: '语言',
     themeToggle: '切换深色模式',
   },

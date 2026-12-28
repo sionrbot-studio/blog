@@ -27,7 +27,6 @@ import { writeFileSync } from 'node:fs';
 console.log('[WARN] launcher dependency diagnostic');
 console.log('ERR_PNPM_ABORTED_REMOVE_MODULES_DIR_NO_TTY');
 const args = process.argv.slice(2);
-if (args[0] === 'exec') args.splice(0, 2);
 ${corruptJson ? `writeFileSync(args.at(-1), '[WARN] corrupted JSON');\nprocess.exit(0);` : exitCode === undefined ? `const result = spawnSync(process.execPath, [${JSON.stringify(realVp)}, ...args], { stdio: 'inherit' });\nprocess.exit(result.status ?? 1);` : `process.exit(${exitCode});`}
 `;
   const launcher = join(directory, 'launcher.mjs');

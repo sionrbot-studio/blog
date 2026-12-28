@@ -2,7 +2,6 @@ import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { GitHub, Manifest, type ReleasePullRequest } from 'release-please';
 import { formatReleaseFile } from './release-format.ts';
-export { formatReleaseFile } from './release-format.ts';
 
 export const defaultReleaseBranch = 'main';
 

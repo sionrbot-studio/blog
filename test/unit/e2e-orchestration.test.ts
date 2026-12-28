@@ -294,7 +294,7 @@ describe('E2E direct configs, parallelism, and test filters', () => {
     }
   });
 
-  test('unified e2e config exposes desktop and narrow targets, live tests, preview server, and default/explore agents without requiring a manifest', () => {
+  test('unified e2e config exposes desktop and narrow targets, live tests, preview server, and the explore agent without requiring a manifest', () => {
     expect(e2eDefaultConfig.tests).toBe('test/E2E/*.e2e.ts');
     expect(e2eDefaultConfig.targets.map((target) => target.name)).toEqual(['desktop', 'narrow']);
     expect(e2eDefaultConfig.fullyParallel).toBe(true);
@@ -308,7 +308,6 @@ describe('E2E direct configs, parallelism, and test filters', () => {
     });
     expect(e2eDefaultConfig.targets[0]?.app?.identity).toBe('sionrbot-e2e:live');
     expect(e2eDefaultConfig.targets[0]?.app?.url).toBe(e2eDefaultConfig.targets[1]?.app?.url);
-    expect(e2eDefaultConfig.agents?.default).toBeDefined();
     expect(e2eDefaultConfig.agents?.explore?.maxSteps).toBe(40);
   });
 

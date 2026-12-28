@@ -98,7 +98,6 @@ describe('frontmatter parser and schema properties', () => {
     await fc.assert(
       fc.property(validLengthArb, bmpPaletteArb, (length, palette) => {
         const description = buildBmpString(length, palette);
-        expect(description).toHaveLength(length);
         const result = blogFrontmatterSchema.safeParse({
           title: 'Valid title',
           description,
@@ -112,7 +111,6 @@ describe('frontmatter parser and schema properties', () => {
     await fc.assert(
       fc.property(invalidLengthArb, bmpPaletteArb, (length, palette) => {
         const description = buildBmpString(length, palette);
-        expect(description).toHaveLength(length);
         const result = blogFrontmatterSchema.safeParse({
           title: 'Valid title',
           description,

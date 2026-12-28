@@ -6,7 +6,6 @@ import {
   astroLocales,
   defaultLocale,
   localeFromPath,
-  localePath,
   resolveLocale,
   supportedLocales,
 } from '../../src/i18n/locales';
@@ -34,7 +33,6 @@ describe('translation dictionaries', () => {
   test('maps only the supported route prefix to Chinese', () => {
     expect(resolveLocale('zh')).toBe('zh-Hans');
     expect(useT('zh')).toBe(dictionaries['zh-Hans']);
-    expect(localePath('zh-Hans')).toBe('zh');
     expect(localeFromPath('/zh/articles/')).toBe('zh-Hans');
     expect(localeFromPath('/zh')).toBe('zh-Hans');
     expect(localeFromPath('/zhang/')).toBe('en');

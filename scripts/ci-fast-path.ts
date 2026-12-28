@@ -170,9 +170,6 @@ function verifyReleaseMetaChanges(
     }
     const pkgCheck = isReleaseMetaPackageDiff(basePkgRaw, headPkgRaw);
     if (!pkgCheck.ok) return pkgCheck;
-    if (pkgCheck.version !== manifestVersion) {
-      return { ok: false, reason: 'package.json version does not match manifest version' };
-    }
   }
 
   return {

@@ -18,7 +18,6 @@ export function resolveLocale(locale?: string): Locale {
   return locale === 'zh' || locale === 'zh-Hans' ? 'zh-Hans' : defaultLocale;
 }
 
-export const localePath = (locale?: string) => (resolveLocale(locale) === 'zh-Hans' ? 'zh' : 'en');
 export const localeFromPath = (pathname: string, base?: string): Locale => {
   const path = withoutBase(pathname, base);
   return path === '/zh' || path.startsWith('/zh/') ? 'zh-Hans' : 'en';
