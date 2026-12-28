@@ -340,10 +340,14 @@ function commands(steps: Step[]) {
   );
 }
 
-function checkPins(uses: (string | undefined)[]): string[] {
-  return uses.flatMap((ref) =>
-    ref && !ref.startsWith('./') && !/@[a-f\d]{40}$/.test(ref) ? [`Unpinned action: ${ref}`] : [],
-  );
+function checkPins(file: string, entries: Pick<Step, 'uses'>[]): string[] {
+  return entries.flatMap(({ uses: ref }) => {
+    if (!ref) return [];
+    if (ref.startsWith('./')) {
+      return file === 'rollback.yml' ? [`Local action forbidden on historical tags: ${ref}`] : [];
+    }
+    return /@[a-f\d]{40}$/.test(ref) ? [] : [`Unpinned action: ${ref}`];
+  });
 }
 
 function checkBrowserSetup(steps: Step[], composite: boolean): string[] {
@@ -744,7 +748,7 @@ export function checkWorkflow(path: string, yaml: string): string[] {
       .safeParse(data);
     if (!result.success) return [`${path}: invalid action steps`];
     const { steps } = result.data.runs;
-    const errors = checkPins(steps.map((s) => s.uses));
+    const errors = checkPins(file, steps);
     if (path.endsWith('browsers/action.yml')) errors.push(...checkBrowserSetup(steps, true));
     return errors.map((e) => `${path}: ${e}`);
   }
@@ -753,7 +757,7 @@ export function checkWorkflow(path: string, yaml: string): string[] {
   const workflow = result.data;
   const jobs = Object.values(workflow.jobs);
   const steps = jobs.flatMap((job) => job.steps);
-  const errors = checkPins([...jobs, ...steps].map((s) => s.uses));
+  const errors = checkPins(file, [...jobs, ...steps]);
   if (
     ['ci.yml', 'deploy-site.yml', 'rollback.yml', 'e2e-ai.yml'].includes(file) &&
     workflow.env.SITE_URL !== DEFAULT_SITE_URL

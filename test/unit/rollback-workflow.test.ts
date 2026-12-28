@@ -31,14 +31,6 @@ describe('rollback.yml workflow contract', () => {
     );
     expect(rollbackWorkflow).toContain('runs-on: ubuntu-24.04');
     expect(rollbackWorkflow).toContain(`uses: ${SETUP_VP_REF}`);
-
-    const usesRefs = [...rollbackWorkflow.matchAll(/^\s+(?:-\s+)?uses:\s*(\S+)/gm)].map(
-      (match) => match[1],
-    );
-    expect(usesRefs.length).toBeGreaterThan(0);
-    for (const ref of usesRefs) {
-      expect(ref, `rollback.yml pins ${ref} to a full SHA`).toMatch(/@[0-9a-f]{40}$/u);
-    }
   });
 
   test('attempts instant Workers version rollback, falls back to verified stable tag rebuild, and verifies headers', () => {

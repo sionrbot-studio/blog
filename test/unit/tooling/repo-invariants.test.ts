@@ -213,6 +213,22 @@ jobs:
       expect.stringContaining('invalid workflow'),
     ]);
   });
+  test('rejects local job and step references only in rollback workflows', () => {
+    const local = `permissions: { contents: read }
+env: { SITE_URL: 'https://sionrbot.xyz/' }
+jobs:
+  reuse:
+    uses: ./.github/workflows/reusable.yml
+  example:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps: [{ uses: './.github/actions/browsers' }]`;
+    expect(checkWorkflow('rollback.yml', local)).toEqual([
+      'rollback.yml: Local action forbidden on historical tags: ./.github/workflows/reusable.yml',
+      'rollback.yml: Local action forbidden on historical tags: ./.github/actions/browsers',
+    ]);
+    expect(checkWorkflow('example.yml', local)).toEqual([]);
+  });
   test('rejects broken needs, scope, runners, permissions and matrices', () => {
     const errors = checkWorkflow(
       'ci.yml',
