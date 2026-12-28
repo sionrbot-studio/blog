@@ -5,17 +5,12 @@ import { isAtLeastVersion } from '../../support/stable-semver';
 const rootRequire = createRequire(import.meta.url);
 const eslintRequire = createRequire(rootRequire.resolve('eslint'));
 const parserRequire = createRequire(rootRequire.resolve('@typescript-eslint/parser'));
-const releaseRequire = createRequire(rootRequire.resolve('release-please'));
 const consumers = [
   ['eslint', eslintRequire],
   ['@eslint/config-array', createRequire(eslintRequire.resolve('@eslint/config-array'))],
   [
     '@typescript-eslint/typescript-estree',
     createRequire(parserRequire.resolve('@typescript-eslint/typescript-estree')),
-  ],
-  [
-    '@google-automations/git-file-utils',
-    createRequire(releaseRequire.resolve('@google-automations/git-file-utils')),
   ],
 ] as const;
 
@@ -74,7 +69,7 @@ describe.each(consumers)('minimatch used by %s', (_name, consumerRequire) => {
     expect(matcher.match('x/a/b/y/c/other')).toBe(false);
   });
 
-  test('preserves the options used by linting and release tooling', () => {
+  test('preserves the options used by linting', () => {
     const matcher = new Minimatch('src/**/*.{ts,js}', { dot: true });
     expect(matcher.pattern).toBe('src/**/*.{ts,js}');
     expect(matcher.match('src/nested', true)).toBe(true);
@@ -87,37 +82,4 @@ describe.each(consumers)('minimatch used by %s', (_name, consumerRequire) => {
     expect(negated.match('src/keep.ts')).toBe(true);
     expect(negated.match('src/other.ts')).toBe(false);
   });
-});
-
-test('keeps release-please glob lookup and path-prefix stripping working without network access', async () => {
-  const { BranchFileCache } = releaseRequire('@google-automations/git-file-utils') as {
-    BranchFileCache: {
-      prototype: {
-        findFilesByGlob: (this: unknown, glob: string, prefix?: string) => Promise<string[]>;
-      };
-    };
-  };
-  const cache = {
-    branch: 'main',
-    async *treeEntryIterator(_branch: string, prefix = '') {
-      for (const path of [
-        'packages/one/package.json',
-        'packages/two/package.json',
-        'packages/one/README.md',
-        'package.json',
-      ]) {
-        if (path.startsWith(prefix)) yield { path };
-      }
-    },
-  };
-  await expect(
-    BranchFileCache.prototype.findFilesByGlob.call(cache, 'packages/*/package.json'),
-  ).resolves.toEqual(['packages/one/package.json', 'packages/two/package.json']);
-  await expect(
-    BranchFileCache.prototype.findFilesByGlob.call(
-      cache,
-      'packages/one/*.{json,md}',
-      'packages/one',
-    ),
-  ).resolves.toEqual(['package.json', 'README.md']);
 });

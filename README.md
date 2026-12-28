@@ -19,7 +19,7 @@ See the [end-to-end test guide](test/E2E/README.md) for browser suites, fixture 
 
 ## Content management
 
-Articles (`blog/`) and the About page (`pages/about.mdx`) are managed independently from code releases via `vp run content`:
+Articles (`blog/`) and the About page (`pages/about.mdx`) are managed separately from the site code via `vp run content`:
 
 ```sh
 vp run content init                      # Bootstrap ../sionrbot-content
@@ -28,7 +28,13 @@ vp run content new my-post --bundle      # Create a new article (or bundle for i
 vp run content check --build             # Validate shared schema, assets, links, and build
 vp run content unpublish my-post         # Set draft: true (offline on next publish)
 vp run content delete my-post --publish  # Delete article and take it offline
-vp run content publish                   # Validate, batch-push content, and deploy with latest stable code tag
+vp run content publish                   # Validate, batch-push content, and deploy with code from main
 ```
+
+## Deployment
+
+Each push to `main` triggers [deploy-site.yml](.github/workflows/deploy-site.yml). The workflow deploys the pushed commit with content from `main` unless every changed path is a known non-runtime file. Content publishing pins the pushed content commit.
+
+Manual runs default to `code_ref=main` and `content_ref=main`. To rebuild a previous version, choose a tag such as `v1.14.1` or a full commit SHA on `main` at or after that version.
 
 License: [MIT](LICENSE). Notices: [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).

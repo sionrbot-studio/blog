@@ -11,11 +11,7 @@ import {
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, describe, expect, test } from 'vite-plus/test';
-import {
-  classifyCiScope,
-  releaseVersionBranch,
-  type PullRequestScopeEvent,
-} from '../../../scripts/ci-fast-path.ts';
+import { classifyCiScope, type PullRequestScopeEvent } from '../../../scripts/ci-fast-path.ts';
 
 const REPO = 'sionrbot-studio/blog';
 const dirs: string[] = [];
@@ -48,16 +44,8 @@ function makeRepo() {
     return git('rev-parse', 'HEAD');
   };
 
-  put(
-    'package.json',
-    JSON.stringify(
-      { name: 'sionrbot-blog', version: '1.13.0', scripts: { build: 'astro build' } },
-      null,
-      2,
-    ) + '\n',
-  );
-  put('.release-please-manifest.json', '{\n  ".": "1.13.0"\n}\n');
-  put('CHANGELOG.md', '# Changelog\n\n## 1.13.0\n\n- baseline\n');
+  put('package.json', '{}');
+  put('AGENTS.md', 'initial');
   put('src/index.ts', 'export const ok = true;\n');
   const base = commit('chore: initial');
   return { cwd, git, put, commit, base };
@@ -97,87 +85,6 @@ afterEach(() => {
 });
 
 describe('classifyCiScope git integration', () => {
-  test('uses release-meta fast-path for main release-please version PRs that only change release metadata', () => {
-    const repo = makeRepo();
-    repo.git('checkout', '-b', releaseVersionBranch);
-    repo.put(
-      'package.json',
-      JSON.stringify(
-        { name: 'sionrbot-blog', version: '1.14.0', scripts: { build: 'astro build' } },
-        null,
-        2,
-      ) + '\n',
-    );
-    repo.put('.release-please-manifest.json', '{\n  ".": "1.14.0"\n}\n');
-    repo.put('CHANGELOG.md', '# Changelog\n\n## 1.14.0\n\n- feat: new feature\n');
-    const headSha = repo.commit('chore(release): release 1.14.0');
-    makePrMergeCommit(repo, repo.base, headSha);
-
-    const decision = classifyCiScope({
-      cwd: repo.cwd,
-      repository: REPO,
-      eventName: 'pull_request',
-      event: prEvent('main', repo.base, releaseVersionBranch, headSha),
-    });
-    expect(decision.scope).toBe('release-meta');
-    expect(decision.reason).toContain('v1.14.0');
-  });
-
-  test('falls back to full CI if version PR modifies code, adds scripts, mismatches versions, or uses symlinks', () => {
-    const cases: { name: string; mutate: (repo: ReturnType<typeof makeRepo>) => void }[] = [
-      {
-        name: 'touches src/',
-        mutate: (repo) => {
-          repo.put('src/index.ts', 'export const ok = false;\n');
-          repo.put('CHANGELOG.md', '# Changelog\n\n## 1.14.0\n');
-        },
-      },
-      {
-        name: 'mutates package.json scripts',
-        mutate: (repo) => {
-          repo.put(
-            'package.json',
-            JSON.stringify(
-              { name: 'sionrbot-blog', version: '1.14.0', scripts: { build: 'evil' } },
-              null,
-              2,
-            ) + '\n',
-          );
-          repo.put('.release-please-manifest.json', '{\n  ".": "1.14.0"\n}\n');
-        },
-      },
-      {
-        name: 'mismatches manifest and package versions',
-        mutate: (repo) => {
-          repo.put('.release-please-manifest.json', '{\n  ".": "1.14.0"\n}\n');
-        },
-      },
-      {
-        name: 'replaces CHANGELOG.md with a symlink',
-        mutate: (repo) => {
-          unlinkSync(join(repo.cwd, 'CHANGELOG.md'));
-          symlinkSync('package.json', join(repo.cwd, 'CHANGELOG.md'));
-        },
-      },
-    ];
-
-    for (const item of cases) {
-      const repo = makeRepo();
-      repo.git('checkout', '-b', releaseVersionBranch);
-      item.mutate(repo);
-      const headSha = repo.commit(`chore: ${item.name}`);
-      makePrMergeCommit(repo, repo.base, headSha);
-
-      const decision = classifyCiScope({
-        cwd: repo.cwd,
-        repository: REPO,
-        eventName: 'pull_request',
-        event: prEvent('main', repo.base, releaseVersionBranch, headSha),
-      });
-      expect(decision.scope, item.name).toBe('full');
-    }
-  });
-
   function docsScope(repo: ReturnType<typeof makeRepo>, base = repo.base) {
     const head = repo.commit('docs: update');
     makePrMergeCommit(repo, base, head);
@@ -200,7 +107,6 @@ describe('classifyCiScope git integration', () => {
       'docs/a/new\nline.md',
     ])
       repo.put(file, 'docs');
-    repo.put('CHANGELOG.md', 'new');
     expect(docsScope(repo)).toBe('docs-only');
     const base = repo.git('rev-parse', 'HEAD');
     repo.git('rm', 'README.md');
@@ -210,7 +116,7 @@ describe('classifyCiScope git integration', () => {
   test('checks both sides of renames and mixed diffs', () => {
     const repo = makeRepo();
     repo.git('mv', 'src/index.ts', 'README.md');
-    repo.put('CHANGELOG.md', 'new');
+    repo.put('AGENTS.md', 'new');
     expect(docsScope(repo)).toBe('full');
   });
 

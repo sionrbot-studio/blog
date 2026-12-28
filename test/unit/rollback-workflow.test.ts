@@ -23,13 +23,10 @@ const rollbackWorkflow = readFileSync(
 const SETUP_VP_REF = 'voidzero-dev/setup-vp@12ac3887d08942687c0a9b09c59b320aacd7bf11';
 
 describe('rollback.yml workflow contract', () => {
-  test('shares release-production concurrency, accepts required workflow_dispatch inputs, and uses setup-vp', () => {
+  test('accepts required workflow_dispatch inputs and uses setup-vp', () => {
     expect(rollbackWorkflow).toContain('on:\n  workflow_dispatch:\n    inputs:');
     expect(rollbackWorkflow).toMatch(/version_ref:\n[\s\S]*?required: true\n\s+type: string/u);
     expect(rollbackWorkflow).toMatch(/reason:\n[\s\S]*?required: true\n\s+type: string/u);
-    expect(rollbackWorkflow).toContain(
-      'concurrency:\n  group: release-production\n  cancel-in-progress: false',
-    );
     expect(rollbackWorkflow).toContain(
       'environment:\n      name: cloudflare-workers\n      url: https://sionrbot.xyz/',
     );

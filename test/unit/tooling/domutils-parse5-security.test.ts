@@ -71,12 +71,3 @@ test('Astro SVGO inlines CSS only on matching SVG paths', () => {
     '<svg><g><path style="fill:red"/><path/></g></svg>',
   );
 });
-
-test('release-please can query HTML with the node-html-parser adapter', () => {
-  const releaseRequire = createRequire(rootRequire.resolve('release-please'));
-  const { parse } = releaseRequire('node-html-parser') as {
-    parse: (html: string) => { querySelector: (selector: string) => { text: string } | null };
-  };
-  const document = parse('<div><a>A</a><a>B</a></div>');
-  expect(document.querySelector('div > a + a')?.text).toBe('B');
-});

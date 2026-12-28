@@ -717,6 +717,8 @@ export function initContentDir(options: {
         '- `blog/<slug>.mdx` or `blog/<slug>/index.mdx` (+ co-located images): blog posts',
         '- `pages/about.mdx`: About page content',
         '',
+        'Publishing deploys the pushed content with code from `main` by default.',
+        '',
         'Managed via `vp run content <list|status|new|check|unpublish|republish|delete|publish>` in `sionrbot-blog`.',
         '',
       ].join('\n'),

@@ -15,17 +15,9 @@ jobs:
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         with:
           script: |
-            const versionBranch = 'release-please--branches--main--components--sionrbot-blog';
             const conventional = /^(feat|fix|perf|revert|content|docs|chore|test|ci|build|refactor|style)(\([^()\r\n]+\))?!?: \S[^\r\n]*$/u;
 
-            const pr = context.payload.pull_request;
-            const title = pr.title;
-            const baseRef = pr.base?.ref ?? '';
-            const headRef = pr.head?.ref ?? '';
+            const { title } = context.payload.pull_request;
             if (!conventional.test(title)) {
               core.setFailed('Use a Conventional Commit title, e.g. feat: add search or fix: correct dates.');
-              return;
-            }
-            if (baseRef === 'main' && headRef === versionBranch && !/^chore\(main\): release \d+\.\d+\.\d+/u.test(title)) {
-              core.setFailed('Version PRs into main must use title format "chore(main): release <version>".');
             }

@@ -1,13 +1,15 @@
 name: Deploy site
-run-name: deploy code=${{ inputs.code_ref || github.event.client_payload.code_ref || 'latest' }} content=${{ inputs.content_ref || github.event.client_payload.content_ref || 'main' }}
+run-name: deploy code=${{ inputs.code_ref || github.sha }} content=${{ inputs.content_ref || 'main' }}
 
 on:
+  push:
+    branches: [main]
   workflow_dispatch:
     inputs:
       code_ref:
-        description: "Code ref to assemble: 'latest' (latest stable Release tag), a tag (e.g. v1.14.0), or 'main'"
+        description: Code from main, a vX.Y.Z tag, or a full commit SHA (v1.14.1 or newer)
         required: false
-        default: latest
+        default: main
         type: string
       content_ref:
         description: Content repository branch, tag, or commit SHA
@@ -19,16 +21,9 @@ on:
         required: false
         default: ''
         type: string
-  repository_dispatch:
-    types: [content-publish]
 
 permissions:
   contents: read
-
-# Shared with rollback.yml so deployments and rollbacks never race.
-concurrency:
-  group: release-production
-  cancel-in-progress: false
 
 env:
   SITE_URL: https://sionrbot.xyz/
@@ -39,20 +34,29 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
+      should-deploy: ${{ steps.resolve_refs.outputs.should-deploy }}
       code-label: ${{ steps.resolve_refs.outputs.code-label }}
       code-sha: ${{ steps.resolve_refs.outputs.code-sha }}
       content-repo: ${{ steps.resolve_refs.outputs.content-repo }}
       content-ref: ${{ steps.resolve_refs.outputs.content-ref }}
       reason: ${{ steps.resolve_refs.outputs.reason }}
     steps:
+      - name: Checkout push history for classification
+        if: github.event_name == 'push'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
       - id: resolve_refs
         name: Resolve immutable code baseline and content target
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-          REQUESTED_CODE_REF: ${{ inputs.code_ref || github.event.client_payload.code_ref || 'latest' }}
-          REQUESTED_CONTENT_REF: ${{ inputs.content_ref || github.event.client_payload.content_ref || 'main' }}
-          REQUESTED_REASON: ${{ inputs.reason || github.event.client_payload.reason || '' }}
+          BEFORE_SHA: ${{ github.event.before }}
+          REQUESTED_CODE_REF: ${{ inputs.code_ref || 'main' }}
+          REQUESTED_CONTENT_REF: ${{ inputs.content_ref || 'main' }}
+          REQUESTED_REASON: ${{ inputs.reason }}
           CONFIGURED_CONTENT_REPO: ${{ vars.CONTENT_REPO || 'sionrbot-studio/content' }}
         run: |
           set -euo pipefail
@@ -69,25 +73,18 @@ jobs:
             exit 1
           fi
 
-          if [[ "$code_ref" == "latest" ]]; then
-            latest_json="$(gh api "repos/${GITHUB_REPOSITORY}/releases/latest")"
-            code_label="$(jq -r 'if (.draft | not) and (.prerelease | not) then .tag_name else empty end' <<< "$latest_json")"
-            if [[ -z "$code_label" ]]; then
-              echo '::error::Could not resolve a public stable GitHub Release for code_ref=latest.'
-              exit 1
-            fi
-            code_sha="$(gh api "repos/${GITHUB_REPOSITORY}/commits/${code_label}" --jq '.sha')"
-          elif [[ "$code_ref" == "main" ]]; then
-            code_label="main"
-            code_sha="$(gh api "repos/${GITHUB_REPOSITORY}/commits/main" --jq '.sha')"
+          should_deploy=true
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+            code_sha="$GITHUB_SHA"
+            should_deploy="$(node scripts/deploy-classify.mjs)"
+          elif [[ "$code_ref" == main ]]; then
+            code_sha="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq '.object.sha')"
           elif [[ "$code_ref" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
-            code_label="$code_ref"
-            code_sha="$(gh api "repos/${GITHUB_REPOSITORY}/commits/${code_label}" --jq '.sha')"
+            code_sha="$(gh api "repos/$GITHUB_REPOSITORY/commits/tags/$code_ref" --jq '.sha')"
           elif [[ "$code_ref" =~ ^[a-f0-9]{40}$ ]]; then
-            code_label="${code_ref:0:7}"
             code_sha="$code_ref"
           else
-            echo "::error::Unsupported code_ref '$code_ref'. Use 'latest', 'main', a vX.Y.Z tag, or a 40-char SHA."
+            echo '::error::Use main, a vX.Y.Z tag, or a 40-char SHA.'
             exit 1
           fi
 
@@ -96,9 +93,20 @@ jobs:
             exit 1
           fi
 
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && "$code_ref" != main ]]; then
+            for range in "main...$code_sha" "$code_sha...v1.14.1"; do
+              status="$(gh api "repos/$GITHUB_REPOSITORY/compare/$range" --jq '.status')"
+              if [[ "$status" != behind && "$status" != identical ]]; then
+                echo '::error::Code must be on main at or after v1.14.1.'
+                exit 1
+              fi
+            done
+          fi
+
           safe_reason="$(printf '%s' "$REQUESTED_REASON" | tr '\r\n' '  ')"
           {
-            echo "code-label=${code_label}"
+            echo "should-deploy=$should_deploy"
+            echo "code-label=${code_sha:0:7}"
             echo "code-sha=${code_sha}"
             echo "content-repo=${content_repo}"
             echo "content-ref=${content_ref}"
@@ -107,6 +115,7 @@ jobs:
 
   build_site:
     needs: [resolve]
+    if: needs.resolve.outputs.should-deploy == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     outputs:
@@ -190,6 +199,10 @@ jobs:
 
   deploy_workers:
     needs: [resolve, build_site]
+    if: needs.resolve.outputs.should-deploy == 'true'
+    concurrency:
+      group: release-production
+      cancel-in-progress: false
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     environment:
@@ -211,13 +224,32 @@ jobs:
         with:
           artifact-ids: ${{ needs.build_site.outputs.workers-artifact }}
           path: .cloudflare/output/v1/
+      - id: freshness
+        name: Skip automatic deploys superseded by a newer live commit
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CODE_SHA: ${{ needs.resolve.outputs.code-sha }}
+        run: |
+          live="$(curl -fsS --max-time 15 "${SITE_URL}.well-known/deploy.json" | jq -r '.codeSha' || true)"
+          if [[ "$live" =~ ^[a-f0-9]{40}$ && "$live" != "$CODE_SHA" ]]; then
+            status="$(gh api "repos/$GITHUB_REPOSITORY/compare/$CODE_SHA...$live" --jq '.status')"
+            if [[ "$status" == ahead ]]; then
+              ancestry="$(gh api "repos/$GITHUB_REPOSITORY/compare/main...$live" --jq '.status')"
+              [[ "$ancestry" == behind || "$ancestry" == identical ]] || exit 0
+              echo "Live commit $live supersedes $CODE_SHA. Skipping deployment." >> "$GITHUB_STEP_SUMMARY"
+              echo "stale=true" >> "$GITHUB_OUTPUT"
+            fi
+          fi
       - id: previous
+        if: steps.freshness.outputs.stale != 'true'
         name: Capture active Worker version for manual rollback
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: node scripts/rollback-workers.ts --worker sionrbot-blog --capture-previous
       - id: workers_deploy
+        if: steps.freshness.outputs.stale != 'true'
         name: Deploy prebuilt site to Cloudflare Workers
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -237,6 +269,7 @@ jobs:
           vp exec cf deploy --prebuilt --tag "$DEPLOY_TAG" --message "$DEPLOY_MESSAGE"
           echo "tag=${DEPLOY_TAG}" >> "$GITHUB_OUTPUT"
       - id: workers_smoke
+        if: steps.freshness.outputs.stale != 'true'
         name: Smoke-check live production URL and security headers
         env:
           CODE_SHA: ${{ needs.resolve.outputs.code-sha }}
@@ -247,7 +280,7 @@ jobs:
             --expect-code-sha "$CODE_SHA" --expect-content-sha "$CONTENT_SHA" \
             --expect-pagefind-entry-sha256 "$PAGEFIND_ENTRY_SHA256" "$SITE_URL"
       - id: summary
-        if: ${{ always() }}
+        if: always() && steps.freshness.outputs.stale != 'true'
         name: Write deployment summary
         env:
           CODE_LABEL: ${{ needs.resolve.outputs.code-label }}
