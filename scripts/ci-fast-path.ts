@@ -25,6 +25,8 @@ const fullSha = /^[a-f0-9]{40}$/;
 const stableVersion = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
 const releaseMetaFiles = new Set(['package.json', '.release-please-manifest.json', 'CHANGELOG.md']);
 
+type GitRunner = (cwd: string, ...args: string[]) => string;
+
 function git(cwd: string, ...args: string[]): string {
   return execFileSync('git', ['-c', `safe.directory=${realpathSync(cwd)}`, ...args], {
     cwd,
@@ -82,8 +84,9 @@ function parseNullDelimitedNameStatus(raw: string): { status: string; path: stri
 function verifyReleaseMetaChanges(
   cwd: string,
   baseSha: string,
+  runGit: GitRunner,
 ): { ok: true; reason: string } | { ok: false; reason: string } {
-  const raw = git(cwd, 'diff', '--name-status', '--no-renames', '-z', baseSha, 'HEAD');
+  const raw = runGit(cwd, 'diff', '--name-status', '--no-renames', '-z', baseSha, 'HEAD');
   const entries = parseNullDelimitedNameStatus(raw);
   if (!entries || entries.length === 0) {
     return { ok: false, reason: 'no changed files detected for release-meta check' };
@@ -101,7 +104,7 @@ function verifyReleaseMetaChanges(
   }
 
   // Ensure every modified metadata entry is a regular file (100644), never a symlink or submodule.
-  const treeLines = git(cwd, 'ls-tree', 'HEAD', '--', ...entries.map((entry) => entry.path))
+  const treeLines = runGit(cwd, 'ls-tree', 'HEAD', '--', ...entries.map((entry) => entry.path))
     .trim()
     .split('\n')
     .filter(Boolean);
@@ -117,8 +120,8 @@ function verifyReleaseMetaChanges(
   let headPkgRaw: string;
   let headManifestRaw: string;
   try {
-    headPkgRaw = git(cwd, 'show', 'HEAD:package.json');
-    headManifestRaw = git(cwd, 'show', 'HEAD:.release-please-manifest.json');
+    headPkgRaw = runGit(cwd, 'show', 'HEAD:package.json');
+    headManifestRaw = runGit(cwd, 'show', 'HEAD:.release-please-manifest.json');
   } catch {
     return { ok: false, reason: 'unable to read HEAD version metadata files' };
   }
@@ -164,7 +167,7 @@ function verifyReleaseMetaChanges(
   if (entries.some((entry) => entry.path === 'package.json')) {
     let basePkgRaw: string;
     try {
-      basePkgRaw = git(cwd, 'show', `${baseSha}:package.json`);
+      basePkgRaw = runGit(cwd, 'show', `${baseSha}:package.json`);
     } catch {
       return { ok: false, reason: 'unable to read base package.json' };
     }
@@ -183,8 +186,9 @@ export function classifyCiScope(options: {
   readonly repository: string;
   readonly eventName: string | undefined;
   readonly event: PullRequestScopeEvent | null;
+  readonly runGit?: GitRunner;
 }): CiScopeDecision {
-  const { cwd, repository, eventName, event } = options;
+  const { cwd, repository, eventName, event, runGit = git } = options;
 
   if (eventName !== 'pull_request') {
     return { scope: 'full', reason: `event "${eventName ?? 'unknown'}" requires full CI` };
@@ -213,7 +217,7 @@ export function classifyCiScope(options: {
 
   let parents: string[];
   try {
-    parents = git(cwd, 'rev-list', '--parents', '-n', '1', 'HEAD').trim().split(' ');
+    parents = runGit(cwd, 'rev-list', '--parents', '-n', '1', 'HEAD').trim().split(' ');
   } catch {
     return { scope: 'full', reason: 'unable to inspect HEAD parents' };
   }
@@ -222,7 +226,7 @@ export function classifyCiScope(options: {
   }
 
   if (baseRef === 'main' && headRef === releaseVersionBranch) {
-    const check = verifyReleaseMetaChanges(cwd, baseSha);
+    const check = verifyReleaseMetaChanges(cwd, baseSha, runGit);
     return check.ok
       ? { scope: 'release-meta', reason: check.reason }
       : { scope: 'full', reason: `fallback to full: ${check.reason}` };
