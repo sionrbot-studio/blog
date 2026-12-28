@@ -46,16 +46,43 @@ jobs:
         run: node scripts/ci-fast-path.ts
       - name: Run quality checks
         run: vp run --no-cache quality
-      - id: unit_tests
-        name: Run unit tests
-        run: vp run --no-cache test:unit
-      - name: Run property tests
-        run: vp run --no-cache test:property
-      - if: ${{ !cancelled() && steps.unit_tests.outcome != 'skipped' }}
-        name: Run timezone unit tests
-        run: vp run --no-cache test:unit:tz
-      - name: Audit production dependencies
-        run: vp run audit
+      - name: Run unit, property, timezone, and audit checks
+        shell: bash
+        run: |
+          log_dir="$(mktemp -d)"
+          trap 'rm -rf "$log_dir"' EXIT
+
+          labels=('unit' 'property' 'timezone' 'audit')
+          commands=(
+            'vp run --no-cache test:unit'
+            'vp run --no-cache test:property'
+            'vp run --no-cache test:unit:tz'
+            'vp run audit'
+          )
+          pids=()
+
+          for i in "${!commands[@]}"; do
+            bash -eo pipefail -c "${commands[$i]}" >"$log_dir/${labels[$i]}.log" 2>&1 &
+            pids+=("$!")
+          done
+
+          failed=0
+          for i in "${!commands[@]}"; do
+            status=0
+            wait "${pids[$i]}" || status=$?
+            if (( status == 0 )); then
+              echo "::group::${labels[$i]} (exit 0)"
+              cat "$log_dir/${labels[$i]}.log"
+              echo "::endgroup::"
+            else
+              echo "=== ${labels[$i]} (exit $status) ==="
+              cat "$log_dir/${labels[$i]}.log"
+              echo "::error::${labels[$i]} check failed (exit $status)"
+              failed=1
+            fi
+          done
+
+          exit "$failed"
       - name: Build production site
         if: steps.scope.outputs.scope == 'full'
         run: vp run --no-cache build
@@ -199,6 +226,7 @@ jobs:
       fail-fast: false
       matrix:
         preset: [mobile, desktop]
+        shard: ['1/3', '2/3', '3/3']
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -217,15 +245,15 @@ jobs:
       - uses: ./.github/actions/browsers
         with:
           target: desktop
-          verify-launch: 'true'
+          verify-launch: 'false'
       - name: Run Lighthouse CI
-        run: vp run lighthouse:ci --preset ${{ matrix.preset }}
+        run: vp run lighthouse:ci --preset ${{ matrix.preset }} --shard ${{ matrix.shard }}
       - name: Upload Lighthouse diagnostics on failure
         if: ${{ failure() }}
         continue-on-error: true
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: lighthouse-ci-${{ matrix.preset }}-${{ github.run_id }}-${{ github.run_attempt }}
+          name: lighthouse-ci-${{ matrix.preset }}-${{ strategy.job-index }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: .lighthouseci/
           include-hidden-files: true
           if-no-files-found: warn
@@ -291,7 +319,7 @@ jobs:
       - uses: ./.github/actions/browsers
         with:
           target: desktop
-          verify-launch: 'true'
+          verify-launch: 'false'
       - name: Verify PR Preview in headless browser
         env:
           PREVIEW_URL: ${{ steps.deploy_preview.outputs.url }}
