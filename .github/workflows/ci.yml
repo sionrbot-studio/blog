@@ -1,9 +1,6 @@
 name: CI
 
 on:
-  merge_group:
-    types: [checks_requested]
-    branches: [main]
   pull_request:
   workflow_dispatch:
 

@@ -11,8 +11,7 @@ argument-hint: 'What will the next session focus on?'
 # Staged handoff
 
 Keep long-running work sharp across phases and sessions by writing a compact,
-verifiable state file in `.agents/handoffs/<YYYY-MM-DD>-<slug>.md` (gitignored
-so the working tree stays clean for `scripts/check-closeout.ts`).
+verifiable state file in `.agents/handoffs/<YYYY-MM-DD>-<slug>.md` (gitignored).
 
 ## Write a handoff
 
@@ -58,6 +57,14 @@ so the working tree stays clean for `scripts/check-closeout.ts`).
 5. Confirm `git status --short` shows no untracked handoff file (`.agents/handoffs/` is ignored).
 
 **Done when**: a fresh session reading only the handoff file and the referenced paths can resume the next step immediately without re-investigating prior phases.
+
+## Verify a merge and production deployment
+
+1. Run `gh pr view <pr> --json state,baseRefName,mergeCommit,url`. Require `MERGED` into `main` and record `mergeCommit.oid`.
+2. Run `gh run list --workflow deploy-site.yml --json databaseId,displayTitle,createdAt,url` to locate the candidate deployment.
+3. Run `gh run view <id> --json conclusion,jobs`. Require `success` for the run, `build_site`, `deploy_workers`, and both the deploy and smoke steps. A skipped step does not count.
+4. Run `gh run view <id> --web` and record the full **Code baseline** SHA from the deployment summary. The workflow's `headSha` can differ.
+5. Run `curl -fsS https://sionrbot.xyz/.well-known/deploy.json` and confirm `codeSha` matches the deployed SHA. Run `git fetch origin main` and require `git merge-base --is-ancestor <merge-sha> <deployed-sha>` to succeed before reporting the PR live.
 
 ## Resume from a handoff
 
