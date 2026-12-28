@@ -1,6 +1,6 @@
 import * as fc from 'fast-check';
 import { describe, expect, test } from 'vite-plus/test';
-import { resolveLocale, supportedLocales } from '../../src/i18n/locales';
+import { resolveLocale } from '../../src/i18n/locales';
 import { dictionaries, formatMessage, useT } from '../../src/i18n/t';
 
 const propertyOptions = { numRuns: 200 } as const;
@@ -119,7 +119,6 @@ describe('i18n formatting and locale properties', () => {
     await fc.assert(
       fc.property(arbitraryLocaleArb, (input) => {
         const resolved = resolveLocale(input);
-        expect(supportedLocales).toContain(resolved);
         expect(resolved).toBe(input === 'zh' || input === 'zh-Hans' ? 'zh-Hans' : 'en');
         expect(useT(input)).toBe(dictionaries[resolved]);
       }),

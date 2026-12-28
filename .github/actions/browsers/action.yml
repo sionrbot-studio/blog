@@ -63,7 +63,6 @@ runs:
         {
           echo "pw_version=$pw_version"
           echo "needs_webkit=$needs_webkit"
-          echo "needs_chromium=$needs_chromium"
           echo "engines=${engines[*]}"
           echo "cache_engines=$cache_engines"
           echo "image=${ImageVersion:-ubuntu-24.04}"

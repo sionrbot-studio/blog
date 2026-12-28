@@ -63,7 +63,6 @@ export interface ContentValidationResult {
   readonly posts: readonly ValidatedPost[];
   readonly pages: readonly ValidatedPage[];
   readonly errors: readonly ContentValidationIssue[];
-  readonly warnings: readonly ContentValidationIssue[];
 }
 
 const IMAGE_EXT_SET = new Set<string>(ALLOWED_CONTENT_IMAGE_EXTENSIONS);
@@ -295,7 +294,6 @@ function discoverBlogFiles(
 export function validateContentDir(contentDir: string): ContentValidationResult {
   const root = resolve(contentDir);
   const errors: ContentValidationIssue[] = [];
-  const warnings: ContentValidationIssue[] = [];
   const posts: ValidatedPost[] = [];
   const pages: ValidatedPage[] = [];
 
@@ -306,7 +304,6 @@ export function validateContentDir(contentDir: string): ContentValidationResult 
       posts,
       pages,
       errors: [{ file: root, message: `Content directory does not exist: ${root}` }],
-      warnings,
     };
   }
 
@@ -491,7 +488,6 @@ export function validateContentDir(contentDir: string): ContentValidationResult 
     posts,
     pages,
     errors,
-    warnings,
   };
 }
 
