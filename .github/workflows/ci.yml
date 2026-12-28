@@ -87,10 +87,6 @@ jobs:
     if: needs.stage_preflight.outputs.scope == 'full'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: [1, 2]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -107,16 +103,15 @@ jobs:
           name: ${{ needs.stage_preflight.outputs.dist-artifact }}
           path: dist/
       - name: Run built contract tests
-        run: vp run test:build:ci --shard=${{ matrix.shard }}/2
+        run: vp run test:integration:ci
       - name: Verify internal links
-        if: matrix.shard == 1
         run: vp run links:check:ci
       - name: Preserve diagnostic reports
         if: ${{ failure() }}
         continue-on-error: true
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: ${{ github.job }}-${{ strategy.job-index }}-${{ github.run_id }}-${{ github.run_attempt }}
+          name: ${{ github.job }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: |
             test/test-results/build/
           include-hidden-files: true
@@ -134,20 +129,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - variant: default
-            target: desktop
-          - variant: default
-            target: narrow
-          - variant: default
+          - engine: chromium
+            target: desktop,narrow
+          - engine: webkit
             target: webkit
-            shard: '1/2'
-          - variant: default
-            target: webkit
-            shard: '2/2'
-          - variant: i18n
-            target: desktop,narrow,webkit
-          - variant: rendering
-            target: desktop,narrow,webkit
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -161,51 +146,37 @@ jobs:
       - uses: ./.github/actions/browsers
         with:
           target: ${{ matrix.target }}
-          save-webkit-cache: ${{ matrix.variant == 'rendering' }}
+          save-webkit-cache: ${{ matrix.engine == 'webkit' }}
           verify-launch: 'true'
-      - name: Run browser shard
+      - name: Run deterministic browser suites
         env:
-          VARIANT: ${{ matrix.variant }}
           TARGET: ${{ matrix.target }}
-          SHARD: ${{ matrix.shard }}
-          GOOGLE_GENERATIVE_AI_API_KEY: ${{ secrets.GOOGLE_GENERATIVE_AI_API_KEY }}
-          CHANGED_SINCE: ${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || '' }}
         run: |
-          extra=()
-          if [[ -n "$SHARD" ]]; then
-            extra+=(--shard "$SHARD")
-          fi
-          if [[ -n "$CHANGED_SINCE" ]]; then
-            extra+=(--changed-since "$CHANGED_SINCE" --pass-with-no-tests)
-          fi
-          vp run test:e2e --variant "$VARIANT" --target "$TARGET" --strict-cache "${extra[@]}"
-      - name: Publish browser summary
-        if: ${{ !cancelled() }}
-        env:
-          VARIANT: ${{ matrix.variant }}
-          TARGET: ${{ matrix.target }}
-          SHARD: ${{ matrix.shard }}
-        run: |
-          summary=".e2e/runs/latest/deterministic/$VARIANT/summary.md"
-          if [[ -f "$summary" ]]; then
-            heading="### Browser E2E: \`$VARIANT\` (\`$TARGET\`${SHARD:+, shard \`$SHARD\`})"
+          failed=0
+          for variant in default i18n rendering; do
+            status=0
+            vp run test:e2e --variant "$variant" --target "$TARGET" --strict-cache || status=$?
+            if (( status != 0 )); then failed=1; fi
+            summary=".e2e/runs/latest/deterministic/$variant/summary.md"
             {
-              echo "$heading"
-              echo ""
-              cat "$summary"
+              echo "### Browser E2E: $variant ($TARGET), exit $status"
+              echo
+              if [[ -f "$summary" ]]; then cat "$summary"; fi
+              echo
             } >> "$GITHUB_STEP_SUMMARY"
-          fi
+          done
+          exit "$failed"
       - name: Upload E2E report
         if: ${{ !cancelled() }}
         continue-on-error: true
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: e2e-report-${{ matrix.variant }}-${{ strategy.job-index }}-${{ github.run_id }}-${{ github.run_attempt }}
+          name: e2e-report-${{ matrix.engine }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: |
-            .e2e/runs/latest/deterministic/${{ matrix.variant }}/**/report.json
-            .e2e/runs/latest/deterministic/${{ matrix.variant }}/**/junit.xml
-            .e2e/runs/latest/deterministic/${{ matrix.variant }}/**/summary.md
-            .e2e/runs/latest/deterministic/${{ matrix.variant }}/result.json
+            .e2e/runs/latest/deterministic/*/**/report.json
+            .e2e/runs/latest/deterministic/*/**/junit.xml
+            .e2e/runs/latest/deterministic/*/**/summary.md
+            .e2e/runs/latest/deterministic/*/result.json
           include-hidden-files: true
           if-no-files-found: warn
           retention-days: 7
@@ -214,7 +185,7 @@ jobs:
         continue-on-error: true
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: ${{ github.job }}-${{ strategy.job-index }}-${{ github.run_id }}-${{ github.run_attempt }}
+          name: ${{ github.job }}-${{ matrix.engine }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: |
             test/test-results/build/
             .e2e/runs/
@@ -230,15 +201,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - preset: mobile
-            shard: '1/2'
-          - preset: mobile
-            shard: '2/2'
-          - preset: desktop
-            shard: '1/2'
-          - preset: desktop
-            shard: '2/2'
+        preset: [mobile, desktop]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -259,13 +222,13 @@ jobs:
           target: desktop
           verify-launch: 'true'
       - name: Run Lighthouse CI
-        run: vp run lighthouse:ci --preset ${{ matrix.preset }} --shard ${{ matrix.shard }}
+        run: vp run lighthouse:ci --preset ${{ matrix.preset }}
       - name: Upload Lighthouse diagnostics on failure
         if: ${{ failure() }}
         continue-on-error: true
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: lighthouse-ci-${{ matrix.preset }}-${{ strategy.job-index }}-${{ github.run_id }}-${{ github.run_attempt }}
+          name: lighthouse-ci-${{ matrix.preset }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: .lighthouseci/
           include-hidden-files: true
           if-no-files-found: warn
@@ -273,12 +236,12 @@ jobs:
 
   verify_preview:
     needs: [stage_preflight]
-    if: >-
-      needs.stage_preflight.outputs.scope == 'full' &&
+    if: &preview_expected >-
+      ${{ needs.stage_preflight.outputs.scope == 'full' &&
       github.event_name == 'pull_request' &&
       github.event.pull_request.head.repo.full_name == github.repository &&
       !(github.base_ref == 'main' &&
-        github.head_ref == 'release-please--branches--main--components--sionrbot-blog')
+        github.head_ref == 'release-please--branches--main--components--sionrbot-blog') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -378,66 +341,19 @@ jobs:
 
   ci_gate:
     if: ${{ !cancelled() }}
-    needs: [stage_preflight, verify_contracts, verify_e2e, verify_lighthouse]
+    needs: [stage_preflight, verify_contracts, verify_e2e, verify_lighthouse, verify_preview]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 1
+          persist-credentials: false
       - name: Verify all required CI jobs passed
         env:
           JOB_RESULTS: ${{ toJSON(needs) }}
           CI_SCOPE: ${{ needs.stage_preflight.outputs.scope }}
           CI_REASON: ${{ needs.stage_preflight.outputs.reason }}
           EVENT_NAME: ${{ github.event_name }}
-        run: |
-          node --input-type=module <<'NODE'
-          import { appendFileSync } from 'node:fs';
-
-          const jobs = JSON.parse(process.env.JOB_RESULTS);
-          const scope = process.env.CI_SCOPE;
-          const reason = process.env.CI_REASON || 'unspecified';
-          const eventName = process.env.EVENT_NAME;
-          const validScopes = new Set(['full', 'release-meta']);
-          const failures = [];
-
-          if (jobs.stage_preflight?.result !== 'success') {
-            failures.push(`stage_preflight: ${jobs.stage_preflight?.result ?? 'missing'}`);
-          }
-          if (!validScopes.has(scope)) {
-            failures.push(`invalid CI scope: ${JSON.stringify(scope)}`);
-          }
-          const isFastPath = scope === 'release-meta';
-          if (isFastPath && eventName !== 'pull_request') {
-            failures.push(`fast-path scope "${scope}" is forbidden on event "${eventName}"`);
-          }
-
-          for (const name of ['verify_contracts', 'verify_e2e', 'verify_lighthouse']) {
-            const result = jobs[name]?.result ?? 'missing';
-            if (isFastPath) {
-              if (result !== 'skipped' && result !== 'success') {
-                failures.push(`${name}: ${result} (expected skipped or success on ${scope})`);
-              }
-            } else if (result !== 'success') {
-              failures.push(`${name}: ${result}`);
-            }
-          }
-
-          if (process.env.GITHUB_STEP_SUMMARY) {
-            appendFileSync(
-              process.env.GITHUB_STEP_SUMMARY,
-              [
-                '### CI Gate',
-                '',
-                `- Scope: \`${scope || 'unknown'}\``,
-                `- Reason: ${reason}`,
-                ...Object.entries(jobs).map(([name, job]) => `- \`${name}\`: ${job.result}`),
-                '',
-              ].join('\n'),
-            );
-          }
-
-          if (failures.length > 0) {
-            console.error(`Required CI jobs did not pass:\n- ${failures.join('\n- ')}`);
-            process.exit(1);
-          }
-          console.log(`CI gate passed (scope=${scope}: ${reason}).`);
-          NODE
+          PREVIEW_EXPECTED: *preview_expected
+        run: node scripts/ci-gate.mjs

@@ -6,7 +6,7 @@ import { isDeepStrictEqual } from 'node:util';
 
 export const releaseVersionBranch = 'release-please--branches--main--components--sionrbot-blog';
 
-export type CiScope = 'full' | 'release-meta';
+export type CiScope = 'full' | 'release-meta' | 'docs-only';
 
 export interface CiScopeDecision {
   readonly scope: CiScope;
@@ -23,6 +23,13 @@ export interface PullRequestScopeEvent {
 
 const fullSha = /^[a-f0-9]{40}$/;
 const stableVersion = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
+const docsFiles = new Set([
+  'README.md',
+  'AGENTS.md',
+  'CHANGELOG.md',
+  'LICENSE',
+  'THIRD-PARTY-NOTICES.md',
+]);
 const releaseMetaFiles = new Set(['package.json', '.release-please-manifest.json', 'CHANGELOG.md']);
 
 type GitRunner = (cwd: string, ...args: string[]) => string;
@@ -70,27 +77,37 @@ export function isReleaseMetaPackageDiff(
   return { ok: true, version: headObj.version };
 }
 
-function parseNullDelimitedNameStatus(raw: string): { status: string; path: string }[] | null {
-  const tokens = raw.split('\0');
-  if (tokens.length > 0 && tokens[tokens.length - 1] === '') tokens.pop();
-  if (tokens.length === 0 || tokens.length % 2 !== 0) return null;
-  const entries: { status: string; path: string }[] = [];
+type Change = { status: string; path: string };
+
+function parseNullDelimitedNameStatus(raw: string): Change[] | null {
+  if (!raw.endsWith('\0')) return null;
+  const tokens = raw.slice(0, -1).split('\0');
+  if (tokens.length % 2 !== 0) return null;
+  const entries: Change[] = [];
   for (let i = 0; i < tokens.length; i += 2) {
     entries.push({ status: tokens[i]!, path: tokens[i + 1]! });
   }
   return entries;
 }
 
+function regularDocs(cwd: string, tree: string, paths: string[], runGit: GitRunner): boolean {
+  if (!paths.length) return true;
+  const raw = runGit(cwd, '--literal-pathspecs', 'ls-tree', '-z', tree, '--', ...paths);
+  const expected = new Set(paths);
+  for (const line of raw.split('\0')) {
+    if (!line) continue;
+    if (!line.startsWith('100644 blob ') || !expected.delete(line.slice(line.indexOf('\t') + 1)))
+      return false;
+  }
+  return expected.size === 0;
+}
+
 function verifyReleaseMetaChanges(
   cwd: string,
   baseSha: string,
   runGit: GitRunner,
+  entries: Change[],
 ): { ok: true; reason: string } | { ok: false; reason: string } {
-  const raw = runGit(cwd, 'diff', '--name-status', '--no-renames', '-z', baseSha, 'HEAD');
-  const entries = parseNullDelimitedNameStatus(raw);
-  if (!entries || entries.length === 0) {
-    return { ok: false, reason: 'no changed files detected for release-meta check' };
-  }
   for (const entry of entries) {
     if (entry.status !== 'M') {
       return {
@@ -225,14 +242,35 @@ export function classifyCiScope(options: {
     return { scope: 'full', reason: 'checkout HEAD does not match pull request merge commit' };
   }
 
-  if (baseRef === 'main' && headRef === releaseVersionBranch) {
-    const check = verifyReleaseMetaChanges(cwd, baseSha, runGit);
-    return check.ok
-      ? { scope: 'release-meta', reason: check.reason }
-      : { scope: 'full', reason: `fallback to full: ${check.reason}` };
-  }
+  try {
+    const raw = runGit(cwd, 'diff', '--name-status', '--no-renames', '-z', baseSha, 'HEAD');
+    const entries = parseNullDelimitedNameStatus(raw);
+    if (!entries) return { scope: 'full', reason: 'empty or invalid diff' };
 
-  return { scope: 'full', reason: `standard pull request (${headRef} -> ${baseRef})` };
+    let reason = 'changes outside the documentation allowlist';
+    if (baseRef === 'main' && headRef === releaseVersionBranch) {
+      const check = verifyReleaseMetaChanges(cwd, baseSha, runGit, entries);
+      if (check.ok) return { scope: 'release-meta', reason: check.reason };
+      reason = `fallback to full: ${check.reason}`;
+    }
+
+    const before: string[] = [];
+    const after: string[] = [];
+    for (const { status, path } of entries) {
+      if (
+        !['A', 'M', 'D'].includes(status) ||
+        !(docsFiles.has(path) || /^docs\/(?:[^/]+\/)*[^/]+\.md$/.test(path))
+      )
+        return { scope: 'full', reason };
+      if (status !== 'A') before.push(path);
+      if (status !== 'D') after.push(path);
+    }
+    if (!regularDocs(cwd, baseSha, before, runGit) || !regularDocs(cwd, 'HEAD', after, runGit))
+      return { scope: 'full', reason: 'unexpected documentation file mode or path' };
+    return { scope: 'docs-only', reason: 'only regular documentation files changed' };
+  } catch {
+    return { scope: 'full', reason: 'unable to inspect changed files' };
+  }
 }
 
 async function main(): Promise<void> {

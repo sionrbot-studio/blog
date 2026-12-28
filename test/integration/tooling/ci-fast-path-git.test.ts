@@ -1,5 +1,13 @@
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  symlinkSync,
+  unlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, describe, expect, test } from 'vite-plus/test';
@@ -170,20 +178,54 @@ describe('classifyCiScope git integration', () => {
     }
   });
 
-  test('requires full CI for regular feature PRs on main', () => {
-    const repo = makeRepo();
-    repo.git('checkout', '-b', 'feat/demo');
-    repo.put('CHANGELOG.md', '# Changelog\n\n- note\n');
-    const headSha = repo.commit('feat: demo');
-    makePrMergeCommit(repo, repo.base, headSha);
+  function docsScope(repo: ReturnType<typeof makeRepo>, base = repo.base) {
+    const head = repo.commit('docs: update');
+    makePrMergeCommit(repo, base, head);
+    return classifyCiScope({
+      cwd: repo.cwd,
+      repository: REPO,
+      eventName: 'pull_request',
+      event: prEvent('main', base, 'docs', head),
+    }).scope;
+  }
 
-    expect(
-      classifyCiScope({
-        cwd: repo.cwd,
-        repository: REPO,
-        eventName: 'pull_request',
-        event: prEvent('main', repo.base, 'feat/demo', headSha),
-      }).scope,
-    ).toBe('full');
+  test('accepts regular documentation additions, updates and deletions', () => {
+    const repo = makeRepo();
+    for (const file of [
+      'README.md',
+      'AGENTS.md',
+      'LICENSE',
+      'THIRD-PARTY-NOTICES.md',
+      'docs/one.md',
+      'docs/a/new\nline.md',
+    ])
+      repo.put(file, 'docs');
+    repo.put('CHANGELOG.md', 'new');
+    expect(docsScope(repo)).toBe('docs-only');
+    const base = repo.git('rev-parse', 'HEAD');
+    repo.git('rm', 'README.md');
+    expect(docsScope(repo, base)).toBe('docs-only');
+  });
+
+  test('checks both sides of renames and mixed diffs', () => {
+    const repo = makeRepo();
+    repo.git('mv', 'src/index.ts', 'README.md');
+    repo.put('CHANGELOG.md', 'new');
+    expect(docsScope(repo)).toBe('full');
+  });
+
+  test.each(['symlink', 'executable'])('rejects a %s in either tree', (mode) => {
+    const repo = makeRepo();
+    const path = join(repo.cwd, 'README.md');
+    if (mode === 'symlink') symlinkSync('package.json', path);
+    else {
+      repo.put('README.md', 'docs');
+      chmodSync(path, 0o755);
+    }
+    expect(docsScope(repo)).toBe('full');
+    const base = repo.git('rev-parse', 'HEAD');
+    if (mode === 'symlink') unlinkSync(path);
+    else chmodSync(path, 0o644);
+    expect(docsScope(repo, base)).toBe('full');
   });
 });

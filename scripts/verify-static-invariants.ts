@@ -303,7 +303,13 @@ function checkGate(jobs: z.infer<typeof workflowSchema>['jobs']): string[] {
   if (!gate) return ['Missing ci_gate'];
   const needs = new Set([gate.needs ?? []].flat());
   const errors: string[] = [];
-  for (const name of ['stage_preflight', 'verify_contracts', 'verify_e2e', 'verify_lighthouse']) {
+  for (const name of [
+    'stage_preflight',
+    'verify_contracts',
+    'verify_e2e',
+    'verify_lighthouse',
+    'verify_preview',
+  ]) {
     if (!jobs[name] || !needs.has(name)) errors.push(`ci_gate must require ${name}`);
   }
   if (
@@ -311,12 +317,17 @@ function checkGate(jobs: z.infer<typeof workflowSchema>['jobs']): string[] {
     gate['continue-on-error'] ||
     !gate.steps.some(
       (step) =>
-        step.run &&
+        step.uses?.startsWith('actions/checkout@') && step.with['persist-credentials'] === false,
+    ) ||
+    !gate.steps.some(
+      (step) =>
+        step.run?.trim() === 'node scripts/ci-gate.mjs' &&
         step.if === undefined &&
         !step['continue-on-error'] &&
         step.env.JOB_RESULTS === '${{ toJSON(needs) }}' &&
         step.env.CI_SCOPE === '${{ needs.stage_preflight.outputs.scope }}' &&
-        step.env.EVENT_NAME === '${{ github.event_name }}',
+        step.env.EVENT_NAME === '${{ github.event_name }}' &&
+        step.env.PREVIEW_EXPECTED === jobs.verify_preview?.if,
     )
   )
     errors.push('ci_gate must evaluate all required results even after failures');
