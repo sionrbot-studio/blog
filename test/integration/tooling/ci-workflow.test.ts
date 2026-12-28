@@ -4,19 +4,17 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test } from 'vite-plus/test';
 import { parse } from 'yaml';
-import { releaseVersionBranch } from '../../../scripts/ci-fast-path.ts';
 
 const { on, jobs } = parse(readFileSync('.github/workflows/ci.yml', 'utf8'));
 const gate = jobs.ci_gate.steps.find(
   (step: { run?: string }) => step.run === 'node scripts/ci-gate.mjs',
 );
 
-test('the gate and preview use the same full, same-repo, non-release PR condition', () => {
+test('the gate and preview use the same full, same-repo PR condition', () => {
   expect(gate.env.PREVIEW_EXPECTED).toBe(jobs.verify_preview.if);
   expect(jobs.verify_preview.if.replace(/\s+/g, ' ')).toBe(
     "${{ needs.stage_preflight.outputs.scope == 'full' && github.event_name == 'pull_request' && " +
-      'github.event.pull_request.head.repo.full_name == github.repository && ' +
-      `!(github.base_ref == 'main' && github.head_ref == '${releaseVersionBranch}') }}`,
+      'github.event.pull_request.head.repo.full_name == github.repository }}',
   );
 });
 
@@ -61,8 +59,6 @@ test.each([
   ['docs', 'pull_request', 'docs-only', 'false'],
   ['fork', 'pull_request', 'full', 'false'],
   ['manual', 'workflow_dispatch', 'full', 'false'],
-  ['release', 'pull_request', 'release-meta', 'false'],
-  ['release fallback', 'pull_request', 'full', 'false'],
 ])('gate checks the expected jobs for %s', (_, event, scope, preview) => {
   const result = scope === 'full' ? 'success' : 'skipped';
   const expected = {
@@ -88,7 +84,6 @@ test('gate rejects invalid scopes, events and incomplete results', () => {
   for (const [scope, event, preview] of [
     ['other', 'pull_request', 'true'],
     ['docs-only', 'workflow_dispatch', 'false'],
-    ['release-meta', 'workflow_dispatch', 'false'],
     ['full', 'pull_request', ''],
   ] as const)
     expect(runGate(scope, event, preview, success).status).toBe(1);

@@ -352,6 +352,9 @@ describe('content Git commands', () => {
       '-m',
       'fixture',
     );
+    expect(runContent(dir, 'publish', '--dry-run').stdout).toContain(
+      '-f code_ref=main -f content_ref=<pushed-sha>',
+    );
     const worktree = join(makeTempDir(), 'detached');
     git('worktree', 'add', '--detach', worktree);
     expect(runContent(worktree, 'status').stdout).toContain('Clean');

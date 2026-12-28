@@ -59,7 +59,6 @@ const nonBrowserPrefixes = [
   'test/E2E/README.md',
   'AGENTS.md',
   'THIRD-PARTY-NOTICES.md',
-  'CHANGELOG.md',
   'docs/',
   '.agents/',
   'test/unit/',

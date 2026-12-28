@@ -10,7 +10,7 @@ const {
 } = process.env;
 const jobs = JSON.parse(JOB_RESULTS);
 const failures = [];
-const fast = scope === 'docs-only' || scope === 'release-meta';
+const fast = scope === 'docs-only';
 if (!fast && scope !== 'full') failures.push(`Invalid scope: ${scope}`);
 if (!['pull_request', 'workflow_dispatch'].includes(event) || (fast && event !== 'pull_request'))
   failures.push(`Invalid event for ${scope}: ${event}`);

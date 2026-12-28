@@ -15,16 +15,14 @@ on:
 permissions:
   contents: read
 
-# Shared with deploy-site.yml so rollbacks and deployments never race.
-concurrency:
-  group: release-production
-  cancel-in-progress: false
-
 env:
   CF_SEND_TELEMETRY: 'false'
 
 jobs:
   rollback:
+    concurrency:
+      group: release-production
+      cancel-in-progress: false
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     environment:
