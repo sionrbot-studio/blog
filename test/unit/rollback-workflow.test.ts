@@ -1,9 +1,13 @@
-import { readFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, test, vi } from 'vite-plus/test';
 import {
   buildDeploymentsVersionsArg,
   executeRollback,
   isUuid,
+  parseActiveDeploymentVersion,
   parseRollbackArgs,
   parseVersionsList,
   resolveWorkerVersionId,
@@ -33,26 +37,12 @@ describe('rollback.yml workflow contract', () => {
     expect(rollbackWorkflow).toContain(`uses: ${SETUP_VP_REF}`);
   });
 
-  test('attempts instant Workers version rollback, falls back to verified stable tag rebuild, and verifies headers', () => {
+  test('promotes only existing versions and records the reason without requiring a manifest', () => {
     expect(rollbackWorkflow).toContain('node scripts/rollback-workers.ts');
     expect(rollbackWorkflow).toContain('--worker sionrbot-blog');
     expect(rollbackWorkflow).toContain('--version-ref "$VERSION_REF"');
-    expect(rollbackWorkflow).toContain('--reason "$REASON"');
-
-    expect(rollbackWorkflow).toContain("if: ${{ steps.rollback.outputs.mode == 'rebuild' }}");
-    expect(rollbackWorkflow).toContain(
-      'git rev-parse --verify "refs/tags/${VERSION_REF}^{commit}"',
-    );
-    expect(rollbackWorkflow).toContain(
-      'gh release view "$VERSION_REF" --json tagName,isDraft,isPrerelease',
-    );
-    expect(rollbackWorkflow).toContain('ref: refs/tags/${{ inputs.version_ref }}');
-    expect(rollbackWorkflow).toContain('vp run --no-cache build');
-    expect(rollbackWorkflow).toContain('node scripts/check-production-output.ts dist "$SITE_URL"');
-    expect(rollbackWorkflow).toContain('vp exec cf deploy ./dist --dry-run');
-    expect(rollbackWorkflow).toContain('--tag "rollback-${VERSION_REF}"');
-    expect(rollbackWorkflow).toContain('--message "rollback to ${VERSION_REF}: ${REASON}"');
-
+    expect(rollbackWorkflow).not.toMatch(/content_ref|--reason|--expect-|cf deploy|vp run .*build/);
+    expect(rollbackWorkflow).toContain('Reason: ${REASON}');
     expect(rollbackWorkflow).toContain(
       'run: node scripts/smoke-site.ts --check-headers https://sionrbot.xyz/',
     );
@@ -74,41 +64,52 @@ describe('rollback-workers.ts helpers', () => {
   });
 
   test('parseRollbackArgs validates required flags and rejects unsafe or missing values', () => {
-    expect(
-      parseRollbackArgs([
-        '--worker',
-        'sionrbot-blog',
-        '--version-ref',
-        'v1.12.0',
-        '--reason',
-        'Broken search index',
-      ]),
-    ).toEqual({
+    const args = ['--worker', 'sionrbot-blog'];
+    expect(parseRollbackArgs([...args, '--version-ref', uuidA])).toEqual({
       worker: 'sionrbot-blog',
-      versionRef: 'v1.12.0',
-      reason: 'Broken search index',
+      versionRef: uuidA,
     });
+    expect(() => parseRollbackArgs(['--worker', '', '--version-ref', uuidA])).toThrow(
+      'Invalid --worker',
+    );
+    expect(() => parseRollbackArgs([...args, '--version-ref', '../bad'])).toThrow(
+      'Invalid --version-ref',
+    );
+    expect(() => parseRollbackArgs([...args, '--version-ref', uuidA, '--reason', 'bad'])).toThrow();
+    expect(() =>
+      parseRollbackArgs([...args, '--capture-previous', '--version-ref', uuidA]),
+    ).toThrow();
+  });
 
+  test('captures only the first active deployment with one UUID serving all traffic', () => {
+    const active = { version_id: uuidA, percentage: 100 };
+    const history = [{ versions: [active] }, { versions: [{ ...active, version_id: uuidB }] }];
+    for (const payload of [
+      history,
+      { deployments: history },
+      { result: { deployments: history } },
+    ]) {
+      expect(parseActiveDeploymentVersion(JSON.stringify(payload))).toEqual({
+        status: 'captured',
+        versionId: uuidA,
+      });
+    }
+    expect(parseActiveDeploymentVersion('[]')).toEqual({ status: 'empty history' });
+    expect(parseActiveDeploymentVersion('invalid')).toEqual({ status: 'unexpected response' });
+    for (const versions of [
+      [],
+      [null],
+      [{ ...active, version_id: 'bad' }],
+      [{ ...active, percentage: 99 }],
+      [{ ...active, percentage: '100' }],
+    ]) {
+      expect(parseActiveDeploymentVersion(JSON.stringify([{ versions }, ...history]))).toEqual({
+        status: 'unexpected response',
+      });
+    }
     expect(
-      parseRollbackArgs([
-        '--worker',
-        'sionrbot-blog',
-        '--version-ref',
-        uuidA,
-        '--reason',
-        'Emergency rollback',
-      ]).versionRef,
-    ).toBe(uuidA);
-
-    expect(() =>
-      parseRollbackArgs(['--worker', '', '--version-ref', 'v1.12.0', '--reason', 'bad']),
-    ).toThrow('Invalid --worker');
-    expect(() =>
-      parseRollbackArgs(['--worker', 'sionrbot-blog', '--version-ref', '../bad', '--reason', 'x']),
-    ).toThrow('Invalid --version-ref');
-    expect(() =>
-      parseRollbackArgs(['--worker', 'sionrbot-blog', '--version-ref', 'v1.12.0', '--reason', ' ']),
-    ).toThrow('non-empty --reason');
+      parseActiveDeploymentVersion(JSON.stringify([{ versions: [active, active] }, ...history])),
+    ).toEqual({ status: 'split traffic' });
   });
 
   test('parseVersionsList handles array and wrapped API payloads', () => {
@@ -149,36 +150,75 @@ describe('rollback-workers.ts helpers', () => {
     expect(() => buildDeploymentsVersionsArg('v1.12.0')).toThrow('Expected a Worker version UUID');
   });
 
-  test('executeRollback promotes UUID directly, resolves tags, or falls back to rebuild mode', () => {
-    const listVersions = vi.fn<RollbackRunner['listVersions']>(() => [
-      { id: uuidB, created_on: '2026-12-10T00:00:00Z', annotations: { 'workers/tag': 'v1.12.0' } },
-    ]);
+  test('UUIDs skip lookup and tags stop at a short page', () => {
+    const listVersions = vi.fn<RollbackRunner['listVersions']>((_, page, size) =>
+      page === 1
+        ? Array(size).fill({})
+        : [{ id: uuidB, annotations: { 'workers/tag': 'site-tag' } }],
+    );
     const deployVersion = vi.fn<RollbackRunner['deployVersion']>();
-    const runner: RollbackRunner = { listVersions, deployVersion };
-
-    const direct = executeRollback(
-      { worker: 'sionrbot-blog', versionRef: uuidA, reason: 'Direct UUID' },
-      runner,
-    );
-    expect(direct).toEqual({ mode: 'instant', versionId: uuidA });
+    const runner = { listVersions, deployVersion };
+    const worker = 'sionrbot-blog';
+    executeRollback({ worker, versionRef: uuidA }, runner);
     expect(listVersions).not.toHaveBeenCalled();
-    expect(deployVersion).toHaveBeenCalledWith('sionrbot-blog', uuidA);
-
-    deployVersion.mockClear();
-    const byTag = executeRollback(
-      { worker: 'sionrbot-blog', versionRef: 'v1.12.0', reason: 'Known tag' },
-      runner,
-    );
-    expect(byTag).toEqual({ mode: 'instant', versionId: uuidB });
-    expect(listVersions).toHaveBeenCalledWith('sionrbot-blog');
-    expect(deployVersion).toHaveBeenCalledWith('sionrbot-blog', uuidB);
-
-    deployVersion.mockClear();
-    const missing = executeRollback(
-      { worker: 'sionrbot-blog', versionRef: 'v1.0.0', reason: 'Expired version' },
-      runner,
-    );
-    expect(missing).toEqual({ mode: 'rebuild', versionId: null });
-    expect(deployVersion).not.toHaveBeenCalled();
+    expect(deployVersion).toHaveBeenCalledWith(worker, uuidA);
+    executeRollback({ worker, versionRef: 'site-tag' }, runner);
+    expect(listVersions).toHaveBeenCalledTimes(2);
+    expect(deployVersion).toHaveBeenCalledWith(worker, uuidB);
   });
+
+  test.each([100, 101])('bounds tag resolution at 100 versions for a match at %i', (position) => {
+    const deployVersion = vi.fn();
+    let requested = 0;
+    const runner: RollbackRunner = {
+      listVersions(_, page, size) {
+        requested += size;
+        if (requested > 100) throw new Error('Exceeded window');
+        return Array.from({ length: size }, (_, i) =>
+          (page - 1) * size + i + 1 === position
+            ? { id: uuidA, annotations: { 'workers/tag': 'site-tag' } }
+            : {},
+        );
+      },
+      deployVersion,
+    };
+    const rollback = () => executeRollback({ worker: 'worker', versionRef: 'site-tag' }, runner);
+    if (position === 100) expect(rollback()).toBe(uuidA);
+    else {
+      expect(rollback).toThrow(/deploy-site.yml.*code_ref.*content_ref/);
+      expect(deployVersion).not.toHaveBeenCalled();
+    }
+    expect(requested).toBe(100);
+  });
+});
+
+test('CLI fails on an empty tag history and reports the active deployment separately', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'rollback-'));
+  try {
+    const id = '11111111-2222-3333-4444-555555555555';
+    writeFileSync(
+      join(dir, 'vp'),
+      `#!/bin/sh
+case "$*" in
+  "exec cf workers versions list --worker blog --page 1 --per-page "*) echo '[]' ;;
+  "exec cf workers deployments list --worker blog --per-page 1") echo '{"deployments":[{"versions":[{"version_id":"${id}","percentage":100}]}]}' ;;
+  *) exit 2 ;;
+esac
+`,
+      { mode: 0o755 },
+    );
+    const output = join(dir, 'output');
+    const run = (...args: string[]) =>
+      spawnSync(process.execPath, ['scripts/rollback-workers.ts', '--worker', 'blog', ...args], {
+        encoding: 'utf8',
+        env: { ...process.env, PATH: `${dir}:${process.env.PATH}`, GITHUB_OUTPUT: output },
+      });
+    const missing = run('--version-ref', 'site-missing');
+    expect(missing.status).toBe(1);
+    expect(missing.stderr).toMatch(/deploy-site.yml.*code_ref.*content_ref/);
+    expect(run('--capture-previous').status).toBe(0);
+    expect(readFileSync(output, 'utf8')).toContain(`previous_version_id=${id}\n`);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

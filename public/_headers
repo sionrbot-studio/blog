@@ -11,3 +11,10 @@
 
 /pagefind/*
   Cache-Control: public, max-age=3600
+
+/.well-known/deploy.json
+  Cache-Control: no-store
+
+/pagefind/pagefind-entry.json
+  ! Cache-Control
+  Cache-Control: no-store

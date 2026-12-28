@@ -17,16 +17,10 @@ export interface WorkerVersion {
 export interface RollbackOptions {
   worker: string;
   versionRef: string;
-  reason: string;
-}
-
-export interface RollbackResult {
-  mode: 'instant' | 'rebuild';
-  versionId: string | null;
 }
 
 export interface RollbackRunner {
-  listVersions(worker: string): WorkerVersion[];
+  listVersions(worker: string, page: number, perPage: number): WorkerVersion[];
   deployVersion(worker: string, versionId: string): void;
 }
 
@@ -38,21 +32,27 @@ export function isUuid(ref: string): boolean {
   return UUID_PATTERN.test(ref.trim());
 }
 
-export function parseRollbackArgs(argv: readonly string[]): RollbackOptions {
+export function parseRollbackArgs(
+  argv: readonly string[],
+): RollbackOptions | { worker: string; capturePrevious: true } {
   const { values } = parseArgs({
     args: [...argv],
     allowPositionals: false,
     options: {
       worker: { type: 'string' },
       'version-ref': { type: 'string' },
-      reason: { type: 'string' },
+      'capture-previous': { type: 'boolean' },
     },
   });
   const worker = values.worker?.trim() ?? '';
   const versionRef = values['version-ref']?.trim() ?? '';
-  const reason = values.reason?.trim() ?? '';
   if (!worker || !WORKER_NAME_PATTERN.test(worker)) {
     throw new Error(`Invalid --worker name: ${JSON.stringify(worker)}`);
+  }
+  if (values['capture-previous']) {
+    if (values['version-ref'] !== undefined)
+      throw new Error('Choose either --version-ref or --capture-previous');
+    return { worker, capturePrevious: true };
   }
   if (
     !versionRef ||
@@ -61,10 +61,51 @@ export function parseRollbackArgs(argv: readonly string[]): RollbackOptions {
   ) {
     throw new Error(`Invalid --version-ref: ${JSON.stringify(versionRef)}`);
   }
-  if (!reason) {
-    throw new Error('Rollback requires a non-empty --reason');
+  return { worker, versionRef };
+}
+
+type ActiveDeployment =
+  | { status: 'captured'; versionId: string }
+  | {
+      status:
+        | 'empty history'
+        | 'split traffic'
+        | 'unexpected response'
+        | 'deployment lookup failed';
+    };
+
+export function parseActiveDeploymentVersion(stdout: string): ActiveDeployment {
+  const unexpected = { status: 'unexpected response' } as const;
+  try {
+    const parsed = JSON.parse(stdout);
+    const result = parsed?.result ?? parsed;
+    const deployments = Array.isArray(result) ? result : result?.deployments;
+    if (!Array.isArray(deployments)) return unexpected;
+    if (!deployments.length) return { status: 'empty history' };
+    const versions = deployments[0]?.versions;
+    if (!Array.isArray(versions) || !versions.length) return unexpected;
+    if (versions.length > 1) return { status: 'split traffic' };
+    const version = versions[0];
+    if (
+      version?.percentage !== 100 ||
+      typeof version.version_id !== 'string' ||
+      !UUID_PATTERN.test(version.version_id)
+    )
+      return unexpected;
+    return { status: 'captured', versionId: version.version_id };
+  } catch {
+    return unexpected;
   }
-  return { worker, versionRef, reason };
+}
+
+export function capturePreviousVersion(worker: string): ActiveDeployment {
+  try {
+    return parseActiveDeploymentVersion(
+      runCf(['workers', 'deployments', 'list', '--worker', worker, '--per-page', '1']),
+    );
+  } catch {
+    return { status: 'deployment lookup failed' };
+  }
 }
 
 export function parseVersionsList(stdout: string): WorkerVersion[] {
@@ -144,17 +185,29 @@ export function buildDeploymentsVersionsArg(versionId: string): string {
   return JSON.stringify([{ version_id: versionId, percentage: 100 }]);
 }
 
-export function executeRollback(options: RollbackOptions, runner: RollbackRunner): RollbackResult {
-  const versionId = isUuid(options.versionRef)
-    ? options.versionRef
-    : resolveWorkerVersionId(runner.listVersions(options.worker), options.versionRef);
+const VERSION_LIMIT = 100;
+const PAGE_SIZE = 20;
 
-  if (!versionId) {
-    return { mode: 'rebuild', versionId: null };
+export function executeRollback(
+  { worker, versionRef }: RollbackOptions,
+  runner: RollbackRunner,
+): string {
+  const versions: WorkerVersion[] = [];
+  if (!isUuid(versionRef)) {
+    for (let page = 1; versions.length < VERSION_LIMIT; page++) {
+      const batch = runner.listVersions(worker, page, PAGE_SIZE);
+      versions.push(...batch.slice(0, VERSION_LIMIT - versions.length));
+      if (batch.length < PAGE_SIZE) break;
+    }
   }
-
-  runner.deployVersion(options.worker, versionId);
-  return { mode: 'instant', versionId };
+  const versionId = resolveWorkerVersionId(versions, versionRef);
+  if (!versionId) {
+    throw new Error(
+      `Tag ${versionRef} not found in the latest ${VERSION_LIMIT} Worker versions. Run deploy-site.yml with explicit code_ref and content_ref to rebuild.`,
+    );
+  }
+  runner.deployVersion(worker, versionId);
+  return versionId;
 }
 
 function runCf(args: readonly string[]): string {
@@ -168,15 +221,17 @@ function runCf(args: readonly string[]): string {
 
 function createCfRunner(): RollbackRunner {
   return {
-    listVersions(worker: string): WorkerVersion[] {
+    listVersions(worker: string, page: number, perPage: number): WorkerVersion[] {
       const stdout = runCf([
         'workers',
         'versions',
         'list',
         '--worker',
         worker,
+        '--page',
+        String(page),
         '--per-page',
-        '100',
+        String(perPage),
       ]);
       return parseVersionsList(stdout);
     },
@@ -196,27 +251,23 @@ function createCfRunner(): RollbackRunner {
   };
 }
 
-function writeGithubOutput(result: RollbackResult): void {
-  const outputPath = process.env.GITHUB_OUTPUT;
-  if (!outputPath) return;
-  appendFileSync(outputPath, `mode=${result.mode}\nversion_id=${result.versionId ?? ''}\n`, 'utf8');
-}
-
 function main(): void {
   const options = parseRollbackArgs(process.argv.slice(2));
-  const result = executeRollback(options, createCfRunner());
-  writeGithubOutput(result);
-
-  if (result.mode === 'instant') {
-    console.log(
-      `Rolled back worker ${options.worker} to version ${result.versionId} (ref=${options.versionRef}, reason=${options.reason})`,
-    );
+  const output = process.env.GITHUB_OUTPUT;
+  if ('capturePrevious' in options) {
+    const previous = capturePreviousVersion(options.worker);
+    const id = previous.status === 'captured' ? previous.versionId : '';
+    if (output)
+      appendFileSync(
+        output,
+        `previous_version_id=${id}\nprevious_version_status=${previous.status}\n`,
+      );
+    console.log(`Previous Worker version: ${id || previous.status}`);
     return;
   }
-
-  console.log(
-    `Worker version tag ${options.versionRef} was not found in ${options.worker} version history; falling back to rebuild mode.`,
-  );
+  const versionId = executeRollback(options, createCfRunner());
+  if (output) appendFileSync(output, `version_id=${versionId}\n`);
+  console.log(`Rolled back worker ${options.worker} to version ${versionId}`);
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
