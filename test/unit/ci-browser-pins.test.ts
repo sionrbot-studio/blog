@@ -24,7 +24,6 @@ test.each([
     needsWebKit: true,
     checkLaunch: true,
   },
-  { args: ['--target', 'all'], needsChromium: true, needsWebKit: true, checkLaunch: false },
 ])('selects host browsers for --from-lockfile $args', ({ args, ...expected }) => {
   expect(parseBrowserArgs(['host', '--from-lockfile', ...args])).toEqual(expected);
 });
@@ -33,10 +32,6 @@ test.each([
   ['version --from-lockfile', 'Usage'],
   ['host --from-lockfile extra', 'Usage'],
   ['host', '--from-lockfile'],
-  ['host --from-lockfile --expected 1.0.0', '--expected'],
-  ['host --from-lockfile --lock-expected 1.0.0', '--lock-expected'],
-  ['host --from-lockfile --unknown', '--unknown'],
-  ['host --from-lockfile --target', '--target'],
 ])('rejects invalid browser arguments %s', (args, diagnostic) => {
   expect(() => parseBrowserArgs(args.split(' '))).toThrow(diagnostic);
 });

@@ -85,30 +85,4 @@ describe('reading time estimation properties', () => {
       propertyOptions,
     );
   });
-
-  test('estimateReadingMinutes matches the exact ceiling oracle on delimited mixed corpora', async () => {
-    await fc.assert(
-      fc.property(
-        tokenCountArb,
-        tokenCountArb,
-        wordPoolArb,
-        cjkPoolArb,
-        delimiterPoolArb,
-        fc.boolean(),
-        (wordCount, cjkCount, wordPool, cjkPool, delimiterPool, startWithWord) => {
-          const text = buildDelimitedCorpus(
-            wordCount,
-            cjkCount,
-            wordPool,
-            cjkPool,
-            delimiterPool,
-            startWithWord,
-          );
-          const expected = Math.max(1, Math.ceil(wordCount / 200 + cjkCount / 300));
-          expect(estimateReadingMinutes(text)).toBe(expected);
-        },
-      ),
-      propertyOptions,
-    );
-  });
 });

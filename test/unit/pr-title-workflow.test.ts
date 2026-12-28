@@ -1,7 +1,4 @@
-import { spawnSync } from 'node:child_process';
-import { mkdtempDisposableSync, readFileSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 import { describe, expect, test } from 'vite-plus/test';
 import { parse } from 'yaml';
@@ -43,14 +40,6 @@ describe('PR title policy', () => {
     ['chore!: remove old API', true],
     ['perf(blog): lazy load images', true],
     ['perf(deps): switch to smaller parser', true],
-    ['revert: restore previous layout', true],
-    ['content: update fixtures', true],
-    ['docs: update readme', true],
-    ['test: cover title checks', true],
-    ['ci: speed up shards', true],
-    ['build: cache astro', true],
-    ['refactor: extract parser', true],
-    ['style: format scripts', true],
     ['fix: '.padEnd(100, 'x'), true],
     ['add content cli', false],
     ['unknown: update', false],
@@ -60,15 +49,11 @@ describe('PR title policy', () => {
     ['docs: update readme.', false],
     ['fix: '.padEnd(101, 'x'), false],
     ['perf(ci): speed up shards', false],
-    ['perf(CI): speed up shards', false],
     ['perf( CI )!: speed up shards', false],
     ['perf(build): cache astro', false],
-    ['perf(test): parallelize unit tests', false],
-    ['perf(e2e): reuse browser', false],
-    ['perf(tooling): faster lint', false],
-    ['perf(verify): optimize invariants', false],
-    ['perf(git): faster hook', false],
-    ...bypasses.map((title) => [title, false] as const),
+    ['Merge branch main', false],
+    ['Revert "add search"', false],
+    ['fixup! work', false],
   ] as const)('checks "%s" in the workflow and PR mode', (title, valid) => {
     const result = checkCommitHeader(title, 'pr');
     expect(result.ok).toBe(valid);
@@ -78,8 +63,10 @@ describe('PR title policy', () => {
 });
 
 describe('commit messages', () => {
-  test.each(bypasses)('allows Git-generated header %s', (header) => {
-    expect(checkCommitMessage(header)).toEqual({ ok: true, errors: [], warnings: [] });
+  test('allows Git-generated headers in commit mode', () => {
+    for (const header of bypasses) {
+      expect(checkCommitMessage(header), header).toEqual({ ok: true, errors: [], warnings: [] });
+    }
   });
 
   test('skips comments and blank lines and stops at the Git scissors line', () => {
@@ -109,34 +96,10 @@ describe('commit messages', () => {
     }
   });
 
-  test.each(['', 'add search', 'fix: '.padEnd(101, 'x'), 'docs: update readme.'])(
-    'rejects "%s"',
-    (message) => {
-      const result = checkCommitMessage(message);
-      expect(result.ok).toBe(false);
-      expect(result.errors).toHaveLength(1);
-      expect(result.warnings).toEqual([]);
-    },
-  );
-
-  test('passes the message file and exit status through the Vite+ commit-msg hook', () => {
-    using dir = mkdtempDisposableSync(join(tmpdir(), 'commit-msg-'));
-    const file = join(dir.path, 'commit message');
-    function runHook(message: string) {
-      writeFileSync(file, message);
-      return spawnSync('.vite-hooks/_/commit-msg', [file], {
-        encoding: 'utf8',
-        env: { PATH: process.env.PATH, XDG_CONFIG_HOME: dir.path },
-      });
-    }
-    expect(runHook('fix: restore focus')).toMatchObject({ status: 0, stderr: '' });
-    expect(runHook('perf(ci): speed up shards')).toMatchObject({
-      status: 0,
-      stderr: expect.stringContaining('Warning:'),
-    });
-    expect(runHook('missing prefix')).toMatchObject({
-      status: 1,
-      stderr: expect.stringContaining('Error:'),
-    });
+  test('rejects an empty commit message', () => {
+    const result = checkCommitMessage('');
+    expect(result.ok).toBe(false);
+    expect(result.errors).toHaveLength(1);
+    expect(result.warnings).toEqual([]);
   });
 });

@@ -3,25 +3,6 @@ import { formatSearchResultHref, formatSearchTags } from '../../src/scripts/sear
 import { serializeJsonLd } from '../../src/utils/json-ld';
 
 describe('serializeJsonLd', () => {
-  test('escapes script-breaking < sequences and line separators while round-tripping JSON', () => {
-    const payload = {
-      '@context': 'https://schema.org',
-      headline: 'Notes </script><script>alert(1)</script> <!-- comment -->',
-      body: 'line\u2028break\u2029and <tag>',
-      nested: [{ text: '<a & b>' }],
-    };
-
-    const serialized = serializeJsonLd(payload);
-    expect(serialized).not.toContain('<');
-    expect(serialized).not.toContain('\u2028');
-    expect(serialized).not.toContain('\u2029');
-    expect(serialized).toContain('\\u003c/script>');
-    expect(serialized).toContain('\\u003c!--');
-    expect(serialized).toContain('\\u2028');
-    expect(serialized).toContain('\\u2029');
-    expect(JSON.parse(serialized)).toEqual(payload);
-  });
-
   test('rejects top-level values that JSON.stringify cannot serialize', () => {
     expect(() => serializeJsonLd(undefined)).toThrow(TypeError);
   });

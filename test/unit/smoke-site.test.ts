@@ -62,7 +62,13 @@ function healthy(path: string, response: ServerResponse) {
   }
 }
 
-const quick = { timeoutMs: 120, requestTimeoutMs: 40, retryDelayMs: 10 };
+const singleAttempt = {
+  timeoutMs: 2_000,
+  requestTimeoutMs: 2_000,
+  retryDelayMs: 1,
+  maxAttempts: 1,
+};
+const deadlineBound = { timeoutMs: 120, requestTimeoutMs: 40, retryDelayMs: 10 };
 // Successful requests need scheduling headroom when the full suite runs in parallel.
 const successful = { timeoutMs: 2_000, requestTimeoutMs: 2_000, retryDelayMs: 10 };
 
@@ -114,7 +120,7 @@ describe('deployment GET smoke', () => {
       if (path.endsWith('.js')) response.writeHead(200, { 'Content-Type': contentType }).end(body);
       else healthy(path, response);
     });
-    await expect(smokeSite(url, quick)).rejects.toThrow('pagefind/pagefind.js');
+    await expect(smokeSite(url, singleAttempt)).rejects.toThrow('pagefind/pagefind.js');
   });
 
   test.each([200, 302])('rejects a missing route returning %s', async (status) => {
@@ -123,7 +129,7 @@ describe('deployment GET smoke', () => {
         response.writeHead(status, { Location: '/' }).end('fallback');
       else healthy(path, response);
     });
-    await expect(smokeSite(url, quick)).rejects.toThrow(`expected 404, got ${status}`);
+    await expect(smokeSite(url, singleAttempt)).rejects.toThrow(`expected 404, got ${status}`);
   });
 
   test('bounds stalled response bodies and all retries by one deadline', async () => {
@@ -134,7 +140,7 @@ describe('deployment GET smoke', () => {
       response.write('<html>');
     });
     const started = performance.now();
-    await expect(smokeSite(url, quick)).rejects.toThrow('GET smoke failed');
+    await expect(smokeSite(url, deadlineBound)).rejects.toThrow('GET smoke failed');
     expect(performance.now() - started).toBeLessThan(1000);
     expect(requests).toBeGreaterThan(5);
   });
@@ -144,7 +150,7 @@ describe('deployment GET smoke', () => {
       if (path === '/zh/') response.writeHead(500).end('broken');
       else healthy(path, response);
     });
-    await expect(smokeSite(url, quick)).rejects.toThrow('/zh/: expected 200, got 500');
+    await expect(smokeSite(url, singleAttempt)).rejects.toThrow('/zh/: expected 200, got 500');
   });
 });
 
@@ -190,7 +196,9 @@ describe('Pagefind freshness', () => {
     'rejects mismatched %s alone',
     async (key) => {
       const url = await serve(healthy);
-      await expect(smokeSite(url, { ...quick, expected: { [key]: 'stale' } })).rejects.toThrow(key);
+      await expect(
+        smokeSite(url, { ...singleAttempt, expected: { [key]: 'stale' } }),
+      ).rejects.toThrow(key);
     },
   );
 
@@ -209,9 +217,9 @@ describe('Pagefind freshness', () => {
       if (request.endsWith(path)) res.writeHead(status).end(body);
       else healthy(request, res);
     });
-    await expect(smokeSite(url, { ...quick, expected: { contentSha: 'fixture' } })).rejects.toThrow(
-      error,
-    );
+    await expect(
+      smokeSite(url, { ...singleAttempt, expected: { contentSha: 'fixture' } }),
+    ).rejects.toThrow(error);
   });
 
   test.each([
@@ -228,7 +236,7 @@ describe('Pagefind freshness', () => {
       else healthy(request, res);
     });
     await expect(
-      smokeSite(url, { ...quick, checkHeaders: true, expected: manifest }),
+      smokeSite(url, { ...singleAttempt, checkHeaders: true, expected: manifest }),
     ).rejects.toThrow('no-store');
   });
 });

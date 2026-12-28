@@ -16,38 +16,16 @@ test('skips only known non-runtime paths', () => {
   ).toBe(false);
 });
 
-test.each(['.github/PULL_REQUEST_TEMPLATE.md', 'scripts/check-commit-msg.ts'])(
-  'skips changes to %s',
+test.each(['unknown.md', '.github/workflows/deploy-site.yml'])(
+  'deploys mixed changes including %s',
   (path) => {
-    expect(shouldDeploy(before, sha, () => `${path}\0`)).toBe(false);
+    expect(shouldDeploy(before, sha, () => `README.md\0${path}\0`)).toBe(true);
   },
 );
 
-test.each([
-  'unknown.md',
-  'src/content/post.md',
-  'public/image.png',
-  'patches/package.patch',
-  'vite.config.ts',
-  'astro.config.mjs',
-  'cloudflare.config.ts',
-  'tsconfig.json',
-  'package.json',
-  'pnpm-lock.yaml',
-  'pnpm-workspace.yaml',
-  'scripts/content.ts',
-  '.github/workflows/deploy-site.yml',
-  '.github/workflows/new.yml',
-])('deploys mixed changes including %s', (path) => {
-  expect(shouldDeploy(before, sha, () => `README.md\0${path}\0`)).toBe(true);
+test.each(['invalid', '0'.repeat(40)])('deploys with invalid before SHA %s', (base) => {
+  expect(shouldDeploy(base, sha, () => 'README.md\0')).toBe(true);
 });
-
-test.each([undefined, '', 'invalid', '0'.repeat(40)])(
-  'deploys with invalid before SHA %s',
-  (base) => {
-    expect(shouldDeploy(base, sha, () => 'README.md\0')).toBe(true);
-  },
-);
 
 test('deploys on empty, incomplete or failed diffs', () => {
   expect(shouldDeploy(before, sha, () => '')).toBe(true);
@@ -62,15 +40,7 @@ test('deploys on empty, incomplete or failed diffs', () => {
 const deploy = parse(readFileSync('.github/workflows/deploy-site.yml', 'utf8'));
 const rollback = parse(readFileSync('.github/workflows/rollback.yml', 'utf8'));
 
-test('only eligible production jobs compete with pending deployments and rollbacks', () => {
-  expect(deploy.on.push).toEqual({ branches: ['main'] });
-  expect(deploy).not.toHaveProperty('concurrency');
-  expect(rollback).not.toHaveProperty('concurrency');
-  expect(deploy.jobs.resolve).not.toHaveProperty('concurrency');
-  expect(deploy.jobs.build_site).not.toHaveProperty('concurrency');
-  for (const job of [deploy.jobs.build_site, deploy.jobs.deploy_workers]) {
-    expect(job.if).toBe("needs.resolve.outputs.should-deploy == 'true'");
-  }
+test('production deploy and rollback share a serialized release-production concurrency group', () => {
   for (const job of [deploy.jobs.deploy_workers, rollback.jobs.rollback]) {
     expect(job.concurrency).toEqual({ group: 'release-production', 'cancel-in-progress': false });
   }

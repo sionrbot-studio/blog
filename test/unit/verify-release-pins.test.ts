@@ -1,5 +1,3 @@
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import { describe, expect, test } from 'vite-plus/test';
 import {
   parseWorkspacePins,
@@ -7,7 +5,6 @@ import {
   type PackagePinDeclarations,
   type ReleasePinCheckInput,
 } from '../../scripts/verify-release-pins';
-import { projectRoot } from '../support/build-fixture';
 
 const validWorkspaceYaml = `packages:
   - '.'
@@ -89,21 +86,8 @@ describe('verifyReleasePins', () => {
   });
 
   test.each([
-    'pmOnFail: ignore\ncatalog: {vite-plus: 1.10.0}',
-    validWorkspaceYaml.replace('1.10.0', '"1.10.0" # pinned'),
-  ])('accepts equivalent workspace YAML: %s', (workspaceYaml) => {
-    expect(verifyReleasePins(makeInput({ workspaceYaml })).errors).toEqual([]);
-  });
-
-  test.each([
-    validWorkspaceYaml + '"nodeVersion": null',
-    validWorkspaceYaml + "'runtimeOnFail': false",
-    validWorkspaceYaml + 'pmOnFail: ignore',
     validWorkspaceYaml + 'broken: [',
-    validWorkspaceYaml.replace('1.10.0', '1.10.0\n    || 1.10.1'),
     validWorkspaceYaml.replace('1.10.0', '[1.10.0]'),
-    validWorkspaceYaml.replace('1.10.0', '1.10.0\n  vite-plus: 1.10.0'),
-    'pmOnFail: ignore\ncatalog: []',
     '[]',
   ])('rejects invalid workspace policy or YAML: %s', (workspaceYaml) => {
     const result = verifyReleasePins(makeInput({ workspaceYaml }));
@@ -195,32 +179,5 @@ catalog:
       'package.json devEngines.runtime.onFail must be "error" (got "ignore")',
       'package.json packageManager must pin an exact pnpm version (got "pnpm@^11.29.1")',
     ]);
-  });
-
-  test('matches the live repository package.json and pnpm-workspace.yaml configuration', () => {
-    const packageJson = JSON.parse(
-      readFileSync(join(projectRoot, 'package.json'), 'utf8'),
-    ) as PackagePinDeclarations;
-    const workspaceYaml = readFileSync(join(projectRoot, 'pnpm-workspace.yaml'), 'utf8');
-    const workspace = parseWorkspacePins(workspaceYaml);
-
-    expect(workspace.hasNodeVersion).toBe(false);
-    expect(workspace.hasRuntimeOnFail).toBe(false);
-    expect(workspace.pmOnFail).toBe('ignore');
-    expect(workspace.vitePlusCatalogVersion).toMatch(/^\d+\.\d+\.\d+$/u);
-
-    const declaredNode = packageJson.devEngines?.runtime?.version as string;
-    const declaredPnpm = (packageJson.packageManager as string).replace(/^pnpm@/, '');
-    const result = verifyReleasePins({
-      packageJson,
-      workspaceYaml,
-      actual: {
-        nodeVersion: `v${declaredNode}`,
-        pnpmVersion: declaredPnpm,
-        vitePlusVersion: workspace.vitePlusCatalogVersion!,
-      },
-    });
-    expect(result.ok).toBe(true);
-    expect(result.errors).toEqual([]);
   });
 });

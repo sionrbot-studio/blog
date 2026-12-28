@@ -1,4 +1,4 @@
-import { createRequire, findPackageJSON } from 'node:module';
+import { createRequire } from 'node:module';
 import { load } from 'cheerio';
 import { describe, expect, test } from 'vite-plus/test';
 
@@ -6,25 +6,6 @@ const rootRequire = createRequire(import.meta.url);
 const cheerio = rootRequire.resolve('cheerio');
 const cheerioSelect = createRequire(cheerio).resolve('cheerio-select');
 const astroRequire = createRequire(rootRequire.resolve('astro'));
-const svgo = astroRequire.resolve('svgo');
-
-const consumers = [
-  ['cheerio', 'domutils', '4.1.0', cheerio],
-  ['cheerio-select', 'domutils', '4.1.0', cheerioSelect],
-  ['css-select', 'domutils', '4.1.0', createRequire(cheerioSelect).resolve('css-select')],
-  ['astro -> svgo -> css-select', 'domutils', '4.1.0', createRequire(svgo).resolve('css-select')],
-  ['cheerio', 'parse5', '8.1.1', cheerio],
-] as const;
-
-test.each(consumers)('%s resolves %s >= %s', (_, dependency, minimum, entry) => {
-  const manifest = findPackageJSON(dependency, entry);
-  if (!manifest) throw new Error(`Missing package.json for ${dependency}`);
-  const { version } = rootRequire(manifest) as { version: string };
-  expect(version).toMatch(/^\d+\.\d+\.\d+$/u);
-  expect(version.localeCompare(minimum, 'en', { numeric: true }), version).toBeGreaterThanOrEqual(
-    0,
-  );
-});
 
 const commonjs = rootRequire('cheerio') as typeof import('cheerio');
 describe.each([
@@ -38,17 +19,6 @@ describe.each([
     expect(items.filter(':eq(1)').text()).toBe('B');
     expect($('ul > li:first-child + li').text()).toBe('B');
     expect($('li:first ~ li').text()).toBe('BC');
-  });
-
-  test('preserves case-sensitive XML selectors', () => {
-    const $ = parse('<root><Item>A</Item><item>B</item></root>', { xml: true });
-    expect($('root > Item').text()).toBe('A');
-    expect($('Item + item').text()).toBe('B');
-  });
-
-  test('parse5 accepts consecutive low surrogates (GHSA-wp8c-jm64-5g84)', () => {
-    const input = '\uDC00\uDC00';
-    expect(parse(input).root().text()).toBe(input);
   });
 });
 

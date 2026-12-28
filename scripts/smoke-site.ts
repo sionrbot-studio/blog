@@ -13,6 +13,7 @@ export interface SmokeOptions {
   timeoutMs?: number;
   requestTimeoutMs?: number;
   retryDelayMs?: number;
+  maxAttempts?: number;
   checkHeaders?: boolean;
   expected?: Expectations;
 }
@@ -105,10 +106,14 @@ export async function smokeSite(baseUrl: string, options: SmokeOptions = {}): Pr
   const timeoutMs = options.timeoutMs ?? 120_000;
   const requestTimeoutMs = options.requestTimeoutMs ?? 10_000;
   const retryDelayMs = options.retryDelayMs ?? 5_000;
+  const maxAttempts = options.maxAttempts;
   const checkHeaders = options.checkHeaders ?? false;
   for (const value of [timeoutMs, requestTimeoutMs, retryDelayMs]) {
     if (!Number.isSafeInteger(value) || value <= 0)
       throw new Error('Smoke timeouts must be positive integers');
+  }
+  if (maxAttempts !== undefined && (!Number.isSafeInteger(maxAttempts) || maxAttempts <= 0)) {
+    throw new Error('Smoke maxAttempts must be a positive integer');
   }
   const checks = [
     { path: '', kind: 'html' },
@@ -173,7 +178,9 @@ export async function smokeSite(baseUrl: string, options: SmokeOptions = {}): Pr
   }
 
   const observedFailures = new Set<string>();
+  let attempts = 0;
   do {
+    attempts += 1;
     const results = await Promise.all(
       checks.map(async ({ path, kind }) => {
         try {
@@ -218,6 +225,7 @@ export async function smokeSite(baseUrl: string, options: SmokeOptions = {}): Pr
     const failures = results.filter((result): result is string => result !== null);
     if (!failures.length) return;
     for (const failure of failures) observedFailures.add(failure);
+    if (maxAttempts !== undefined && attempts >= maxAttempts) break;
     const remaining = deadline - performance.now();
     if (remaining <= 0) break;
     await delay(Math.min(retryDelayMs, remaining));
