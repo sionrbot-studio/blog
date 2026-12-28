@@ -6,7 +6,7 @@ import { expect, test } from 'vite-plus/test';
 import { parse } from 'yaml';
 import { releaseVersionBranch } from '../../../scripts/ci-fast-path.ts';
 
-const { jobs } = parse(readFileSync('.github/workflows/ci.yml', 'utf8'));
+const { on, jobs } = parse(readFileSync('.github/workflows/ci.yml', 'utf8'));
 const gate = jobs.ci_gate.steps.find(
   (step: { run?: string }) => step.run === 'node scripts/ci-gate.mjs',
 );
@@ -50,11 +50,16 @@ const success = {
   verify_preview: 'success',
 };
 
+test('CI no longer runs or accepts merge groups', () => {
+  expect(on).not.toHaveProperty('merge_group');
+  const results = { ...success, verify_preview: 'skipped' };
+  expect(runGate('full', 'merge_group', 'false', results).status).toBe(1);
+});
+
 test.each([
   ['same repository', 'pull_request', 'full', 'true'],
   ['docs', 'pull_request', 'docs-only', 'false'],
   ['fork', 'pull_request', 'full', 'false'],
-  ['merge queue', 'merge_group', 'full', 'false'],
   ['manual', 'workflow_dispatch', 'full', 'false'],
   ['release', 'pull_request', 'release-meta', 'false'],
   ['release fallback', 'pull_request', 'full', 'false'],
@@ -82,7 +87,7 @@ test.each([
 test('gate rejects invalid scopes, events and incomplete results', () => {
   for (const [scope, event, preview] of [
     ['other', 'pull_request', 'true'],
-    ['docs-only', 'merge_group', 'false'],
+    ['docs-only', 'workflow_dispatch', 'false'],
     ['release-meta', 'workflow_dispatch', 'false'],
     ['full', 'pull_request', ''],
   ] as const)
