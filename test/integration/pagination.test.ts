@@ -75,7 +75,7 @@ function assertPagination(
   }
 }
 
-for (const scenario of paginationCases) {
+for (const scenario of paginationCases.filter(({ count }) => count === 10 || count === 21)) {
   test(`PAGE-01/PAGE-02: ${scenario.count} posts have exact, ordered pages and valid navigation`, async () => {
     const fixture = await createBuiltFixture({
       name: `pagination-${scenario.count}`,

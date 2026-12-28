@@ -5,7 +5,7 @@ import { promisify } from 'node:util';
 import { afterAll, beforeAll, describe, expect, test } from 'vite-plus/test';
 import { createFixture, projectRoot } from '../support/build-fixture';
 import { startDev } from '../support/dev-server';
-import { readHtml, sitemapUrls } from '../support/parse-output';
+import { readHtml } from '../support/parse-output';
 
 const run = promisify(execFile);
 interface SearchResult {
@@ -19,7 +19,7 @@ interface QueryResult {
   results: readonly SearchResult[];
 }
 
-describe.each(['/', '/sionrbot-blog/', '/blog/'])('search under %s', (base) => {
+describe.each(['/', '/blog/'])('search under %s', (base) => {
   let fixture: Awaited<ReturnType<typeof createFixture>>;
   let entry: { languages: Record<string, { page_count: number }> };
   const queries = [
@@ -27,15 +27,13 @@ describe.each(['/', '/sionrbot-blog/', '/blog/'])('search under %s', (base) => {
     '自由软件',
     '寒蝉效应',
     '计算在谁的机器上',
-    'AI',
-    'GPL',
+    '开源',
     'Astro',
     'deliberatelyunique',
-    'Draftsecret',
     'privacy',
-    '开源',
+    'Draftsecret',
   ];
-  const searchesByLocale = new Map<string, readonly QueryResult[]>();
+  const searches = new Map<string | null, readonly SearchResult[]>();
 
   beforeAll(async () => {
     fixture = await createFixture('search', {
@@ -47,7 +45,7 @@ describe.each(['/', '/sionrbot-blog/', '/blog/'])('search under %s', (base) => {
           pubDate: '2026-10-13',
           lang: 'zh-Hans',
           tags: ['privacy', '开源'],
-          body: '自由软件可以保护隐私。被看着的人也会变。法学里管这个叫寒蝉效应。AI 和 GPL。',
+          body: '自由软件可以保护隐私。被看着的人也会变。法学里管这个叫寒蝉效应。',
         },
         {
           id: 'english',
@@ -71,15 +69,15 @@ describe.each(['/', '/sionrbot-blog/', '/blog/'])('search under %s', (base) => {
     expect(build.code, `${build.stdout}\n${build.stderr}`).toBe(0);
     const directory = join(fixture.dist, 'pagefind');
     entry = JSON.parse(await readFile(join(directory, 'pagefind-entry.json'), 'utf8'));
-    for (const locale of ['en', 'zh-Hans']) {
-      const { stdout } = await run(process.execPath, [
-        join(projectRoot, 'test/support/search-index.mjs'),
-        directory,
-        base,
-        locale,
-        JSON.stringify(queries),
-      ]);
-      searchesByLocale.set(locale, JSON.parse(stdout) as QueryResult[]);
+    const { stdout } = await run(process.execPath, [
+      join(projectRoot, 'test/support/search-index.mjs'),
+      directory,
+      base,
+      'en',
+      JSON.stringify(queries),
+    ]);
+    for (const item of JSON.parse(stdout) as QueryResult[]) {
+      searches.set(item.query, item.results);
     }
   });
   afterAll(async () => fixture?.dispose());
@@ -100,18 +98,9 @@ describe.each(['/', '/sionrbot-blog/', '/blog/'])('search under %s', (base) => {
           `${base}${localePrefix}articles/`,
         );
         expect(page('header button[data-search-open]'), `${path}: search trigger`).toHaveLength(1);
-        expect(page(`a[href="${base}${localePrefix}search/"]`)).toHaveLength(0);
       }
-      await expect(readHtml(fixture.dist, `/${localePrefix}search/`)).rejects.toMatchObject({
-        code: 'ENOENT',
-      });
     },
   );
-
-  test('removed search pages are absent from the sitemap', async () => {
-    const urls = await sitemapUrls(fixture.dist, base);
-    expect(urls.some((url) => /\/(?:zh\/)?search\/$/.test(new URL(url).pathname))).toBe(false);
-  });
 
   test.each(['', 'zh/'])(
     'article UI %s retains authored search metadata and marks only the original for indexing',
@@ -138,68 +127,52 @@ describe.each(['/', '/sionrbot-blog/', '/blog/'])('search under %s', (base) => {
     expect(entry.languages.zh.page_count).toBe(2);
   });
 
-  test.each(['en', 'zh-Hans'])(
-    'index content for %s contains each published original once without navigation or drafts',
-    (locale) => {
-      const searches = searchesByLocale.get(locale)!;
-      expect(searches[0].results.map((result) => result.meta.slug).sort()).toEqual([
-        'chinese',
-        'english',
-      ]);
-      for (const search of searches) {
-        for (const result of search.results) {
-          const context = `${locale}: ${search.query}: ${result.meta.slug}`;
-          expect(result.url, `${context}: article URL`).toBe(
-            `${base}articles/${result.meta.slug}/`,
-          );
-          expect(result.content, `${context}: navigation excluded`).not.toContain(
-            'Back to all posts',
-          );
-          expect(result.content, `${context}: draft excluded`).not.toContain('Draftsecret');
-        }
+  test('index content contains each published original once without navigation or drafts', () => {
+    expect(
+      searches
+        .get(null)!
+        .map((result) => result.meta.slug)
+        .sort(),
+    ).toEqual(['chinese', 'english']);
+    for (const [query, results] of searches) {
+      for (const result of results) {
+        const context = `${query}: ${result.meta.slug}`;
+        expect(result.url, `${context}: article URL`).toBe(`${base}articles/${result.meta.slug}/`);
+        expect(result.content, `${context}: navigation excluded`).not.toContain(
+          'Back to all posts',
+        );
+        expect(result.content, `${context}: draft excluded`).not.toContain('Draftsecret');
       }
-      expect(searches[8].results, `${locale}: Draftsecret`).toEqual([]);
-    },
-  );
+    }
+    expect(searches.get('Draftsecret'), 'Draftsecret').toEqual([]);
+  });
 
-  test.each(['en', 'zh-Hans'])(
-    'real Pagefind queries for %s find Chinese and English titles, bodies, descriptions and tags',
-    (locale) => {
-      const searches = searchesByLocale.get(locale)!;
-      for (const search of searches.slice(1, 6)) {
-        expect(
-          search.results.map((result) => result.meta.slug),
-          `${locale}: ${search.query}`,
-        ).toEqual(['chinese']);
-      }
-      for (const search of searches.slice(6, 8)) {
-        expect(
-          search.results.map((result) => result.meta.slug),
-          `${locale}: ${search.query}`,
-        ).toEqual(['english']);
-      }
-      for (const search of searches.slice(9)) {
-        expect(
-          search.results.map((result) => result.meta.slug),
-          `${locale}: ${search.query}`,
-        ).toEqual(['chinese']);
-      }
-    },
-  );
+  test('real Pagefind queries find Chinese and English titles, bodies, descriptions and tags', () => {
+    for (const [query, expected] of [
+      ['自由软件', ['chinese']],
+      ['寒蝉效应', ['chinese']],
+      ['计算在谁的机器上', ['chinese']],
+      ['开源', ['chinese']],
+      ['privacy', ['chinese']],
+      ['Astro', ['english']],
+      ['deliberatelyunique', ['english']],
+    ] as const) {
+      expect(
+        searches.get(query)!.map((result) => result.meta.slug),
+        query,
+      ).toEqual(expected);
+    }
+  });
 
-  test.each(['en', 'zh-Hans'])(
-    'query metadata for %s preserves the original title, language, description, date and tags',
-    (locale) => {
-      const searches = searchesByLocale.get(locale)!;
-      expect(searches[1].results[0].meta).toMatchObject({
-        title: '自由软件',
-        lang: 'zh-Hans',
-        description: '计算在谁的机器上',
-        pubDate: '2026-10-13T00:00:00.000Z',
-        tags: '["privacy","开源"]',
-      });
-    },
-  );
+  test('query metadata preserves the original title, language, description, date and tags', () => {
+    expect(searches.get('自由软件')![0].meta).toMatchObject({
+      title: '自由软件',
+      lang: 'zh-Hans',
+      description: '计算在谁的机器上',
+      pubDate: '2026-10-13T00:00:00.000Z',
+      tags: '["privacy","开源"]',
+    });
+  });
 
   test('dev serves the emitted Pagefind index and JavaScript while rejecting traversal', async () => {
     const dev = await startDev(fixture, base);

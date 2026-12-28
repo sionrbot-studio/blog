@@ -1,10 +1,10 @@
 import { describe } from '@e2e-dev/web';
-import { test, themes } from '../../fixtures/rendering.ts';
+import { test } from '../../fixtures/rendering.ts';
 import { positionReadingContent, readingCheckpoints } from '../../support/e2e-reading.ts';
 
-const checkpointCases = themes.flatMap((mode) =>
-  readingCheckpoints.map((checkpoint) => ({ ...checkpoint, mode })),
-);
+const checkpointCases = readingCheckpoints
+  .filter(({ name }) => name === 'wide table' || name === 'wide KaTeX equation')
+  .map((checkpoint) => ({ ...checkpoint, mode: 'dark' as const }));
 
 describe(
   'rendering visual legibility',

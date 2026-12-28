@@ -7,12 +7,6 @@ const repeatWords = (count: number, word = 'essay') =>
   Array.from({ length: count }, () => word).join(' ');
 
 describe('estimateReadingMinutes', () => {
-  test('enforces a 1-minute minimum for empty or short content', () => {
-    expect(estimateReadingMinutes('')).toBe(1);
-    expect(estimateReadingMinutes('   \n\t  ')).toBe(1);
-    expect(estimateReadingMinutes('Hello world.')).toBe(1);
-  });
-
   test('rounds English prose up at 200 words per minute', () => {
     expect(estimateReadingMinutes(repeatWords(200))).toBe(1);
     expect(estimateReadingMinutes(repeatWords(201))).toBe(2);

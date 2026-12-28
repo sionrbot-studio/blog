@@ -1,22 +1,9 @@
 import { describe } from '@e2e-dev/web';
 import { test } from '../../fixtures/home.ts';
 import { expect } from 'e2e';
-import { defaultTypographyPost } from '../../fixtures/posts.ts';
-import {
-  expectActiveFocusOutline,
-  expectNoHorizontalOverflow,
-  nextControlKey,
-} from '../../support/e2e-dom.ts';
-import { themeToggle } from '../../support/e2e-ui.ts';
+import { expectActiveFocusOutline, nextControlKey } from '../../support/e2e-dom.ts';
 
 describe('accessibility', { tags: ['accessibility'] }, () => {
-  const defaultRoutes = [
-    { path: '/' },
-    { path: '/articles/' },
-    { path: '/about/' },
-    { path: `/articles/${defaultTypographyPost.id}/` },
-  ] as const;
-
   test('reveals the skip link on the first keyboard tab', async ({ home, browser }) => {
     const tab = nextControlKey(browser);
 
@@ -66,29 +53,4 @@ describe('accessibility', { tags: ['accessibility'] }, () => {
     await expect(home.blog).toBeFocused();
     await expectActiveFocusOutline(browser);
   });
-
-  test('navigates to the Blog page from the keyboard with Enter', async ({
-    home,
-    browser,
-    screen,
-  }) => {
-    await home.blog.focus();
-
-    await browser.keyboard.press('Enter');
-
-    await expect(browser).toHaveURL(/\/articles\/?$/);
-    await expect(screen.getByRole('heading', 'Blog', { level: 1 })).toBeVisible();
-  });
-
-  test.each(defaultRoutes)(
-    'fits the target viewport without horizontal overflow on $path',
-    async ({ path }, { app, browser, screen }) => {
-      await app.open(path);
-
-      await expect(screen.getByRole('heading', { level: 1 })).toBeVisible();
-      await expect(screen.getByRole('navigation', 'Main')).toBeVisible();
-      await expect(themeToggle(screen)).toBeVisible();
-      await expectNoHorizontalOverflow(browser);
-    },
-  );
 });

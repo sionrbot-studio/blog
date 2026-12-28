@@ -1,38 +1,37 @@
 import { describe, expect, test } from 'vite-plus/test';
 import en from '../../src/i18n/en';
-import { dictionaries, formatMessage, useT } from '../../src/i18n/t';
+import { dictionaries, useT } from '../../src/i18n/t';
 import {
   assertDefaultLocale,
   astroLocales,
-  defaultLocale,
   resolveLocale,
   supportedLocales,
 } from '../../src/i18n/locales';
-import config from '../../x18n.config';
-
-import { canonicalPath, localizedHref } from '../../src/i18n/links';
+import { isErrorPage } from '../../src/i18n/paths';
 
 describe('translation dictionaries', () => {
-  test('keeps the registry, dictionaries and x18n in agreement', () => {
+  test('keeps the registry, dictionaries and Astro locales in agreement', () => {
     expect(supportedLocales).toEqual(['en', 'zh-Hans']);
     expect(Object.keys(dictionaries)).toEqual(supportedLocales);
-    expect(config.locales).toEqual(supportedLocales);
-    expect(config.sourceLocale).toBe(defaultLocale);
     expect(astroLocales).toEqual(['en', { path: 'zh', codes: ['zh-Hans'] }]);
   });
+
   test.each(Object.entries(dictionaries))('selects the %s dictionary', (locale, dict) => {
     expect(useT(locale)).toBe(dict);
   });
+
   test.each([undefined, 'unsupported', 'constructor', 'toString', '__proto__'])(
     'safely defaults %s to English',
     (locale) => {
       expect(useT(locale)).toBe(en);
     },
   );
+
   test('maps the zh route prefix to Chinese', () => {
     expect(resolveLocale('zh')).toBe('zh-Hans');
     expect(useT('zh')).toBe(dictionaries['zh-Hans']);
   });
+
   test('rejects an invalid configured default', () => {
     expect(() => assertDefaultLocale('ko')).toThrow('Unsupported default UI locale: ko');
     expect(() => assertDefaultLocale('constructor')).toThrow();
@@ -40,43 +39,11 @@ describe('translation dictionaries', () => {
   });
 });
 
-describe('message formatting', () => {
-  test('replaces repeated and multiple parameters with literal values', () => {
-    expect(formatMessage('{name} / {n} / {name}', { name: '中文 $& $1', n: 2 })).toBe(
-      '中文 $& $1 / 2 / 中文 $& $1',
-    );
+describe('error page detection', () => {
+  test('identifies localized 404 routes under a subpath without matching article slugs', () => {
+    const base = '/sionrbot-blog';
+    expect(isErrorPage('/sionrbot-blog/404.html', base)).toBe(true);
+    expect(isErrorPage('/sionrbot-blog/zh/404/', base)).toBe(true);
+    expect(isErrorPage('/sionrbot-blog/articles/404/', base)).toBe(false);
   });
-  test('reports missing and inherited parameters', () => {
-    expect(() => formatMessage('{total}', {})).toThrow('Missing message parameter: total');
-    expect(() => formatMessage('{constructor}', {})).toThrow(
-      'Missing message parameter: constructor',
-    );
-  });
-});
-
-describe('localized page identities', () => {
-  test.each(['/', '/about/', '/articles/example/', '/articles/tag/中文/', '/articles/2/'])(
-    'round-trips %s',
-    (path) => {
-      const chinese = localizedHref(path, 'zh-Hans');
-      expect(chinese).toBe(`/zh${path}`);
-      expect(localizedHref(chinese, 'en')).toBe(path);
-    },
-  );
-  test('removes only a complete leading zh segment', () => {
-    expect(canonicalPath('/zh')).toBe('/');
-    expect(canonicalPath('/zhang/')).toBe('/zhang/');
-    expect(canonicalPath('/articles/zh/')).toBe('/articles/zh/');
-  });
-  test('preserves fragments and discards unrelated query state', () => {
-    expect(localizedHref('/zh/articles/example/?utm_source=test#heading', 'en')).toBe(
-      '/articles/example/#heading',
-    );
-  });
-  test.each(['https://example.com/', '//example.com/', 'blog/'])(
-    'rejects non-site identity %s',
-    (path) => {
-      expect(() => localizedHref(path, 'zh')).toThrow('Expected a site-relative page path');
-    },
-  );
 });

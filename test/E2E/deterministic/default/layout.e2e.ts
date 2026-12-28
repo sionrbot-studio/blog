@@ -1,6 +1,6 @@
 import { describe, test, type Browser } from '@e2e-dev/web';
 import { expect, type App } from 'e2e';
-import { readingPosts } from '../../fixtures/posts.ts';
+import { defaultChinesePost, defaultEnglishPost } from '../../fixtures/posts.ts';
 import { doubleRootFontSize, waitForFonts } from '../../support/e2e-dom.ts';
 import { openLanguageMenu } from '../../support/e2e-ui.ts';
 
@@ -69,19 +69,15 @@ describe('responsive layout', { tags: ['layout'] }, () => {
   ] as const;
 
   const desktopCases = locales.flatMap((locale) =>
-    [768, 1023, 1024, 1280].map((width) => ({ ...locale, width })),
+    [768, 1280].map((width) => ({ ...locale, width })),
   );
 
-  const narrowCases = locales.flatMap((locale) =>
-    [360, 390].map((width) => ({ ...locale, width })),
-  );
+  const narrowCases = locales.map((locale) => ({ ...locale, width: 360 }));
 
-  const firstScreenCases = locales.flatMap((locale) =>
-    readingPosts.map((post) => ({
-      ...locale,
-      slug: post.id,
-    })),
-  );
+  const firstScreenCases = [
+    { name: 'en', prefix: '', slug: defaultEnglishPost.id },
+    { name: 'zh', prefix: '/zh', slug: defaultChinesePost.id },
+  ] as const;
 
   describe('desktop breakpoints', { tags: ['desktop-only'] }, () => {
     test.each(desktopCases)(

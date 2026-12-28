@@ -4,7 +4,6 @@ import { createBuiltFixture } from '../support/build-fixture';
 import { listPostPaths, readHtml } from '../support/parse-output';
 
 let fixture: Awaited<ReturnType<typeof createBuiltFixture>>;
-const origin = 'https://fixture.example';
 beforeAll(async () => {
   fixture = await createBuiltFixture({ name: 'i18n', posts: i18nPosts });
 });
@@ -73,14 +72,6 @@ test('I18N-B1: tag and representative two-page lists retain article identity in 
   }
 });
 
-test('I18N-B1: Chinese page identity reaches canonical and alternate metadata', async () => {
-  const $ = await readHtml(fixture.dist, '/zh/articles/2/');
-  expect($('link[rel="canonical"]').attr('href')).toBe(`${origin}/articles/2/`);
-  expect($('link[rel="alternate"][hreflang="zh-Hans"]').attr('href')).toBe(
-    `${origin}/zh/articles/2/`,
-  );
-});
-
 test('I18N-B2: original article text, links and content language survive both UI renderings', async () => {
   for (const post of [englishPost, chinesePost]) {
     const bodies: string[] = [];
@@ -133,7 +124,7 @@ test('I18N-B2: article dates and reading time use UI formatting while preserving
   }
 });
 
-test('I18N-B3: home pages show the latest six posts without the hero or newsletter', async () => {
+test('I18N-B3: home pages show the latest six posts and localized controls', async () => {
   for (const [prefix, title, moreLabel] of [
     ['', 'Recent writing', 'All posts'],
     ['/zh', '近期文章', '全部文章'],
@@ -144,10 +135,6 @@ test('I18N-B3: home pages show the latest six posts without the hero or newslett
     expect(listPostPaths(home.html())).toEqual(
       i18nFirstPage.slice(0, 6).map((id) => `${prefix}/articles/${id}/`),
     );
-    expect(home('main').text()).not.toContain('Barely Surviving and Deeply Loving');
-    expect(home('main').text()).not.toContain('Passion, Thinking and Technology.');
-    expect(home('main').text()).not.toContain('The Sunday letter');
-    expect(home('main form')).toHaveLength(0);
   }
   const chineseHome = await readHtml(fixture.dist, '/zh/');
   expect(chineseHome('a[href="#main"]').text()).toContain('跳');

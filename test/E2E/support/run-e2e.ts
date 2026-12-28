@@ -1,16 +1,18 @@
-import { execFileSync, spawn } from 'node:child_process';
+import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
 import { access, appendFile, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { createServer } from 'node:net';
 import { once } from 'node:events';
+import { availableParallelism } from 'node:os';
 import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { projectRoot, type BuildFixture } from '../../support/build-fixture.ts';
 import { prepareE2EVariant } from './e2e-variants.ts';
 import {
   assertBuiltDist,
+  deterministicWorkers,
   e2eRoutingTags,
   targetExcludeTags,
   type E2EManifest,
@@ -210,15 +212,27 @@ export function planTargetRuns(
   });
 }
 
-async function reserveFreePort(): Promise<number> {
-  const reservation = createServer();
-  reservation.listen(0, '127.0.0.1');
-  await once(reservation, 'listening');
-  const port = (reservation.address() as { port: number }).port;
-  await new Promise<void>((resolve, reject) =>
-    reservation.close((error) => (error ? reject(error) : resolve())),
-  );
-  return port;
+async function reserveFreePorts(count: number): Promise<number[]> {
+  const reservations = Array.from({ length: count }, () => createServer());
+  try {
+    await Promise.all(
+      reservations.map(async (server) => {
+        server.listen(0, '127.0.0.1');
+        await once(server, 'listening');
+      }),
+    );
+    return reservations.map((server) => (server.address() as { port: number }).port);
+  } finally {
+    await Promise.all(
+      reservations.map((server) =>
+        server.listening
+          ? new Promise<void>((resolve, reject) =>
+              server.close((error) => (error ? reject(error) : resolve())),
+            )
+          : Promise.resolve(),
+      ),
+    );
+  }
 }
 
 export async function readSelectedCount(reportDir: string): Promise<number> {
@@ -266,15 +280,17 @@ async function main() {
   await rm(join(reportDir, 'orchestrator.log'), { force: true });
   console.log(`E2E diagnostics: ${reportDir}`);
   let fixture: BuildFixture | undefined;
-  let runner: ReturnType<typeof spawn> | undefined;
-  let runnerDone: Promise<number> | undefined;
+  const runners = new Set<ChildProcess>();
+  const runnerDones = new Set<Promise<number>>();
   let cleanup: Promise<void> | undefined;
   let shuttingDown = false;
   const stopRunner = () => {
     shuttingDown = true;
     return (cleanup ??= (async () => {
-      if (runner && runner.exitCode === null && runner.signalCode === null) runner.kill('SIGTERM');
-      await runnerDone;
+      for (const child of runners) {
+        if (child.exitCode === null && child.signalCode === null) child.kill('SIGTERM');
+      }
+      await Promise.allSettled(runnerDones);
     })());
   };
   const started = performance.now();
@@ -287,6 +303,7 @@ async function main() {
   };
 
   async function runPass(args: readonly string[], dir: string, manifest?: string) {
+    if (shuttingDown) throw new Error('E2E invocation interrupted');
     const env = { ...process.env };
     if (manifest) env.E2E_RUN_MANIFEST = manifest;
     else delete env.E2E_RUN_MANIFEST;
@@ -296,7 +313,7 @@ async function main() {
       env,
       stdio: ['ignore', 'pipe', 'pipe'],
     });
-    runner = child;
+    runners.add(child);
     let output = '';
     for (const [stream, destination] of [
       [child.stdout, process.stdout],
@@ -307,11 +324,18 @@ async function main() {
         destination.write(chunk);
       });
     }
-    runnerDone = new Promise<number>((resolve, reject) => {
+    const done = new Promise<number>((resolve, reject) => {
       child.once('error', reject);
       child.once('close', (code, signal) => resolve(code ?? (signal ? 130 : 3)));
     });
-    const code = await runnerDone;
+    runnerDones.add(done);
+    let code: number;
+    try {
+      code = await done;
+    } finally {
+      runners.delete(child);
+      runnerDones.delete(done);
+    }
     await writeFile(join(dir, 'runner.log'), output);
     return { code, output };
   }
@@ -334,41 +358,62 @@ async function main() {
     if (!siteUrl) throw new Error('The E2E fixture must declare its deployment URL');
     if (shuttingDown) throw new Error('E2E invocation interrupted');
     const multiPass = plannedRuns.length > 1;
-    let combinedOutput = '';
-    const summaries: string[] = [];
-    let overallCode = 0;
+    const ports = await reserveFreePorts(plannedRuns.length);
+    const passWorkerArgs =
+      multiPass && !list && !forwarded.includes('--workers')
+        ? [
+            '--workers',
+            String(
+              Math.max(
+                1,
+                Math.min(
+                  deterministicWorkers(),
+                  Math.floor(availableParallelism() / plannedRuns.length),
+                ),
+              ),
+            ),
+          ]
+        : [];
 
-    for (const planned of plannedRuns) {
-      if (shuttingDown) throw new Error('E2E invocation interrupted');
-      const passReportDir = multiPass ? join(reportDir, planned.key) : reportDir;
-      await mkdir(passReportDir, { recursive: true });
-      const port = await reserveFreePort();
-      const manifest: E2EManifest = {
-        port,
-        mode,
-        variant,
-        siteUrl,
-        sourceSha,
-        sourceDirty,
-        root,
-        dist: join(root, 'dist'),
-        reportDir: passReportDir,
-        testsGlob: `test/E2E/${mode}/${variant}/**/*.e2e.ts`,
-      };
-      const manifestPath = join(passReportDir, 'manifest.json');
-      await writeFile(manifestPath, JSON.stringify(manifest, null, 2));
-      const { code: passCode, output } = await runPass(planned.args, passReportDir, manifestPath);
-      if (multiPass) combinedOutput += output;
-      if (passCode !== 0 && overallCode === 0) overallCode = passCode;
-      if (multiPass && !list) {
-        const summaryPath = join(passReportDir, 'summary.md');
-        if (existsSync(summaryPath)) {
-          summaries.push(
-            `#### Target: \`${planned.targets.join(',')}\`\n\n${(await readFile(summaryPath, 'utf8')).trim()}`,
-          );
+    const results = await Promise.all(
+      plannedRuns.map(async (planned, index) => {
+        const passReportDir = multiPass ? join(reportDir, planned.key) : reportDir;
+        await mkdir(passReportDir, { recursive: true });
+        const manifest: E2EManifest = {
+          port: ports[index]!,
+          mode,
+          variant,
+          siteUrl,
+          sourceSha,
+          sourceDirty,
+          root,
+          dist: join(root, 'dist'),
+          reportDir: passReportDir,
+          testsGlob: `test/E2E/${mode}/${variant}/**/*.e2e.ts`,
+        };
+        const manifestPath = join(passReportDir, 'manifest.json');
+        await writeFile(manifestPath, JSON.stringify(manifest, null, 2));
+        const { code, output } = await runPass(
+          [...planned.args, ...passWorkerArgs],
+          passReportDir,
+          manifestPath,
+        );
+        let summary: string | undefined;
+        if (multiPass && !list) {
+          const summaryPath = join(passReportDir, 'summary.md');
+          if (existsSync(summaryPath)) {
+            summary = `#### Target: \`${planned.targets.join(',')}\`\n\n${(await readFile(summaryPath, 'utf8')).trim()}`;
+          }
         }
-      }
-    }
+        return { code, output, summary };
+      }),
+    );
+
+    let overallCode = results.find((result) => result.code !== 0)?.code ?? 0;
+    const combinedOutput = multiPass ? results.map((result) => result.output).join('') : '';
+    const summaries = multiPass
+      ? results.flatMap((result) => (result.summary ? [result.summary] : []))
+      : [];
 
     if (multiPass) await writeFile(join(reportDir, 'runner.log'), combinedOutput);
     if (multiPass && summaries.length > 0) {

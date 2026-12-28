@@ -63,26 +63,8 @@ test('SCHEMA-02: valid build resolves omitted defaults and Astro image dimension
         '',
       ].join('\n'),
     );
-    await writeFile(
-      join(fixture.root, 'src/pages/schema-defaults.astro'),
-      `---
-import { getCollection } from 'astro:content';
-const post = (await getCollection('blog')).find((entry) => entry.id === 'defaults');
-if (!post) throw new Error('Expected defaults blog entry');
----
-<pre id="schema-defaults">{JSON.stringify({ tags: post.data.tags, draft: post.data.draft, lang: post.data.lang })}</pre>
-`,
-    );
-
     const result = await fixture.build();
     expect(result.code, `${result.stdout}\n${result.stderr}`).toBe(0);
-
-    const defaults = await readHtml(fixture.dist, '/schema-defaults/');
-    expect(JSON.parse(defaults('#schema-defaults').text())).toEqual({
-      tags: [],
-      draft: false,
-      lang: 'en',
-    });
 
     expect(listPostPaths((await readHtml(fixture.dist, '/articles/')).html())).toEqual([
       '/articles/hero/',

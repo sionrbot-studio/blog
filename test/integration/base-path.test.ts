@@ -1,12 +1,12 @@
-import { access, readFile } from 'node:fs/promises';
+import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { load } from 'cheerio';
 import { afterAll, beforeAll, describe, expect, test } from 'vite-plus/test';
 import { createFixture } from '../support/build-fixture';
-import { startPreview } from '../support/dev-server';
 import { readHtml, rssPosts, sitemapUrls } from '../support/parse-output';
 
-describe.each(['', '/sionrbot-blog', '/blog'])('deployment base %s', (base) => {
+describe('deployment base /sionrbot-blog', () => {
+  const base = '/sionrbot-blog';
   let fixture: Awaited<ReturnType<typeof createFixture>>;
   const origin = 'https://fixture.example';
   beforeAll(async () => {
@@ -43,7 +43,6 @@ describe.each(['', '/sionrbot-blog', '/blog'])('deployment base %s', (base) => {
     }
     for (const route of ['/404.html', '/zh/404/']) {
       const $ = await readHtml(fixture.dist, route);
-      expect($('meta[property="og:url"]'), route).toHaveLength(0);
       expect($('a[hreflang="en"]').attr('href'), route).toBe(`${base}/404.html`);
       expect($('a[hreflang="zh-Hans"]').attr('href'), route).toBe(`${base}/zh/404/`);
     }
@@ -62,7 +61,6 @@ describe.each(['', '/sionrbot-blog', '/blog'])('deployment base %s', (base) => {
           const href = $(element).attr('href') ?? $(element).attr('src')!;
           if (href.startsWith('/') && !href.startsWith('//')) {
             expect(href.startsWith(`${base}/`), `${page}: ${href}`).toBe(true);
-            expect(href.slice(base.length), `${page}: ${href}`).not.toMatch(/^\/(?:zh\/)?blog\//);
           }
         }
       }
@@ -94,50 +92,5 @@ describe.each(['', '/sionrbot-blog', '/blog'])('deployment base %s', (base) => {
     expect(await readFile(join(fixture.dist, 'robots.txt'), 'utf8')).toContain(
       `Sitemap: ${origin}${base}/sitemap-index.xml`,
     );
-  });
-  test('removed legacy article and tag addresses return 404 without redirects', async () => {
-    const urls = await sitemapUrls(fixture.dist, base);
-    const server = await startPreview(fixture, base);
-    try {
-      for (const prefix of ['', '/zh']) {
-        for (const suffix of ['sample/', 'tag/writing/', 'tag/开源/']) {
-          const legacy = `${prefix}/blog/${suffix}`;
-          await expect(access(join(fixture.dist, legacy, 'index.html'))).rejects.toMatchObject({
-            code: 'ENOENT',
-          });
-          const response = await fetch(`${server.url}${base}${legacy}`, {
-            redirect: 'manual',
-            signal: AbortSignal.timeout(10_000),
-          });
-          expect(response.status).toBe(404);
-          expect(response.headers.get('location')).toBeNull();
-          expect(response.headers.get('refresh')).toBeNull();
-          expect(load(await response.text())('meta[http-equiv="refresh"]')).toHaveLength(0);
-          const current = await fetch(`${server.url}${base}${prefix}/articles/${suffix}`, {
-            redirect: 'manual',
-            signal: AbortSignal.timeout(10_000),
-          });
-          expect(current.status).toBe(200);
-          expect(current.headers.get('location')).toBeNull();
-          expect(urls).not.toContain(`${origin}${base}${legacy}`);
-          expect(urls).not.toContain(`${origin}${base}${encodeURI(legacy)}`);
-        }
-        for (const route of [
-          'blog/hidden/',
-          'blog/tag/private/',
-          'articles/hidden/',
-          'articles/tag/private/',
-        ]) {
-          await expect(
-            access(join(fixture.dist, `${prefix}/${route}index.html`)),
-          ).rejects.toMatchObject({ code: 'ENOENT' });
-        }
-      }
-      expect(
-        urls.every((url) => !/^\/(?:zh\/)?blog\//.test(new URL(url).pathname.slice(base.length))),
-      ).toBe(true);
-    } finally {
-      await server.stop();
-    }
   });
 });

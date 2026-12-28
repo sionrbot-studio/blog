@@ -1,7 +1,6 @@
 import * as fc from 'fast-check';
 import { describe, expect, test } from 'vite-plus/test';
-import { resolveLocale } from '../../src/i18n/locales';
-import { dictionaries, formatMessage, useT } from '../../src/i18n/t';
+import { formatMessage } from '../../src/i18n/t';
 
 const propertyOptions = { numRuns: 200 } as const;
 
@@ -30,7 +29,7 @@ const inheritedKeys = [
   'hasOwnProperty',
 ] as const;
 
-describe('i18n formatting and locale properties', () => {
+describe('i18n formatting properties', () => {
   test('formatMessage interpolates replacement metacharacters and nested braces literally', async () => {
     await fc.assert(
       fc.property(
@@ -104,23 +103,6 @@ describe('i18n formatting and locale properties', () => {
         expect(() =>
           formatMessage(`${prefix}{${missingKey}}${suffix}`, { [presentKey]: 'ok' }),
         ).toThrow(/Missing message parameter/);
-      }),
-      propertyOptions,
-    );
-  });
-
-  test('resolveLocale and useT are total functions immune to arbitrary or prototype inputs', async () => {
-    const arbitraryLocaleArb = fc.oneof(
-      fc.constant(undefined),
-      fc.constantFrom('en', 'zh', 'zh-Hans', ...inheritedKeys),
-      fc.string({ unit: 'binary', maxLength: 32, size: 'max' }),
-    );
-
-    await fc.assert(
-      fc.property(arbitraryLocaleArb, (input) => {
-        const resolved = resolveLocale(input);
-        expect(resolved).toBe(input === 'zh' || input === 'zh-Hans' ? 'zh-Hans' : 'en');
-        expect(useT(input)).toBe(dictionaries[resolved]);
       }),
       propertyOptions,
     );

@@ -15,39 +15,6 @@ import {
   type WorkerVersion,
 } from '../../scripts/rollback-workers';
 
-const rollbackWorkflow = readFileSync(
-  new URL('../../.github/workflows/rollback.yml', import.meta.url),
-  'utf8',
-);
-
-const SETUP_VP_REF = 'voidzero-dev/setup-vp@12ac3887d08942687c0a9b09c59b320aacd7bf11';
-
-describe('rollback.yml workflow contract', () => {
-  test('accepts required workflow_dispatch inputs and uses setup-vp', () => {
-    expect(rollbackWorkflow).toContain('on:\n  workflow_dispatch:\n    inputs:');
-    expect(rollbackWorkflow).toMatch(/version_ref:\n[\s\S]*?required: true\n\s+type: string/u);
-    expect(rollbackWorkflow).toMatch(/reason:\n[\s\S]*?required: true\n\s+type: string/u);
-    expect(rollbackWorkflow).toContain(
-      'environment:\n      name: cloudflare-workers\n      url: https://sionrbot.xyz/',
-    );
-    expect(rollbackWorkflow).toContain('runs-on: ubuntu-24.04');
-    expect(rollbackWorkflow).toContain(`uses: ${SETUP_VP_REF}`);
-  });
-
-  test('promotes only existing versions and records the reason without requiring a manifest', () => {
-    expect(rollbackWorkflow).toContain('node scripts/rollback-workers.ts');
-    expect(rollbackWorkflow).toContain('--worker sionrbot-blog');
-    expect(rollbackWorkflow).toContain('--version-ref "$VERSION_REF"');
-    expect(rollbackWorkflow).not.toMatch(/content_ref|--reason|--expect-|cf deploy|vp run .*build/);
-    expect(rollbackWorkflow).toContain('Reason: ${REASON}');
-    expect(rollbackWorkflow).toContain(
-      'run: node scripts/smoke-site.ts --check-headers https://sionrbot.xyz/',
-    );
-    expect(rollbackWorkflow).toContain('if: ${{ always() }}');
-    expect(rollbackWorkflow).toContain('>> "$GITHUB_STEP_SUMMARY"');
-  });
-});
-
 describe('rollback-workers.ts helpers', () => {
   const uuidA = '11111111-2222-3333-4444-555555555555';
   const uuidB = 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee';

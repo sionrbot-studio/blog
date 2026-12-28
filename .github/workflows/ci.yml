@@ -44,21 +44,72 @@ jobs:
       - id: scope
         name: Classify CI verification scope
         run: node scripts/ci-fast-path.ts
-      - name: Run quality checks
-        run: vp run --no-cache quality
-      - id: unit_tests
-        name: Run unit tests
-        run: vp run --no-cache test:unit
-      - name: Run property tests
-        run: vp run --no-cache test:property
-      - if: ${{ !cancelled() && steps.unit_tests.outcome != 'skipped' }}
-        name: Run timezone unit tests
-        run: vp run --no-cache test:unit:tz
-      - name: Audit production dependencies
-        run: vp run audit
-      - name: Build production site
-        if: steps.scope.outputs.scope == 'full'
-        run: vp run --no-cache build
+      - name: Sync Astro types or build production site
+        shell: bash
+        env:
+          CI_SCOPE: ${{ steps.scope.outputs.scope }}
+        run: |
+          if [[ "$CI_SCOPE" == "full" ]]; then
+            vp run --no-cache build
+          else
+            vp exec astro sync
+          fi
+      - name: Run quality, tests, and audit in parallel
+        shell: bash
+        run: |
+          log_dir="$(mktemp -d)"
+          trap 'rm -rf "$log_dir"' EXIT
+
+          labels=(
+            'tsc'
+            'vp-check'
+            'lint-astro'
+            'i18n-check'
+            'content-check'
+            'verify-pins'
+            'static-invariants'
+            'unit'
+            'property'
+            'timezone'
+            'audit'
+          )
+          commands=(
+            'vp exec tsc --noEmit --runExternalCode'
+            'vp check'
+            'vp run --no-cache lint:astro'
+            'vp run --no-cache i18n:check'
+            'node scripts/content.ts check --dir src/content'
+            'node scripts/verify-release-pins.ts'
+            'node scripts/verify-static-invariants.ts'
+            'vp run --no-cache test:unit'
+            'vp run --no-cache test:property'
+            'vp run --no-cache test:unit:tz'
+            'vp run audit'
+          )
+          pids=()
+
+          for i in "${!commands[@]}"; do
+            bash -eo pipefail -c "${commands[$i]}" >"$log_dir/${labels[$i]}.log" 2>&1 &
+            pids+=("$!")
+          done
+
+          failed=0
+          for i in "${!commands[@]}"; do
+            status=0
+            wait "${pids[$i]}" || status=$?
+            if (( status == 0 )); then
+              echo "::group::${labels[$i]} (exit 0)"
+              cat "$log_dir/${labels[$i]}.log"
+              echo "::endgroup::"
+            else
+              echo "=== ${labels[$i]} (exit $status) ==="
+              cat "$log_dir/${labels[$i]}.log"
+              echo "::error::${labels[$i]} check failed (exit $status)"
+              failed=1
+            fi
+          done
+
+          exit "$failed"
       - id: manifest
         name: Record fixture build and Pagefind digest
         if: steps.scope.outputs.scope == 'full'
@@ -144,16 +195,37 @@ jobs:
         with:
           target: ${{ matrix.target }}
           save-webkit-cache: ${{ matrix.engine == 'webkit' }}
-          verify-launch: 'true'
+          verify-launch: 'false'
       - name: Run deterministic browser suites
         env:
           TARGET: ${{ matrix.target }}
         run: |
+          log_dir="$(mktemp -d)"
+          trap 'rm -rf "$log_dir"' EXIT
           failed=0
-          for variant in default i18n rendering; do
-            status=0
-            vp run test:e2e --variant "$variant" --target "$TARGET" --strict-cache || status=$?
-            if (( status != 0 )); then failed=1; fi
+
+          status_default=0
+          vp run test:e2e --variant default --target "$TARGET" --strict-cache || status_default=$?
+          if (( status_default != 0 )); then failed=1; fi
+
+          vp run test:e2e --variant i18n --target "$TARGET" --strict-cache >"$log_dir/i18n.log" 2>&1 &
+          pid_i18n=$!
+          vp run test:e2e --variant rendering --target "$TARGET" --strict-cache >"$log_dir/rendering.log" 2>&1 &
+          pid_rendering=$!
+
+          status_i18n=0
+          wait "$pid_i18n" || status_i18n=$?
+          cat "$log_dir/i18n.log"
+          if (( status_i18n != 0 )); then failed=1; fi
+
+          status_rendering=0
+          wait "$pid_rendering" || status_rendering=$?
+          cat "$log_dir/rendering.log"
+          if (( status_rendering != 0 )); then failed=1; fi
+
+          for pair in "default:$status_default" "i18n:$status_i18n" "rendering:$status_rendering"; do
+            variant="${pair%%:*}"
+            status="${pair##*:}"
             summary=".e2e/runs/latest/deterministic/$variant/summary.md"
             {
               echo "### Browser E2E: $variant ($TARGET), exit $status"
@@ -199,6 +271,7 @@ jobs:
       fail-fast: false
       matrix:
         preset: [mobile, desktop]
+        shard: ['1/3', '2/3', '3/3']
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -217,15 +290,15 @@ jobs:
       - uses: ./.github/actions/browsers
         with:
           target: desktop
-          verify-launch: 'true'
+          verify-launch: 'false'
       - name: Run Lighthouse CI
-        run: vp run lighthouse:ci --preset ${{ matrix.preset }}
+        run: vp run lighthouse:ci --preset ${{ matrix.preset }} --shard ${{ matrix.shard }}
       - name: Upload Lighthouse diagnostics on failure
         if: ${{ failure() }}
         continue-on-error: true
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: lighthouse-ci-${{ matrix.preset }}-${{ github.run_id }}-${{ github.run_attempt }}
+          name: lighthouse-ci-${{ matrix.preset }}-${{ strategy.job-index }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: .lighthouseci/
           include-hidden-files: true
           if-no-files-found: warn
@@ -291,7 +364,7 @@ jobs:
       - uses: ./.github/actions/browsers
         with:
           target: desktop
-          verify-launch: 'true'
+          verify-launch: 'false'
       - name: Verify PR Preview in headless browser
         env:
           PREVIEW_URL: ${{ steps.deploy_preview.outputs.url }}

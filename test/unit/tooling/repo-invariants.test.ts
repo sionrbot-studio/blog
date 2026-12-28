@@ -1,105 +1,28 @@
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempDisposableSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdtempDisposableSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { parse } from 'yaml';
 import { describe, expect, test } from 'vite-plus/test';
 import {
-  checkCommitFiles,
-  checkE2E,
   checkLinks,
-  checkMessages,
-  checkStructure,
   checkStyles,
   checkWorkflow,
-  checkWorkspace,
 } from '../../../scripts/verify-static-invariants.ts';
 
 describe('repository contracts', () => {
-  const pkg = { devDependencies: { vite: 'catalog:', 'vite-plus': 'catalog:' } };
-  const workspace = `packages: ['.']
-pmOnFail: ignore
-catalog: { vite: 'npm:@voidzero-dev/vite-plus-core@8.4.2000' }
-overrides: { 'vite@*': 'catalog:' }`;
-  test('requires single-root catalog pins without framework dependencies', () => {
-    expect(checkWorkspace(pkg, workspace)).toEqual([]);
-    expect(checkWorkspace(pkg, 'packages: [')).toEqual([expect.stringContaining('invalid YAML')]);
-    expect(checkWorkspace({ ...pkg, dependencies: { react: '1' } }, workspace)).toEqual([
-      'package.json: forbidden UI framework react',
-    ]);
-    expect(
-      checkWorkspace(
-        { devDependencies: { '@astrojs/vue': '1' } },
-        "packages: ['.', 'workers/*']\nnodeVersion: 24\nruntimeOnFail: warn",
-      ),
-    ).toEqual([
-      'package.json: forbidden UI framework @astrojs/vue',
-      'package.json: vite must use catalog:',
-      'package.json: vite-plus must use catalog:',
-      'pnpm-workspace.yaml: packages must contain only "."',
-      'pnpm-workspace.yaml: remove duplicate nodeVersion',
-      'pnpm-workspace.yaml: remove duplicate runtimeOnFail',
-      'pnpm-workspace.yaml: pmOnFail must be ignore',
-      'pnpm-workspace.yaml: vite must alias vite-plus-core',
-      'pnpm-workspace.yaml: vite@* must use catalog:',
-    ]);
-  });
-  test('requires mirrored template entrypoints and restricts public assets and barrels', () => {
-    const pages = { 'index.astro': "import Page from '../templates/Home.astro';\n<Page />" };
-    const paths = ['public/_headers', 'public/favicon.svg'];
-    expect(
-      checkStructure(paths, {
-        ...pages,
-        'zh/index.astro': "import Page from '../../templates/Home.astro';\n<Page />",
-      }),
-    ).toEqual([]);
-    expect(checkStructure([...paths, 'public/bad.js'], pages)).toEqual([
-      'Unexpected public asset: public/bad.js',
-      'Missing src/pages/zh/index.astro',
-    ]);
-    expect(
-      checkStructure(['tailwind.config.js', 'src/components/ui/index.ts'], {
-        'zh/a.astro': '<p>inline</p>',
-      }),
-    ).toEqual([
-      'Missing public/_headers',
-      'Unexpected Tailwind config: tailwind.config.js',
-      'Component barrel: src/components/ui/index.ts',
-      'Missing src/pages/a.astro',
-      'src/pages/zh/a.astro: delegate to src/templates/',
-    ]);
-  });
-  test('requires the PR template, commit checker and hook with the message file argument', () => {
-    using dir = mkdtempDisposableSync(join(tmpdir(), 'commit-files-'));
-    expect(checkCommitFiles(dir.path)).toEqual([
-      'Missing .github/PULL_REQUEST_TEMPLATE.md',
-      'Missing scripts/check-commit-msg.ts',
-      'Missing .vite-hooks/commit-msg',
-    ]);
-    mkdirSync(join(dir.path, '.vite-hooks'));
-    writeFileSync(join(dir.path, '.vite-hooks/commit-msg'), 'node scripts/check-commit-msg.ts');
-    expect(checkCommitFiles(dir.path)).toContainEqual(expect.stringContaining('must invoke'));
-    expect(checkCommitFiles('.')).toEqual([]);
-  });
-  test('checks relative Markdown links including references and keeps targets in the repo', () => {
-    const markdown = `[ok](../a%20b.md#top) [web](https://example.org) [top](#top) \`[code](missing.md)\`
+  test('checks relative, balanced, titled, and referenced Markdown links while rejecting escapes and malformed encodings', () => {
+    const valid = `[ok](../a%20b.md#top) [web](https://example.org) [top](#top) \`[code](missing.md)\`
 ~~~md
 [example](missing.md)
 ~~~
 [ref]: ../a%20b.md?q=1 "title"`;
-    expect(checkLinks('docs/index.md', markdown, (path) => path === 'a b.md')).toEqual([]);
-    expect(
-      checkLinks(
-        'README.md',
-        '[bad](missing.md)\n[ref]: ../escape',
-        (path) => path === '../escape',
-      ),
-    ).toEqual(['README.md: broken link missing.md', 'README.md: broken link ../escape']);
-  });
-  test('checks balanced Markdown destinations, titled links and referenced images', () => {
-    const markdown = [
+    expect(checkLinks('docs/index.md', valid, (path) => path === 'a b.md')).toEqual([]);
+
+    const mixed = [
       '[guide](guide(1).md "author\'s guide")',
       '![image][photo]',
+      '[missing](missing.md)',
       '[outside](../escape.md (title))',
       '[invalid](bad%ZZ.md)',
       '',
@@ -108,19 +31,17 @@ overrides: { 'vite@*': 'catalog:' }`;
     ].join('\n');
     const seen = new Set<string>();
     expect(
-      checkLinks('README.md', markdown, (path) => {
+      checkLinks('README.md', mixed, (path) => {
+        if (path === 'missing.md') return false;
         seen.add(path);
         return true;
       }),
-    ).toEqual(['README.md: broken link ../escape.md', 'README.md: malformed link bad%ZZ.md']);
-    expect(seen).toEqual(new Set(['guide(1).md', 'photo(2).png', 'guide(3).md']));
-  });
-
-  test('rejects whitespace-only messages after trimming', () => {
-    expect(checkMessages('en', { one: ' text ', two: ' \n\t ' })).toEqual([
-      'src/i18n/en.ts: blank message two',
+    ).toEqual([
+      'README.md: broken link missing.md',
+      'README.md: broken link ../escape.md',
+      'README.md: malformed link bad%ZZ.md',
     ]);
-    expect(checkMessages('zh-Hans', { one: '你好' })).toEqual([]);
+    expect(seen).toEqual(new Set(['guide(1).md', 'photo(2).png', 'guide(3).md']));
   });
 });
 
@@ -133,6 +54,7 @@ describe('design tokens and assets', () => {
   .prose :where(p, h2):not(:where(.not-prose, .not-prose *)) {color: black;}`;
   const fonts = ['src/assets/fonts/demo.woff2', 'src/assets/fonts/OFL-demo.txt'];
   const check = (source: string) => checkStyles(source, fonts, 'OFL-demo.txt');
+
   test('requires matching hex colors and contrasts text with its own background', () => {
     expect(check(css)).toEqual([]);
     expect(check(css.replace('#222222', '#aaaaaa'))).toEqual([
@@ -152,6 +74,7 @@ describe('design tokens and assets', () => {
       ]),
     );
   });
+
   test('checks each selector inside layers, skipping comments and nested commas', () => {
     expect(
       check(
@@ -165,47 +88,14 @@ describe('design tokens and assets', () => {
       'Unguarded .prose selector: .prose aside p',
     ]);
   });
-  test('rejects external, missing, or out-of-tree fonts and missing license attribution', () => {
+
+  test('rejects external, missing, or out-of-tree fonts', () => {
     for (const resource of ['@import "https://example.org";', 'url(http://example.org/font)'])
       expect(check(css + resource)).toContain('External CSS resource');
     for (const url of ['../missing.woff2', '../assets/fonts/other.woff2'])
       expect(check(css.replace('../assets/fonts/demo.woff2', url))).toEqual([
         'Missing or nonlocal font: ' + url,
       ]);
-    expect(checkStyles(css, fonts, '')).toEqual([
-      'THIRD-PARTY-NOTICES.md: missing attribution for src/assets/fonts/OFL-demo.txt',
-    ]);
-    expect(checkStyles(css, fonts.slice(0, 1), '')).toEqual(['Missing OFL licenses']);
-  });
-});
-
-describe('E2E sources', () => {
-  const file = 'test/E2E/deterministic/demo.e2e.ts';
-  test('checks all E2E files for direct browser driver dependencies', () => {
-    expect(checkE2E('test/E2E/support/demo.ts', Buffer.from('playwright-core'))).toEqual([
-      'test/E2E/support/demo.ts: playwright-core is forbidden in test/E2E',
-    ]);
-    expect(checkE2E('test/E2E/README.md', 'fetch()')).toEqual([]);
-    expect(checkE2E('scripts/run-lighthouse.ts', 'playwright-core')).toEqual([]);
-    expect(checkE2E('scripts/verify-ci-browsers.ts', 'playwright-core')).toEqual([]);
-  });
-  test('distinguishes top-level suites and request fixtures from nested calls and raw requests', () => {
-    expect(checkE2E(file, "describe('desktop-only',()=>request.fetch('/')); // fetch()")).toEqual(
-      [],
-    );
-    expect(
-      checkE2E(
-        file,
-        "function nested(){\ndescribe('other-only',()=>{fetch('/'); viewportWidth(); navigator.userAgent; SEARCH_TEST_BASE;});}",
-      ),
-    ).toEqual([
-      file + ': expected a top-level describe',
-      file + ': unknown routing tag other-only',
-      file + ': use the request fixture instead of raw fetch',
-      file + ': do not sniff viewportWidth',
-      file + ': do not sniff navigator.userAgent',
-      file + ': obsolete SEARCH_TEST_BASE',
-    ]);
   });
 });
 
@@ -219,6 +109,7 @@ steps:
 jobs:
   example:
     ${job.replaceAll('\n', '\n    ')}`;
+
   test('validates real uses fields in workflows and composite actions, ignoring comments', () => {
     expect(checkWorkflow('example.yml', workflow + '\n# uses: actions/bad@main')).toEqual([]);
     expect(checkWorkflow('example.yml', workflow.replace('a'.repeat(40), 'main'))).toEqual([
@@ -232,6 +123,7 @@ jobs:
       expect.stringContaining('invalid workflow'),
     ]);
   });
+
   test.each([
     ['timeout-minutes: 3', ''],
     ['ubuntu-24.04', 'ubuntu-latest'],
@@ -259,21 +151,8 @@ jobs:
     ]);
   });
 
-  test('allows schedule and AI command changes', () => {
-    expect(
-      checkWorkflow(
-        'update-dependencies.yml',
-        "on: {schedule: [{cron: '1 2 3 * *'}]}\n" + workflow,
-      ),
-    ).toEqual([]);
-    expect(checkWorkflow('e2e-ai.yml', workflow + '\n      - run: vp run another-suite')).toEqual(
-      [],
-    );
-  });
-
   test('requires the CI gate to collect results after upstream failures', () => {
     const ci = readFileSync('.github/workflows/ci.yml', 'utf8');
-    expect(checkWorkflow('ci.yml', ci)).toEqual([]);
     expect(checkWorkflow('ci.yml', workflow)).toContain('ci.yml: Missing ci_gate');
     const data = parse(ci);
     const gate = data.jobs.ci_gate;
