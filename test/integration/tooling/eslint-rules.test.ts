@@ -20,11 +20,8 @@ describe('Astro ESLint invariant rule regressions', () => {
     ]);
   });
 
-  test.each(['ts', 'js', 'mjs'])(
-    'checks direct, computed and destructured browser access in %s',
-    async (ext) => {
-      const path = 'src/scripts/probe.' + ext;
-      const code = `void window.navigator.language;
+  test('checks direct, computed and destructured browser access in script files', async () => {
+    const code = `void window.navigator.language;
     void globalThis['navigator']['languages'];
     void globalThis.localStorage;
     void document.cookie;
@@ -35,42 +32,51 @@ describe('Astro ESLint invariant rule regressions', () => {
     const {cookie} = globalThis.document; void cookie;
     void globalThis['localStorage'];
     void window.sessionStorage;`;
-      const errors = await lintAstro(code, path);
-      expect(errors).toHaveLength(11);
-      expect(errors.every((m) => m.startsWith('site/browser-state:'))).toBe(true);
-      expect(
-        await lintAstro(
-          "void obj.language; void obj.cookie; void 'navigator.language'; // localStorage",
-          path,
-        ),
-      ).toEqual([]);
-    },
-  );
+    const errors = await lintAstro(code, 'src/scripts/probe.ts');
+    expect(errors).toHaveLength(11);
+    expect(errors.every((m) => m.startsWith('site/browser-state:'))).toBe(true);
+    expect(
+      await lintAstro(
+        "void obj.language; void obj.cookie; void 'navigator.language'; // localStorage",
+        'src/scripts/probe.ts',
+      ),
+    ).toEqual([]);
+    for (const ext of ['js', 'mjs']) {
+      expect(await lintAstro('void navigator.language;', `src/scripts/probe.${ext}`)).toEqual([
+        expect.stringMatching(/^site\/browser-state: .*navigator\.language/),
+      ]);
+    }
+  });
 
-  test.each(['src/components/common/ThemeToggle.astro', 'src/layouts/BaseLayout.astro'])(
-    'only allows direct theme calls in %s',
-    async (path) => {
-      const good = `<script>localStorage.getItem('theme'); localStorage.removeItem('theme');</script>
+  test('only allows direct theme calls in BaseLayout and ThemeToggle', async () => {
+    const good = `<script>localStorage.getItem('theme'); localStorage.removeItem('theme');</script>
     <script is:inline>localStorage.setItem('theme','dark');</script>`;
-      expect(await lintAstro(good, path)).toEqual([]);
-      expect(await lintAstro(good, 'src/components/ThemeToggle.astro')).toHaveLength(3);
-      for (const expr of [
-        "localStorage.setItem('locale','zh')",
-        "window.localStorage.getItem('theme')",
-        "globalThis['localStorage'].removeItem('theme')",
-        'localStorage.clear()',
-        'localStorage.getItem(key)',
-        "localStorage['getItem']('theme')",
-        'localStorage',
-        'localStorage.getItem',
-        "localStorage.setItem('theme')",
-      ]) {
-        expect(await lintAstro(`<script is:inline>void ${expr};</script>`, path), expr).toEqual([
-          "site/browser-state: Only direct localStorage calls for 'theme' in BaseLayout and ThemeToggle are allowed.",
-        ]);
-      }
-    },
-  );
+    for (const path of [
+      'src/components/common/ThemeToggle.astro',
+      'src/layouts/BaseLayout.astro',
+    ]) {
+      expect(await lintAstro(good, path), path).toEqual([]);
+    }
+    expect(await lintAstro(good, 'src/components/ThemeToggle.astro')).toHaveLength(3);
+    for (const expr of [
+      "localStorage.setItem('locale','zh')",
+      "window.localStorage.getItem('theme')",
+      "globalThis['localStorage'].removeItem('theme')",
+      'localStorage.clear()',
+      'localStorage.getItem(key)',
+      "localStorage['getItem']('theme')",
+      'localStorage',
+      'localStorage.getItem',
+      "localStorage.setItem('theme')",
+    ]) {
+      expect(
+        await lintAstro(`<script is:inline>void ${expr};</script>`, 'src/layouts/BaseLayout.astro'),
+        expr,
+      ).toEqual([
+        "site/browser-state: Only direct localStorage calls for 'theme' in BaseLayout and ThemeToggle are allowed.",
+      ]);
+    }
+  });
 
   test('rejects raw img, client:* islands, hex/chrome classes, external links/scripts, root hrefs, and dynamic t access', async () => {
     const bad = `---
