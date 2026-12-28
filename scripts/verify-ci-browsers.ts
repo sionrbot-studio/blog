@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { accessSync, constants, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { pathToFileURL } from 'node:url';
+import { parseArgs } from 'node:util';
 
 const EXPECTED_FONT_PATH = '/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc';
 
@@ -41,12 +42,32 @@ export function installedPlaywright() {
   return { version, playwright };
 }
 
-function readFlag(args: string[], name: string): string | undefined {
-  const index = args.indexOf(name);
-  if (index === -1) return undefined;
-  const value = args[index + 1];
-  if (!value || value.startsWith('--')) throw new Error(`Missing value for ${name}`);
-  return value;
+export function parseBrowserArgs(argv: string[]) {
+  const { values, positionals } = parseArgs({
+    args: argv,
+    strict: true,
+    allowPositionals: true,
+    options: {
+      'from-lockfile': { type: 'boolean' },
+      target: { type: 'string', default: 'all' },
+      'check-launch': { type: 'boolean', default: false },
+    },
+  });
+  if (positionals.length !== 1 || positionals[0] !== 'host' || !values['from-lockfile']) {
+    throw new Error(
+      'Usage: node scripts/verify-ci-browsers.ts host --from-lockfile [--target <targets>] [--check-launch]',
+    );
+  }
+  const targets = values.target
+    .split(',')
+    .map((target) => target.trim())
+    .filter(Boolean);
+  if (!targets.length) throw new Error('Expected a non-empty --target');
+  return {
+    needsWebKit: targets.includes('all') || targets.includes('webkit'),
+    needsChromium: targets.some((target) => target !== 'webkit'),
+    checkLaunch: values['check-launch'],
+  };
 }
 
 function verifyFont() {
@@ -59,34 +80,14 @@ function verifyFont() {
 }
 
 async function main(argv: string[]) {
-  const mode = argv[0];
-  if (mode !== 'version' && mode !== 'host') {
-    throw new Error('Usage: node scripts/verify-ci-browsers.ts <version|host> [options]');
-  }
-  const fromLockfile = argv.includes('--from-lockfile');
-  const expectedVersion = fromLockfile
-    ? resolveLockedPlaywrightVersion(readFileSync('pnpm-lock.yaml', 'utf8'))
-    : readFlag(argv, '--expected');
-  if (!expectedVersion) {
-    throw new Error('Pass --expected <version> or --from-lockfile');
-  }
+  const { needsWebKit, needsChromium, checkLaunch } = parseBrowserArgs(argv);
+  const expectedVersion = resolveLockedPlaywrightVersion(readFileSync('pnpm-lock.yaml', 'utf8'));
   const { version, playwright } = installedPlaywright();
   if (version !== expectedVersion) {
     throw new Error(`Expected Playwright ${expectedVersion}, got ${version}`);
   }
-  const extraExpected = readFlag(argv, '--lock-expected');
-  if (extraExpected && version !== extraExpected) {
-    throw new Error(`Expected locked Playwright ${extraExpected}, got ${version}`);
-  }
-  if (mode === 'version') return;
-
   verifyFont();
 
-  const target = readFlag(argv, '--target') ?? 'desktop,narrow,webkit';
-  const targets = new Set(target.split(',').filter(Boolean));
-  const checkLaunch = argv.includes('--check-launch');
-  const needsWebKit = targets.has('webkit');
-  const needsChromium = [...targets].some((entry) => entry !== 'webkit');
   const browsers = [
     ...(needsWebKit ? [playwright.webkit] : []),
     ...(needsChromium ? [playwright.chromium] : []),

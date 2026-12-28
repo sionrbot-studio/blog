@@ -18,7 +18,6 @@
     "preview": "astro preview",
     "astro": "astro",
     "content": "node scripts/content.ts",
-    "format": "vp fmt .",
     "audit": "vp pm audit --level high",
     "test:e2e": "node test/E2E/support/run-e2e.ts deterministic",
     "test:e2e:ai": "node test/E2E/support/run-e2e.ts ai",
