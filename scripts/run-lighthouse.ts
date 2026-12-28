@@ -1,8 +1,8 @@
 import { spawnSync } from 'node:child_process';
 import { accessSync, constants, existsSync } from 'node:fs';
-import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { installedPlaywright } from './verify-ci-browsers.ts';
 
 const projectRoot = fileURLToPath(new URL('..', import.meta.url));
 
@@ -26,12 +26,7 @@ function isExecutable(filePath: string): boolean {
 
 function playwrightChromiumPath(): string | undefined {
   try {
-    const require = createRequire(import.meta.url);
-    const webRequire = createRequire(require.resolve('@e2e-dev/web'));
-    const playwright = webRequire('playwright-core') as {
-      chromium?: { executablePath(): string };
-    };
-    const candidate = playwright.chromium?.executablePath();
+    const candidate = installedPlaywright().playwright.chromium.executablePath();
     if (candidate && isExecutable(candidate)) return candidate;
   } catch {
     // Fall back to system Chrome paths when Playwright Chromium is unavailable.

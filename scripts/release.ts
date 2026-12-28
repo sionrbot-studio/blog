@@ -5,18 +5,6 @@ import { formatReleaseFile } from './release-format.ts';
 
 export const defaultReleaseBranch = 'main';
 
-export function setInitialRelease(manifest: {
-  releasedVersions: Record<string, { toString(): string }>;
-  repositoryConfig: Record<string, { releaseAs?: string }>;
-}): void {
-  if (manifest.releasedVersions['.']?.toString() === '1.4.1') {
-    manifest.repositoryConfig['.'].releaseAs = '1.5.0';
-    // 1.4.1 is inherited theme metadata, not a release in this repository.
-    // Do not generate a comparison link to a nonexistent origin tag.
-    delete manifest.releasedVersions['.'];
-  }
-}
-
 export async function createFormattedPullRequests<T extends Pick<ReleasePullRequest, 'updates'>>(
   manifest: {
     buildPullRequests(): Promise<T[]>;
@@ -67,7 +55,6 @@ async function main(): Promise<void> {
   // Maintain version PRs and repository tags without noisy automatic PR comments.
   github.commentOnIssue = async () => '';
   const manifest = await Manifest.fromManifest(github, targetBranch);
-  setInitialRelease(manifest);
 
   if (mode === 'sync') {
     const releases = await manifest.createReleases();

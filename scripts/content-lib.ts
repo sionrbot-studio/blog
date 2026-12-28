@@ -781,11 +781,3 @@ export function buildBatchCommitMessage(changes: readonly ContentGitChange[]): s
   if (deleted > 0) parts.push(`-${deleted}`);
   return parts.length > 0 ? `content: publish batch (${parts.join(' ')})` : 'content: update';
 }
-
-export function parseGitHubRepoFromRemoteUrl(remoteUrl: string): string | null {
-  const match =
-    /^(?:https:\/\/github\.com\/|git@github\.com:|ssh:\/\/git@github\.com\/)([^/]+\/[^/]+?)(?:\.git)?\/?$/.exec(
-      remoteUrl.trim(),
-    );
-  return match ? match[1]! : null;
-}

@@ -24,7 +24,7 @@ export function resolveLockedPlaywrightVersion(lockfileText: string): string {
   return snapshotMatch[1]!;
 }
 
-function installedPlaywright() {
+export function installedPlaywright() {
   const require = createRequire(import.meta.url);
   const webRequire = createRequire(require.resolve('@e2e-dev/web'));
   const { version } = webRequire('playwright-core/package.json') as { version: string };

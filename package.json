@@ -75,5 +75,5 @@
   },
   "private": true,
   "license": "MIT",
-  "description": "A minimal, typography-first Astro theme."
+  "description": "Sionrbot personal blog built with Astro 7, Tailwind CSS v4, and Vite+."
 }

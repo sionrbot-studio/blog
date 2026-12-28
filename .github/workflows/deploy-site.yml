@@ -148,8 +148,6 @@ jobs:
         run: node scripts/content.ts check --dir "$PWD/.content-src"
       - id: production_build
         name: Build site with injected content and prepare Workers artifact
-        env:
-          SITE_URL: https://sionrbot.xyz/
         run: |
           CONTENT_DIR="$PWD/.content-src" vp run --no-cache build
           node scripts/check-production-output.ts dist "$SITE_URL"

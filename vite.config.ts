@@ -250,8 +250,7 @@ export default defineConfig({
         cache: false,
       },
       'links:check': {
-        command:
-          "vp exec linkinator dist --recurse --skip '^https?://(?!(localhost|127\\.0\\.0\\.1|\\[::1\\])[:/])'",
+        command: 'vp run links:check:ci',
         dependsOn: ['build'],
         cache: false,
       },

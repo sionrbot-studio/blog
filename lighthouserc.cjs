@@ -1,6 +1,5 @@
-// Lighthouse CI. Every page below is demo content, so the list filters itself: delete a demo
-// post and it drops out of the run instead of failing it with a confusing 404. Add your own
-// pages here as you write them.
+// Lighthouse checks representative routes in both locales. Skip routes missing
+// from this build so a content change does not cause a 404 during the audit.
 const { existsSync } = require('node:fs');
 
 const DIST = './dist';

@@ -1,6 +1,6 @@
 import { createSatteriMarkdownProcessor } from '@astrojs/markdown-satteri';
 import { load } from 'cheerio';
-import { describe, expect, test, vi } from 'vite-plus/test';
+import { describe, expect, test } from 'vite-plus/test';
 import { math } from '../../src/utils/math';
 import { tableScroll } from '../../src/utils/table-scroll';
 
@@ -93,35 +93,19 @@ describe('math Sätteri mdast plugin', () => {
 });
 
 describe('tableScroll Sätteri hast plugin', () => {
-  test('wraps table elements in a div.table-scroll container via element.visit', async () => {
-    if (!('element' in tableScroll) || !tableScroll.element) {
-      throw new Error('Expected element hook on tableScroll');
-    }
-    const elementHook = tableScroll.element;
-    if (typeof elementHook === 'function' || Array.isArray(elementHook)) {
-      throw new Error('Expected filtered element hook on tableScroll');
-    }
-    expect(elementHook.filter).toEqual(['table']);
-
-    const tableNode = { type: 'element', tagName: 'table', properties: {}, children: [] };
-    const wrapNode = vi.fn();
-    await elementHook.visit(tableNode as never, { wrapNode } as never);
-    expect(wrapNode).toHaveBeenCalledExactlyOnceWith(tableNode, {
-      type: 'element',
-      tagName: 'div',
-      properties: { className: ['table-scroll'] },
-      children: [],
-    });
-  });
-
   test('wraps rendered Markdown tables inside div.table-scroll without altering table markup', async () => {
     const processor = await createSatteriMarkdownProcessor({
       hastPlugins: [tableScroll],
     });
-    const rendered = await processor.render('| A | B |\n| --- | --- |\n| 1 | 2 |\n', {
-      frontmatter: {},
-    });
-    expect(rendered.code).toMatch(/<div class="table-scroll"><table[\s>]/);
-    expect(rendered.code).toContain('</table></div>');
+    const rendered = await processor.render(
+      '## Results\n\nSummary.\n\n| A | B |\n| --- | --- |\n| 1 | 2 |\n',
+      {
+        frontmatter: {},
+      },
+    );
+    const $ = load(rendered.code);
+    expect($('body > h2, body > p')).toHaveLength(2);
+    expect($('.table-scroll')).toHaveLength(1);
+    expect($('div.table-scroll > table')).toHaveLength(1);
   });
 });

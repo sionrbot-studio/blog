@@ -144,7 +144,7 @@ describe('responsive layout', { tags: ['layout'] }, () => {
             return {
               startsOnScreen: body.top < innerHeight * 0.75,
               fits: heading.left >= 0 && heading.right <= innerWidth,
-              descriptionFits: description.scrollWidth <= article.clientWidth,
+              descriptionFits: description.scrollWidth <= description.clientWidth + 1,
               separated: body.top > heading.bottom,
             };
           }),

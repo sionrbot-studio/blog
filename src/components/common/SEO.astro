@@ -1,7 +1,7 @@
 ---
 import type { ImageMetadata } from 'astro';
 import { canonicalPath, localizedHref } from '../../i18n/links';
-import { resolveLocale } from '../../i18n/locales';
+import { resolveLocale, supportedLocales } from '../../i18n/locales';
 import { seo, site } from '../../config';
 import { withBase, withoutBase } from '../../utils/base-path';
 import { serializeJsonLd } from '../../utils/json-ld';
@@ -49,7 +49,7 @@ const schemaJson = serializeJsonLd(schema);
 {noindex ? <meta name="robots" content="noindex" /> : <link rel="canonical" href={canonical} />}
 <link rel="alternate" type="application/rss+xml" title={site.name} href={withBase('/rss.xml')} />
 {!noindex &&
-  ['en', 'zh-Hans'].map((language) => (
+  supportedLocales.map((language) => (
     <link
       rel="alternate"
       hreflang={language}

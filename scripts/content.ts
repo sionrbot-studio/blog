@@ -3,6 +3,8 @@ import { existsSync, realpathSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
+import { DEFAULT_SITE_URL } from '../src/site-url.ts';
+import { parseGitHubRepoFromRemoteUrl } from './github-remote.ts';
 import { parseDeploymentUrl } from './check-production-output.ts';
 import {
   buildBatchCommitMessage,
@@ -10,7 +12,6 @@ import {
   deleteArticle,
   getContentGitStatus,
   initContentDir,
-  parseGitHubRepoFromRemoteUrl,
   setArticleDraft,
   validateContentDir,
 } from './content-lib.ts';
@@ -75,7 +76,7 @@ function inferRepoSlug(dir: string): string | null {
 }
 
 function runLocalBuildCheck(contentDir: string): void {
-  const site = parseDeploymentUrl(process.env.SITE_URL ?? 'https://sionrbot.xyz/');
+  const site = parseDeploymentUrl(process.env.SITE_URL ?? DEFAULT_SITE_URL);
   console.log(`Running production build verification with CONTENT_DIR=${contentDir}...`);
   const env: NodeJS.ProcessEnv = {
     ...process.env,
@@ -237,6 +238,18 @@ function main(): void {
 
   const contentDir = resolveTargetDir(values.dir);
 
+  function publish(fallbackMessage?: string) {
+    publishContent({
+      contentDir,
+      codeRef: values['code-ref'],
+      codeRepo: values['code-repo'],
+      message: values.message ?? fallbackMessage,
+      build: values.build,
+      dryRun: values['dry-run'],
+      noDeploy: values['no-deploy'],
+    });
+  }
+
   switch (command) {
     case 'init': {
       const result = initContentDir({
@@ -331,17 +344,7 @@ function main(): void {
           `Warning: published content still links to /articles/${arg}/: ${incomingRefs.join(', ')}`,
         );
       }
-      if (values.publish) {
-        publishContent({
-          contentDir,
-          codeRef: values['code-ref'],
-          codeRepo: values['code-repo'],
-          message: values.message ?? `content: unpublish ${arg}`,
-          build: values.build,
-          dryRun: values['dry-run'],
-          noDeploy: values['no-deploy'],
-        });
-      }
+      if (values.publish) publish(`content: unpublish ${arg}`);
       return;
     }
 
@@ -349,17 +352,7 @@ function main(): void {
       if (!arg) throw new Error('Usage: vp run content republish <slug>');
       const { filePath } = setArticleDraft(contentDir, arg, false);
       console.log(`Marked "${arg}" as published (draft: false) in ${filePath}.`);
-      if (values.publish) {
-        publishContent({
-          contentDir,
-          codeRef: values['code-ref'],
-          codeRepo: values['code-repo'],
-          message: values.message ?? `content: republish ${arg}`,
-          build: values.build,
-          dryRun: values['dry-run'],
-          noDeploy: values['no-deploy'],
-        });
-      }
+      if (values.publish) publish(`content: republish ${arg}`);
       return;
     }
 
@@ -367,30 +360,12 @@ function main(): void {
       if (!arg) throw new Error('Usage: vp run content delete <slug> [--force] [--publish]');
       const { removedPath } = deleteArticle(contentDir, arg, { force: values.force });
       console.log(`Deleted article "${arg}": ${removedPath}`);
-      if (values.publish) {
-        publishContent({
-          contentDir,
-          codeRef: values['code-ref'],
-          codeRepo: values['code-repo'],
-          message: values.message ?? `content: remove ${arg}`,
-          build: values.build,
-          dryRun: values['dry-run'],
-          noDeploy: values['no-deploy'],
-        });
-      }
+      if (values.publish) publish(`content: remove ${arg}`);
       return;
     }
 
     case 'publish': {
-      publishContent({
-        contentDir,
-        codeRef: values['code-ref'],
-        codeRepo: values['code-repo'],
-        message: values.message,
-        build: values.build,
-        dryRun: values['dry-run'],
-        noDeploy: values['no-deploy'],
-      });
+      publish();
       return;
     }
 

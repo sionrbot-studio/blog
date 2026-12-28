@@ -85,7 +85,7 @@ jobs:
 
       - name: Build static search index for live suite
         if: steps.secret_check.outputs.configured == 'true' && (inputs.suite == '' || inputs.suite == 'all' || inputs.suite == 'live')
-        run: SITE_URL=https://sionrbot.xyz/ vp run build
+        run: vp run build
 
       - name: Run live E2E suite
         if: steps.secret_check.outputs.configured == 'true' && (inputs.suite == '' || inputs.suite == 'all' || inputs.suite == 'live')

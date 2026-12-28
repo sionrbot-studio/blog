@@ -8,6 +8,7 @@ import {
   defaultEnglishSearchTerm,
 } from '../../fixtures/posts.ts';
 import { noMatchQuery, searchArticleUrl, test } from '../../fixtures/search.ts';
+import { nextControlKey } from '../../support/e2e-dom.ts';
 import { languageMenu, openLanguageMenu, searchCopy, themeToggle } from '../../support/e2e-ui.ts';
 
 function startComposition() {
@@ -552,17 +553,22 @@ describe('search', { tags: ['search'] }, () => {
       await app.open('/');
       await search.en.openByKeyboard();
 
-      await search.en.input.press('Tab');
+      const tab = nextControlKey(browser);
+      const focusPath = [];
+      for (let step = 0; step < 3; step++) {
+        await browser.keyboard.press(tab);
+        focusPath.push(
+          await browser.evaluate(() => {
+            const active = document.activeElement;
+            // Tab can pass through browser chrome between dialog controls.
+            if (active === document.body) return 'chrome';
+            return active?.closest('[data-search-dialog]') ? 'dialog' : 'background';
+          }),
+        );
+      }
 
-      await expect
-        .poll(() =>
-          browser.evaluate(
-            () =>
-              document.activeElement === document.body ||
-              document.activeElement?.closest('[data-search-dialog]') !== null,
-          ),
-        )
-        .toBe(true);
+      expect(focusPath).toContain('dialog');
+      expect(focusPath).not.toContain('background');
     });
 
     test('keeps background controls inert while the modal dialog is open', async ({

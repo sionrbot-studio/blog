@@ -21,11 +21,11 @@ import {
   initContentDir,
   isInsideContentRoot,
   parseFrontmatter,
-  parseGitHubRepoFromRemoteUrl,
   setArticleDraft,
   setFrontmatterBoolean,
   validateContentDir,
 } from '../../scripts/content-lib';
+import { parseGitHubRepoFromRemoteUrl } from '../../scripts/github-remote';
 import { projectRoot } from '../support/build-fixture';
 
 const tempDirs: string[] = [];
@@ -135,7 +135,7 @@ describe('frontmatter parser and boolean updater', () => {
 });
 
 describe('content collection validation', () => {
-  test('validates all real repository articles cleanly', () => {
+  test('validates src/content fixture articles cleanly', () => {
     const target = makeTempDir('content-init-');
     const result = initContentDir({
       targetDir: target,

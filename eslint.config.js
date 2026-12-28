@@ -1,4 +1,5 @@
 import { relative } from 'node:path';
+import { defineConfig } from 'eslint/config';
 import tseslint from 'typescript-eslint';
 import astro from 'eslint-plugin-astro';
 
@@ -189,7 +190,7 @@ const browserState = {
   },
 };
 
-export default [
+export default defineConfig([
   {
     ignores: [
       'dist/',
@@ -202,8 +203,11 @@ export default [
       '.e2e/',
     ],
   },
-  ...tseslint.configs.recommended,
-  ...astro.configs.recommended,
+  { files: ['src/**/*.ts'], extends: [tseslint.configs.base] },
+  {
+    files: ['**/*.astro', '**/*.astro/*.{ts,js}'],
+    extends: [tseslint.configs.recommended, astro.configs.recommended],
+  },
   {
     files: ['src/**/*.{astro,ts,js,mjs}', 'src/**/*.astro/*.{ts,js}'],
     plugins: { site: { rules: { 'browser-state': browserState } } },
@@ -252,4 +256,4 @@ export default [
       ],
     },
   },
-];
+]);

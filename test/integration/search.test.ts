@@ -152,7 +152,9 @@ describe.each(['/', '/sionrbot-blog/', '/blog/'])('search under %s', (base) => {
           expect(result.url, `${context}: article URL`).toBe(
             `${base}articles/${result.meta.slug}/`,
           );
-          expect(result.content, `${context}: navigation excluded`).not.toContain('Back to blog');
+          expect(result.content, `${context}: navigation excluded`).not.toContain(
+            'Back to all posts',
+          );
           expect(result.content, `${context}: draft excluded`).not.toContain('Draftsecret');
         }
       }

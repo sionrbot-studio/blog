@@ -1,9 +1,9 @@
 import { access, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { setTimeout as delay } from 'node:timers/promises';
 import { load } from 'cheerio';
 import { afterAll, beforeAll, describe, expect, test } from 'vite-plus/test';
 import { createFixture } from '../support/build-fixture';
+import { startPreview } from '../support/dev-server';
 import { readHtml, rssPosts, sitemapUrls } from '../support/parse-output';
 
 describe.each(['', '/sionrbot-blog', '/blog'])('deployment base %s', (base) => {
@@ -97,42 +97,15 @@ describe.each(['', '/sionrbot-blog', '/blog'])('deployment base %s', (base) => {
   });
   test('removed legacy article and tag addresses return 404 without redirects', async () => {
     const urls = await sitemapUrls(fixture.dist, base);
-    const process = fixture.startProcess(
-      ['preview', '--host', '127.0.0.1', '--port', '0'],
-      'preview.log',
-    );
+    const server = await startPreview(fixture, base);
     try {
-      const deadline = Date.now() + 30_000;
-      let serverUrl: string | undefined;
-      while (Date.now() < deadline) {
-        if (process.closed) {
-          await process.result;
-          throw new Error(`Preview exited before ready: ${process.stdout}\n${process.stderr}`);
-        }
-        const candidate = process.stdout.match(/http:\/\/127\.0\.0\.1:\d+/)?.[0];
-        if (candidate) {
-          try {
-            const response = await fetch(`${candidate}${base}/`, {
-              signal: AbortSignal.timeout(2_000),
-            });
-            if (response.ok) {
-              serverUrl = candidate;
-              break;
-            }
-          } catch {
-            // The announced port may not yet accept requests.
-          }
-        }
-        await delay(100);
-      }
-      if (!serverUrl) throw new Error(`Preview not ready; see ${fixture.reportDir}`);
       for (const prefix of ['', '/zh']) {
         for (const suffix of ['sample/', 'tag/writing/', 'tag/开源/']) {
           const legacy = `${prefix}/blog/${suffix}`;
           await expect(access(join(fixture.dist, legacy, 'index.html'))).rejects.toMatchObject({
             code: 'ENOENT',
           });
-          const response = await fetch(`${serverUrl}${base}${legacy}`, {
+          const response = await fetch(`${server.url}${base}${legacy}`, {
             redirect: 'manual',
             signal: AbortSignal.timeout(10_000),
           });
@@ -140,7 +113,7 @@ describe.each(['', '/sionrbot-blog', '/blog'])('deployment base %s', (base) => {
           expect(response.headers.get('location')).toBeNull();
           expect(response.headers.get('refresh')).toBeNull();
           expect(load(await response.text())('meta[http-equiv="refresh"]')).toHaveLength(0);
-          const current = await fetch(`${serverUrl}${base}${prefix}/articles/${suffix}`, {
+          const current = await fetch(`${server.url}${base}${prefix}/articles/${suffix}`, {
             redirect: 'manual',
             signal: AbortSignal.timeout(10_000),
           });
@@ -164,7 +137,7 @@ describe.each(['', '/sionrbot-blog', '/blog'])('deployment base %s', (base) => {
         urls.every((url) => !/^\/(?:zh\/)?blog\//.test(new URL(url).pathname.slice(base.length))),
       ).toBe(true);
     } finally {
-      await process.stop();
+      await server.stop();
     }
   });
 });

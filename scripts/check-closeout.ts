@@ -1,6 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { parseArgs } from 'node:util';
 import { pathToFileURL } from 'node:url';
+import { parseGitHubRepoFromRemoteUrl } from './github-remote.ts';
 
 interface PullRequest {
   number: number;
@@ -125,12 +126,8 @@ function main(): void {
   if (remote.startsWith('-') || base.startsWith('-')) throw new Error('Invalid remote or base');
   run('git', ['check-ref-format', `refs/heads/${base}`]);
   const remoteUrl = run('git', ['remote', 'get-url', remote]);
-  const match =
-    /^(?:https:\/\/github\.com\/|git@github\.com:|ssh:\/\/git@github\.com\/)([^/]+\/[^/]+?)\/?$/.exec(
-      remoteUrl,
-    );
-  if (!match) throw new Error('Expected a github.com remote URL');
-  const repository = match[1]!.replace(/\.git$/, '');
+  const repository = parseGitHubRepoFromRemoteUrl(remoteUrl);
+  if (!repository) throw new Error('Expected a github.com remote URL');
   const remoteHead = () => {
     const result = run('git', ['ls-remote', '--exit-code', remote, `refs/heads/${base}`]);
     const sha = result.split(/\s+/)[0];

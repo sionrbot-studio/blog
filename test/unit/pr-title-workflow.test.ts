@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 import { describe, expect, test, vi } from 'vite-plus/test';
+import { releaseVersionBranch } from '../../scripts/ci-fast-path.ts';
 
 const workflow = readFileSync(
   new URL('../../.github/workflows/pr-title.yml', import.meta.url),
@@ -13,7 +14,6 @@ const scriptBlock = workflow
   .join('\n');
 
 const sha = 'a'.repeat(40);
-const versionBranch = 'release-please--branches--main--components--sionrbot-blog';
 
 async function runTitleScript(options: {
   eventName: 'pull_request' | 'merge_group';
@@ -102,12 +102,16 @@ describe('PR title and Merge Queue policy', () => {
     expect(invalid.failures[0]).toContain('Conventional Commit');
   });
 
+  test('keeps the release-please version branch name stable', () => {
+    expect(releaseVersionBranch).toBe('release-please--branches--main--components--sionrbot-blog');
+  });
+
   test('enforces Conventional Commit titles on main and release-please version PR format', async () => {
     const valid = [
       { title: 'feat: add content cli', baseRef: 'main', headRef: 'feat/content-cli' },
       { title: 'fix(search): restore focus', baseRef: 'main', headRef: 'fix/search' },
-      { title: 'chore(main): release 1.14.0', baseRef: 'main', headRef: versionBranch },
-      { title: 'chore(release): release 1.14.0', baseRef: 'main', headRef: versionBranch },
+      { title: 'chore(main): release 1.14.0', baseRef: 'main', headRef: releaseVersionBranch },
+      { title: 'chore(release): release 1.14.0', baseRef: 'main', headRef: releaseVersionBranch },
     ];
     for (const pullRequest of valid) {
       const { failures, info, graphql } = await runTitleScript({
@@ -121,8 +125,8 @@ describe('PR title and Merge Queue policy', () => {
 
     const invalid = [
       { title: 'add content cli', baseRef: 'main', headRef: 'feat/content-cli' },
-      { title: 'chore: release 1.14.0', baseRef: 'main', headRef: versionBranch },
-      { title: 'feat: release 1.14.0', baseRef: 'main', headRef: versionBranch },
+      { title: 'chore: release 1.14.0', baseRef: 'main', headRef: releaseVersionBranch },
+      { title: 'feat: release 1.14.0', baseRef: 'main', headRef: releaseVersionBranch },
     ];
     for (const pullRequest of invalid) {
       const { failures, info, graphql } = await runTitleScript({
