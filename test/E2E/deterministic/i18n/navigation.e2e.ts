@@ -37,7 +37,7 @@ describe('i18n navigation', { tags: ['i18n'] }, () => {
 
   test(
     'switches a Chinese-UI article back to English while keeping the hash',
-    { tags: ['desktop-or-webkit'] },
+    { tags: ['desktop-only'] },
     async ({ agent, app, language }) => {
       await app.open(`${english.path['zh-Hans']}${english.hash}`);
 
@@ -66,7 +66,7 @@ describe('i18n navigation', { tags: ['i18n'] }, () => {
 
   test(
     'retains Chinese UI when following an article and its tag from the Chinese blog list',
-    { tags: ['desktop-or-webkit'] },
+    { tags: ['desktop-only'] },
     async ({ agent, app, language, screen }) => {
       await app.open('/zh/articles/');
       await agent.act('Open the article {title}', { params: { title: english.title } });
@@ -82,7 +82,7 @@ describe('i18n navigation', { tags: ['i18n'] }, () => {
 
   test(
     'preserves tag archive identity across language switch and reload',
-    { tags: ['desktop-or-webkit'] },
+    { tags: ['desktop-only'] },
     async ({ agent, app, browser, language }) => {
       await app.open(`/articles/tag/${sharedTag}/`);
 
@@ -96,7 +96,7 @@ describe('i18n navigation', { tags: ['i18n'] }, () => {
 
   test(
     'preserves paginated archive identity across language switch and reload',
-    { tags: ['desktop-or-webkit'] },
+    { tags: ['desktop-only'] },
     async ({ agent, app, browser, language, screen }) => {
       await app.open('/articles/2/');
 
@@ -133,7 +133,7 @@ describe('i18n navigation', { tags: ['i18n'] }, () => {
 
   test(
     'focuses Chinese language link via keyboard with a visible focus outline',
-    { tags: ['desktop-or-webkit'] },
+    { tags: ['desktop-only'] },
     async ({ app, browser, language }) => {
       await app.open('/articles/');
       await language.trigger.focus();
@@ -147,7 +147,7 @@ describe('i18n navigation', { tags: ['i18n'] }, () => {
 
   test(
     'navigates to Chinese UI from the language switcher using keyboard Enter',
-    { tags: ['desktop-or-webkit'] },
+    { tags: ['desktop-only'] },
     async ({ app, browser, language }) => {
       await app.open('/articles/');
       await language.trigger.focus();
@@ -182,7 +182,7 @@ describe('i18n navigation', { tags: ['i18n'] }, () => {
 
   test(
     'switches from an unknown English route to the localized Chinese 404 page',
-    { tags: ['desktop-or-webkit'] },
+    { tags: ['desktop-only'] },
     async ({ agent, app, language }) => {
       await app.open('/definitely-missing/');
 

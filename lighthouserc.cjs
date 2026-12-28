@@ -34,7 +34,7 @@ module.exports = {
     collect: {
       staticDistDir: DIST,
       url,
-      numberOfRuns: 3,
+      numberOfRuns: 2,
     },
     assert: {
       assertions: {

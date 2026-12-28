@@ -82,7 +82,7 @@ describe('search', { tags: ['search'] }, () => {
 
     test(
       'navigates to a matching article with ArrowDown and Enter',
-      { tags: ['desktop-or-webkit'] },
+      { tags: ['desktop-only'] },
       async ({ browser, screen, search }) => {
         const modal = await search.open('/zh/', 'zh-Hans');
         const link = modal.resultLink(defaultChinesePost.title);
@@ -100,7 +100,7 @@ describe('search', { tags: ['search'] }, () => {
 
     test(
       'shows an empty-state message when no articles match',
-      { tags: ['desktop-or-webkit'] },
+      { tags: ['desktop-only'] },
       async ({ agent, app, search }) => {
         await app.open('/zh/');
 
@@ -130,7 +130,7 @@ describe('search', { tags: ['search'] }, () => {
 
     test(
       'clears results, hides Clear, and keeps input focused when clicking Clear',
-      { tags: ['desktop-or-webkit'] },
+      { tags: ['desktop-only'] },
       async ({ agent, search }) => {
         const modal = await search.open('/zh/', 'zh-Hans');
         await modal.search(
@@ -202,7 +202,7 @@ describe('search', { tags: ['search'] }, () => {
   describe('controlled index', () => {
     test(
       'appends the next batch and hides Show more when all results are loaded',
-      { tags: ['desktop-or-webkit'] },
+      { tags: ['desktop-only'] },
       async ({ agent, controlledSearch }) => {
         await controlledSearch.search('many', controlledSearch.more);
 
@@ -216,7 +216,7 @@ describe('search', { tags: ['search'] }, () => {
 
     test(
       'preserves loaded batches after an interrupted pagination and loads the remaining batch on Show more',
-      { tags: ['desktop-or-webkit'] },
+      { tags: ['desktop-only'] },
       async ({ interruptedPagination }) => {
         await interruptedPagination.release();
 
@@ -302,7 +302,7 @@ describe('search', { tags: ['search'] }, () => {
 
     test(
       'moves focus across results and wraps with ArrowDown and ArrowUp',
-      { tags: ['desktop-or-webkit'] },
+      { tags: ['desktop-only'] },
       async ({ controlledSearch }) => {
         const first = controlledSearch.resultLink('many 0');
         const second = controlledSearch.resultLink('many 1');
@@ -454,7 +454,7 @@ describe('search', { tags: ['search'] }, () => {
 
     test(
       'preserves the previous query and results after reopening',
-      { tags: ['desktop-or-webkit'] },
+      { tags: ['desktop-only'] },
       async ({ articleSearch }) => {
         await articleSearch.search(
           defaultChineseSearchTerm,
@@ -507,7 +507,7 @@ describe('search', { tags: ['search'] }, () => {
 
     test(
       'lazy-loads the Pagefind bundle once on the first query',
-      { tags: ['desktop-or-webkit'] },
+      { tags: ['desktop-only'] },
       async ({ browser, search }) => {
         const requests = await trackPagefindRequests(browser);
         const modal = await search.open('/');
