@@ -43,6 +43,7 @@ describe.each(['', '/sionrbot-blog', '/blog'])('deployment base %s', (base) => {
     }
     for (const route of ['/404.html', '/zh/404/']) {
       const $ = await readHtml(fixture.dist, route);
+      expect($('meta[property="og:url"]'), route).toHaveLength(0);
       expect($('a[hreflang="en"]').attr('href'), route).toBe(`${base}/404.html`);
       expect($('a[hreflang="zh-Hans"]').attr('href'), route).toBe(`${base}/zh/404/`);
     }

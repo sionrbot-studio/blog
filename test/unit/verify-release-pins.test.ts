@@ -88,6 +88,29 @@ describe('verifyReleasePins', () => {
     });
   });
 
+  test.each([
+    'pmOnFail: ignore\ncatalog: {vite-plus: 1.10.0}',
+    validWorkspaceYaml.replace('1.10.0', '"1.10.0" # pinned'),
+  ])('accepts equivalent workspace YAML: %s', (workspaceYaml) => {
+    expect(verifyReleasePins(makeInput({ workspaceYaml })).errors).toEqual([]);
+  });
+
+  test.each([
+    validWorkspaceYaml + '"nodeVersion": null',
+    validWorkspaceYaml + "'runtimeOnFail': false",
+    validWorkspaceYaml + 'pmOnFail: ignore',
+    validWorkspaceYaml + 'broken: [',
+    validWorkspaceYaml.replace('1.10.0', '1.10.0\n    || 1.10.1'),
+    validWorkspaceYaml.replace('1.10.0', '[1.10.0]'),
+    validWorkspaceYaml.replace('1.10.0', '1.10.0\n  vite-plus: 1.10.0'),
+    'pmOnFail: ignore\ncatalog: []',
+    '[]',
+  ])('rejects invalid workspace policy or YAML: %s', (workspaceYaml) => {
+    const result = verifyReleasePins(makeInput({ workspaceYaml }));
+    expect(result.ok).toBe(false);
+    expect(result.errors.join('\n')).toContain('pnpm-workspace.yaml');
+  });
+
   test('fails on Node.js runtime version mismatch', () => {
     const result = verifyReleasePins(
       makeInput({

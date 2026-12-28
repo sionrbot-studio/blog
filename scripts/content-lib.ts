@@ -10,7 +10,9 @@ import {
   rmSync,
   writeFileSync,
 } from 'node:fs';
-import { dirname, extname, isAbsolute, join, relative, resolve } from 'node:path';
+import path, { dirname, extname, isAbsolute, join, relative, resolve } from 'node:path';
+import { isMap, isScalar, parseDocument } from 'yaml';
+import { extractMarkdownTargets } from './markdown-targets.ts';
 import {
   ALLOWED_CONTENT_IMAGE_EXTENSIONS,
   SLUG_PATTERN,
@@ -67,76 +69,7 @@ export interface ContentValidationResult {
 const IMAGE_EXT_SET = new Set<string>(ALLOWED_CONTENT_IMAGE_EXTENSIONS);
 const MARKDOWN_EXT_PATTERN = /\.mdx?$/i;
 
-function unquoteYamlString(raw: string): string {
-  const trimmed = raw.trim();
-  if (trimmed.length >= 2 && trimmed.startsWith("'") && trimmed.endsWith("'")) {
-    return trimmed.slice(1, -1).replaceAll("''", "'");
-  }
-  if (trimmed.length >= 2 && trimmed.startsWith('"') && trimmed.endsWith('"')) {
-    return JSON.parse(trimmed) as string;
-  }
-  return trimmed;
-}
-
-function parseYamlScalar(raw: string): unknown {
-  const trimmed = raw.trim();
-  if (trimmed === '') return '';
-  if (
-    (trimmed.startsWith("'") && trimmed.endsWith("'")) ||
-    (trimmed.startsWith('"') && trimmed.endsWith('"'))
-  ) {
-    return unquoteYamlString(trimmed);
-  }
-  if (trimmed === 'true') return true;
-  if (trimmed === 'false') return false;
-  if (trimmed === 'null' || trimmed === '~') return null;
-  if (/^-?\d+(?:\.\d+)?$/.test(trimmed)) return Number(trimmed);
-  if (trimmed.startsWith('[') && trimmed.endsWith(']')) {
-    return parseInlineYamlArray(trimmed);
-  }
-  return trimmed;
-}
-
-function parseInlineYamlArray(raw: string): unknown[] {
-  const inner = raw.slice(1, -1).trim();
-  if (!inner) return [];
-  const items: string[] = [];
-  let current = '';
-  let quote: "'" | '"' | null = null;
-  for (let i = 0; i < inner.length; i += 1) {
-    const ch = inner[i]!;
-    if (quote) {
-      if (quote === '"' && ch === '\\' && i + 1 < inner.length) {
-        current += ch + inner[i + 1]!;
-        i += 1;
-        continue;
-      }
-      if (quote === "'" && ch === "'" && inner[i + 1] === "'") {
-        current += "''";
-        i += 1;
-        continue;
-      }
-      if (ch === quote) quote = null;
-      current += ch;
-    } else {
-      if (ch === "'" || ch === '"') {
-        quote = ch;
-        current += ch;
-      } else if (ch === ',') {
-        items.push(current.trim());
-        current = '';
-      } else {
-        current += ch;
-      }
-    }
-  }
-  if (quote) throw new Error(`Unterminated string in YAML array: ${raw}`);
-  const tail = current.trim();
-  if (tail) items.push(tail);
-  return items.map(parseYamlScalar);
-}
-
-export function parseFrontmatter(source: string): ParsedFrontmatter {
+function readFrontmatter(source: string) {
   const normalized = source.replace(/\r\n/g, '\n');
   if (!normalized.startsWith('---\n')) {
     throw new Error('Missing opening YAML frontmatter delimiter "---"');
@@ -151,90 +84,38 @@ export function parseFrontmatter(source: string): ParsedFrontmatter {
   }
   const rawFrontmatter = normalized.slice(4, endMarker);
   const body = afterClose.startsWith('\n') ? afterClose.slice(1) : afterClose;
-  const lines = rawFrontmatter.split('\n');
-  const data: Record<string, unknown> = {};
+  const document = parseDocument(rawFrontmatter + '\n', {
+    schema: 'core',
+    customTags: ['timestamp'],
+    merge: true,
+  });
+  if (document.errors.length) throw document.errors[0];
+  if (!isMap(document.contents)) throw new Error('YAML frontmatter must be a mapping');
+  return { document, mapping: document.contents, body, rawFrontmatter, afterClose };
+}
 
-  for (let i = 0; i < lines.length; i += 1) {
-    const line = lines[i]!;
-    const trimmed = line.trim();
-    if (!trimmed || trimmed.startsWith('#')) continue;
-    const match = /^([A-Za-z_][A-Za-z0-9_-]*):(.*)$/.exec(line);
-    if (!match) {
-      throw new Error(`Unsupported YAML frontmatter line: ${line}`);
-    }
-    const key = match[1]!;
-    const valuePart = match[2]!.trim();
-    if (valuePart !== '') {
-      data[key] = parseYamlScalar(valuePart);
-      continue;
-    }
-    // Check for indented YAML block sequence (- item)
-    const list: unknown[] = [];
-    let j = i + 1;
-    while (j < lines.length) {
-      const next = lines[j]!;
-      if (!next.trim() || next.trim().startsWith('#')) {
-        j += 1;
-        continue;
-      }
-      const itemMatch = /^\s+-\s+(.*)$/.exec(next);
-      if (!itemMatch) break;
-      list.push(parseYamlScalar(itemMatch[1]!));
-      j += 1;
-    }
-    if (list.length > 0) {
-      data[key] = list;
-      i = j - 1;
-    } else {
-      data[key] = '';
-    }
-  }
-
-  return { data, body, rawFrontmatter };
+export function parseFrontmatter(source: string): ParsedFrontmatter {
+  const { document, body, rawFrontmatter } = readFrontmatter(source);
+  return { data: document.toJS(), body, rawFrontmatter };
 }
 
 export function setFrontmatterBoolean(source: string, key: string, value: boolean): string {
-  const normalized = source.replace(/\r\n/g, '\n');
-  if (!normalized.startsWith('---\n')) {
-    throw new Error('Missing opening YAML frontmatter delimiter "---"');
+  const { document, mapping, rawFrontmatter, afterClose } = readFrontmatter(source);
+  const node = document.get(key, true);
+  const yaml = rawFrontmatter + '\n';
+  let updated: string;
+  if (isScalar(node) && typeof node.value === 'boolean' && node.range) {
+    const [start, end] = node.range;
+    updated = yaml.slice(0, start) + value + yaml.slice(end);
+  } else if (!document.has(key) && !mapping.flow && mapping.range) {
+    const [start, end] = mapping.range;
+    const indent = yaml.slice(yaml.lastIndexOf('\n', start) + 1, start);
+    updated = `${yaml.slice(0, end)}${indent}${key}: ${value}\n${yaml.slice(end)}`;
+  } else {
+    document.set(key, value);
+    updated = document.toString({ lineWidth: 0 });
   }
-  const endMarker = normalized.indexOf('\n---', 4);
-  if (endMarker === -1) {
-    throw new Error('Missing closing YAML frontmatter delimiter "---"');
-  }
-  const frontmatter = normalized.slice(4, endMarker);
-  const rest = normalized.slice(endMarker);
-  const keyPattern = new RegExp(`^(${key}:)[ \\t]*.*$`, 'm');
-  const updated = keyPattern.test(frontmatter)
-    ? frontmatter.replace(keyPattern, `$1 ${value}`)
-    : `${frontmatter}\n${key}: ${value}`;
-  return `---\n${updated}${rest}`;
-}
-
-function stripCodeFromMarkdown(markdown: string): string {
-  return markdown
-    .replace(/^(`{3,}|~{3,})[^\n]*\n[\s\S]*?^\1[ \t]*$/gmu, '')
-    .replace(/`[^`\n]+`/g, '');
-}
-
-function extractMarkdownTargets(markdown: string): { target: string; isImage: boolean }[] {
-  const clean = stripCodeFromMarkdown(markdown);
-  const results: { target: string; isImage: boolean }[] = [];
-  for (const match of clean.matchAll(
-    /(!?)\[[^\]]*\]\(\s*(<[^>\n]+>|[^)\s]+)(?:\s+["'][^"']*["'])?\s*\)/gu,
-  )) {
-    const raw = match[2]!;
-    const unwrapped = raw.startsWith('<') && raw.endsWith('>') ? raw.slice(1, -1) : raw;
-    const target = unwrapped.split('#')[0]!.split('?')[0]!;
-    if (target) results.push({ target, isImage: match[1] === '!' });
-  }
-  for (const match of clean.matchAll(/^\[[^\]]+\]:\s*(<[^>\n]+>|\S+)/gmu)) {
-    const raw = match[1]!;
-    const unwrapped = raw.startsWith('<') && raw.endsWith('>') ? raw.slice(1, -1) : raw;
-    const target = unwrapped.split('#')[0]!.split('?')[0]!;
-    if (target) results.push({ target, isImage: false });
-  }
-  return results;
+  return `---\n${updated}---${afterClose}`;
 }
 
 function extractInternalArticleSlugs(markdown: string): string[] {
@@ -245,6 +126,11 @@ function extractInternalArticleSlugs(markdown: string): string[] {
     if (match) slugs.push(match[1]!);
   }
   return slugs;
+}
+
+export function isInsideContentRoot(root: string, file: string, paths = path): boolean {
+  const rel = paths.relative(root, file);
+  return !paths.isAbsolute(rel) && rel !== '..' && !rel.startsWith(`..${paths.sep}`);
 }
 
 function validateRelativeContentImage(
@@ -271,7 +157,19 @@ function validateRelativeContentImage(
     });
     return;
   }
-  const resolved = resolve(dirname(articleFilePath), decodeURIComponent(imageTarget));
+  let decoded: string;
+  try {
+    decoded = decodeURIComponent(imageTarget);
+  } catch (error) {
+    if (!(error instanceof URIError)) throw error;
+    errors.push({
+      file: relativeArticlePath,
+      field,
+      message: `Malformed image URL: ${imageTarget}`,
+    });
+    return;
+  }
+  const resolved = resolve(dirname(articleFilePath), decoded);
   if (!existsSync(resolved)) {
     errors.push({
       file: relativeArticlePath,
@@ -290,8 +188,7 @@ function validateRelativeContentImage(
     return;
   }
   const realResolved = realpathSync(resolved);
-  const rootPrefix = `${contentRootReal}/`;
-  if (!realResolved.startsWith(rootPrefix)) {
+  if (!isInsideContentRoot(contentRootReal, realResolved)) {
     errors.push({
       file: relativeArticlePath,
       field,
@@ -824,7 +721,7 @@ export function initContentDir(options: {
         '- `blog/<slug>.mdx` or `blog/<slug>/index.mdx` (+ co-located images): blog posts',
         '- `pages/about.mdx`: About page content',
         '',
-        'Managed via `vp run content <list|status|new|check|unpublish|delete|publish>` in `sionrbot-blog`.',
+        'Managed via `vp run content <list|status|new|check|unpublish|republish|delete|publish>` in `sionrbot-blog`.',
         '',
       ].join('\n'),
       'utf8',
@@ -849,7 +746,11 @@ export interface ContentGitChange {
 
 export function getContentGitStatus(contentDir: string): ContentGitChange[] {
   const root = resolve(contentDir);
-  if (!existsSync(join(root, '.git'))) return [];
+  if (!existsSync(join(root, '.git'))) {
+    throw new Error(
+      `Content directory "${root}" is not a git repository. Run "vp run content init" first.`,
+    );
+  }
   const raw = execFileSync(
     'git',
     ['-c', `safe.directory=${realpathSync(root)}`, 'status', '--porcelain=v1', '-uall'],

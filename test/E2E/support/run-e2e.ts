@@ -221,16 +221,21 @@ async function reserveFreePort(): Promise<number> {
   return port;
 }
 
-async function readSelectedCount(reportDir: string): Promise<number> {
+export async function readSelectedCount(reportDir: string): Promise<number> {
   const reportPath = join(reportDir, 'report.json');
-  if (!existsSync(reportPath)) return 0;
   try {
     const parsed = JSON.parse(await readFile(reportPath, 'utf8')) as {
       run?: { summary?: { selected?: unknown } };
     };
-    return typeof parsed.run?.summary?.selected === 'number' ? parsed.run.summary.selected : 0;
-  } catch {
-    return 0;
+    const selected = parsed?.run?.summary?.selected;
+    if (typeof selected !== 'number' || !Number.isSafeInteger(selected) || selected < 0) {
+      throw new Error('Expected run.summary.selected to be a non-negative integer');
+    }
+    return selected;
+  } catch (error) {
+    throw new Error(`Cannot read E2E selection count from ${reportPath}: ${String(error)}`, {
+      cause: error,
+    });
   }
 }
 
@@ -331,7 +336,6 @@ async function main() {
     const multiPass = plannedRuns.length > 1;
     let combinedOutput = '';
     const summaries: string[] = [];
-    let totalSelected = 0;
     let overallCode = 0;
 
     for (const planned of plannedRuns) {
@@ -356,10 +360,9 @@ async function main() {
       const { code: passCode, output } = await runPass(planned.args, passReportDir, manifestPath);
       if (multiPass) combinedOutput += output;
       if (passCode !== 0 && overallCode === 0) overallCode = passCode;
-      if (!list) {
-        totalSelected += await readSelectedCount(passReportDir);
+      if (multiPass && !list) {
         const summaryPath = join(passReportDir, 'summary.md');
-        if (multiPass && existsSync(summaryPath)) {
+        if (existsSync(summaryPath)) {
           summaries.push(
             `#### Target: \`${planned.targets.join(',')}\`\n\n${(await readFile(summaryPath, 'utf8')).trim()}`,
           );
@@ -371,17 +374,16 @@ async function main() {
     if (multiPass && summaries.length > 0) {
       await writeFile(join(reportDir, 'summary.md'), `${summaries.join('\n\n')}\n`);
     }
-    if (
-      multiPass &&
-      !list &&
-      overallCode === 0 &&
-      totalSelected === 0 &&
-      !forwarded.includes('--pass-with-no-tests')
-    ) {
-      const message = `No tests selected across targets (${plannedRuns.map((run) => run.targets.join(',')).join(' | ')})`;
-      await appendFile(join(reportDir, 'orchestrator.log'), `${message}\n`);
-      console.error(message);
-      overallCode = 1;
+    if (multiPass && !list && overallCode === 0) {
+      const counts = await Promise.all(
+        plannedRuns.map((run) => readSelectedCount(join(reportDir, run.key))),
+      );
+      if (counts.every((count) => count === 0) && !forwarded.includes('--pass-with-no-tests')) {
+        const message = `No tests selected across targets (${plannedRuns.map((run) => run.targets.join(',')).join(' | ')})`;
+        await appendFile(join(reportDir, 'orchestrator.log'), `${message}\n`);
+        console.error(message);
+        overallCode = 1;
+      }
     }
     process.exitCode = overallCode;
   } catch (error) {

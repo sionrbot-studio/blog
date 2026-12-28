@@ -3,6 +3,7 @@ import { existsSync, realpathSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
+import { parseDeploymentUrl } from './check-production-output.ts';
 import {
   buildBatchCommitMessage,
   createArticle,
@@ -74,17 +75,18 @@ function inferRepoSlug(dir: string): string | null {
 }
 
 function runLocalBuildCheck(contentDir: string): void {
+  const site = parseDeploymentUrl(process.env.SITE_URL ?? 'https://sionrbot.xyz/');
   console.log(`Running production build verification with CONTENT_DIR=${contentDir}...`);
   const env: NodeJS.ProcessEnv = {
     ...process.env,
     CONTENT_DIR: contentDir,
-    SITE_URL: process.env.SITE_URL ?? 'https://sionrbot.xyz/',
+    SITE_URL: site.href,
   };
   const vpBin = existsSync(join(projectRoot, 'node_modules/.bin/vp'))
     ? join(projectRoot, 'node_modules/.bin/vp')
     : 'vp';
   runCommand(vpBin, ['run', '--no-cache', 'build'], { cwd: projectRoot, env, inherit: true });
-  runCommand(process.execPath, ['scripts/check-production-output.ts', 'dist', env.SITE_URL!], {
+  runCommand(process.execPath, ['scripts/check-production-output.ts', 'dist', site.href], {
     cwd: projectRoot,
     env,
     inherit: true,
@@ -126,13 +128,9 @@ function publishContent(options: {
     runLocalBuildCheck(contentDir);
   }
 
-  if (!existsSync(join(contentDir, '.git'))) {
-    throw new Error(
-      `Content directory "${contentDir}" is not a git repository. Run "vp run content init" first.`,
-    );
-  }
-
   const changes = getContentGitStatus(contentDir);
+  const branch = gitIn(contentDir, ['branch', '--show-current']);
+  if (!branch) throw new Error('Cannot publish from a detached HEAD. Switch to a branch first.');
   const commitMessage = options.message?.trim() || buildBatchCommitMessage(changes);
   const codeRepo = options.codeRepo?.trim() || inferRepoSlug(projectRoot) || 'sionrbot-studio/blog';
 
@@ -177,7 +175,6 @@ function publishContent(options: {
     );
   }
 
-  const branch = gitIn(contentDir, ['branch', '--show-current']) || 'main';
   console.log(`Pushing ${branch} (${contentSha.slice(0, 7)}) to origin...`);
   gitIn(contentDir, ['push', '-u', 'origin', branch]);
 

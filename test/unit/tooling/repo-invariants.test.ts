@@ -78,6 +78,26 @@ overrides: { 'vite@*': 'catalog:' }`;
       ),
     ).toEqual(['README.md: broken link missing.md', 'README.md: broken link ../escape']);
   });
+  test('checks balanced Markdown destinations, titled links and referenced images', () => {
+    const markdown = [
+      '[guide](guide(1).md "author\'s guide")',
+      '![image][photo]',
+      '[outside](../escape.md (title))',
+      '[invalid](bad%ZZ.md)',
+      '',
+      '[photo]: photo(2).png',
+      '[unused]: guide(3).md',
+    ].join('\n');
+    const seen = new Set<string>();
+    expect(
+      checkLinks('README.md', markdown, (path) => {
+        seen.add(path);
+        return true;
+      }),
+    ).toEqual(['README.md: broken link ../escape.md', 'README.md: malformed link bad%ZZ.md']);
+    expect(seen).toEqual(new Set(['guide(1).md', 'photo(2).png', 'guide(3).md']));
+  });
+
   test('rejects whitespace-only messages after trimming', () => {
     expect(checkMessages('en', { one: ' text ', two: ' \n\t ' })).toEqual([
       'src/i18n/en.ts: blank message two',
@@ -213,6 +233,7 @@ jobs:
         'ci.yml: Invalid workflow permissions',
         'ci.yml: verify_contracts: expected ubuntu-24.04',
         'ci.yml: verify_contracts: invalid timeout-minutes',
+        'ci.yml: verify_contracts: checkout must disable credential persistence',
         'ci.yml: Invalid contracts shard matrix',
         'ci.yml: verify_contracts: invalid scope condition',
       ]),

@@ -1,6 +1,7 @@
 import { existsSync, globSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, join, normalize, relative } from 'node:path/posix';
 import { isDeepStrictEqual } from 'node:util';
+import { extractMarkdownTargets } from './markdown-targets.ts';
 import ts from 'typescript';
 import { parse } from 'yaml';
 import { z } from 'zod';
@@ -96,11 +97,9 @@ export function checkLinks(
   exists: (path: string) => boolean,
 ): string[] {
   const errors: string[] = [];
-  const text = markdown
-    .replace(/^(`{3,}|~{3,})[^\n]*\n[\s\S]*?^\1[ \t]*$/gm, '')
-    .replace(/`[^`\n]+`/g, '');
-  for (const [, raw] of text.matchAll(/(?:\[[^\]]*\]\(|^\[[^\]]+\]:)\s*(<[^>\n]+>|[^\s)]+)/gm)) {
-    const target = raw.replace(/^<|>$/g, '').split(/[?#]/)[0];
+  // Check standalone definitions even when authors omit the blank line before them.
+  const text = markdown.replace(/\n(?=\[[^\]\n]+\]:)/g, '\n\n');
+  for (const { target } of extractMarkdownTargets(text, 'definitions')) {
     if (!target || /^(?:[a-z][\w+.-]*:|\/)/i.test(target)) continue;
     let path: string;
     try {
@@ -770,6 +769,15 @@ export function checkWorkflow(path: string, yaml: string): string[] {
       (!Number.isInteger(job['timeout-minutes']) || Number(job['timeout-minutes']) <= 0)
     )
       errors.push(`${name}: invalid timeout-minutes`);
+    if (
+      ['ci.yml', 'preview-cleanup.yml', 'e2e-ai.yml', 'update-snapshots.yml'].includes(file) &&
+      job.steps.some(
+        (step) =>
+          step.uses?.startsWith('actions/checkout@') && step.with['persist-credentials'] !== false,
+      )
+    ) {
+      errors.push(`${name}: checkout must disable credential persistence`);
+    }
     const expected = file === 'ci.yml' ? (ciPermissions[name] ?? permissions) : permissions;
     if (!isDeepStrictEqual(job.permissions ?? permissions, expected))
       errors.push(`${name}: invalid permissions`);

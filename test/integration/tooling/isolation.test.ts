@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { readFile, readdir, realpath, stat } from 'node:fs/promises';
-import { join, resolve } from 'node:path';
+import { basename, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, test } from 'vite-plus/test';
 import {
@@ -112,7 +112,7 @@ test('failed ordinary builds remove their temporary root and retain actionable d
   expect(failure).toBeInstanceOf(Error);
   const reports = join(projectRoot, 'test/test-results/build');
   const manifests = (await readdir(reports, { recursive: true })).filter(
-    (path) => path.includes(`${name}-`) && path.endsWith('/manifest.json'),
+    (path) => path.includes(`${name}-`) && basename(path) === 'manifest.json',
   );
   expect(manifests).toHaveLength(1);
   const reportDir = join(reports, manifests[0]!, '..');

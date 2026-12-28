@@ -1,10 +1,13 @@
-import { describe, expect, test } from 'vite-plus/test';
+import { execFileSync } from 'node:child_process';
+import { describe, expect, test, vi } from 'vite-plus/test';
 import {
   classifyCiScope,
   isReleaseMetaPackageDiff,
   releaseVersionBranch,
   type PullRequestScopeEvent,
 } from '../../scripts/ci-fast-path.ts';
+
+vi.mock('node:child_process', () => ({ execFileSync: vi.fn() }));
 
 const REPO = 'sionrbot-studio/blog';
 const BASE_SHA = 'a'.repeat(40);
@@ -47,6 +50,27 @@ describe('isReleaseMetaPackageDiff', () => {
     expect(isReleaseMetaPackageDiff('{bad', base).ok).toBe(false);
     expect(isReleaseMetaPackageDiff('[]', base).ok).toBe(false);
   });
+});
+
+test('falls back to full CI when Git cannot read the base package blob', () => {
+  vi.mocked(execFileSync)
+    .mockReturnValueOnce(`merge ${BASE_SHA} ${HEAD_SHA}`)
+    .mockReturnValueOnce('M\0package.json\0')
+    .mockReturnValueOnce('100644 blob hash\tpackage.json')
+    .mockReturnValueOnce('{"version":"1.2.3"}')
+    .mockReturnValueOnce('{".":"1.2.3"}')
+    .mockImplementationOnce((_command, args) => {
+      if (!Array.isArray(args) || !args.includes(`${BASE_SHA}:package.json`)) return '';
+      throw new Error('missing blob');
+    });
+  expect(
+    classifyCiScope({
+      cwd: process.cwd(),
+      repository: REPO,
+      eventName: 'pull_request',
+      event: prEvent('main', BASE_SHA, releaseVersionBranch, HEAD_SHA),
+    }),
+  ).toEqual({ scope: 'full', reason: 'fallback to full: unable to read base package.json' });
 });
 
 describe('classifyCiScope pre-git guards', () => {

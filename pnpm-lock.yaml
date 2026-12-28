@@ -121,6 +121,9 @@ importers:
       release-please:
         specifier: 17.12.0
         version: 17.12.0(supports-color@10.2.2)
+      satteri:
+        specifier: 0.11.7
+        version: 0.11.7
       typescript:
         specifier: npm:@typescript/typescript6@6.0.2
         version: '@typescript/typescript6@6.0.2'
