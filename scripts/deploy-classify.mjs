@@ -10,6 +10,8 @@ const excludedFiles = new Set([
   'eslint.config.js',
   'e2e.config.ts',
   'lighthouserc.cjs',
+  'scripts/check-commit-msg.ts',
+  '.github/PULL_REQUEST_TEMPLATE.md',
   '.github/workflows/ci.yml',
   '.github/workflows/pr-title.yml',
   '.github/workflows/preview-cleanup.yml',

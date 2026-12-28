@@ -15,9 +15,19 @@ jobs:
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         with:
           script: |
-            const conventional = /^(feat|fix|perf|revert|content|docs|chore|test|ci|build|refactor|style)(\([^()\r\n]+\))?!?: \S[^\r\n]*$/u;
-
+            const conventional = /^(feat|fix|perf|revert|content|docs|chore|test|ci|build|refactor|style)(?:\(([^()\r\n]+)\))?!?: \S[^\r\n]*$/u;
+            const nonRuntimeScopes = ['ci', 'test', 'e2e', 'tooling', 'verify', 'build', 'git'];
             const { title } = context.payload.pull_request;
-            if (!conventional.test(title)) {
-              core.setFailed('Use a Conventional Commit title, e.g. feat: add search or fix: correct dates.');
+            const match = conventional.exec(title);
+            if (!match) {
+              core.setFailed('Use a single-line Conventional Commit title, e.g. feat: add search or fix(ui): restore focus.');
+            }
+            if (title.length > 100) {
+              core.setFailed('Limit the PR title to 100 characters.');
+            }
+            if (title.endsWith('.')) {
+              core.setFailed('Remove the trailing period from the PR title.');
+            }
+            if (match?.[1] === 'perf' && nonRuntimeScopes.includes(match[2]?.trim().toLowerCase())) {
+              core.setFailed('Use ci:, test:, build:, or chore: for non-runtime changes.');
             }

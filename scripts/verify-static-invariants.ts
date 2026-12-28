@@ -84,6 +84,19 @@ export function checkStructure(paths: readonly string[], pages: Strings): string
   return errors;
 }
 
+export function checkCommitFiles(root: string): string[] {
+  const errors: string[] = [];
+  const hook = '.vite-hooks/commit-msg';
+  const command = 'node scripts/check-commit-msg.ts "$1"';
+  for (const file of ['.github/PULL_REQUEST_TEMPLATE.md', 'scripts/check-commit-msg.ts', hook]) {
+    const path = join(root, file);
+    if (!existsSync(path)) errors.push(`Missing ${file}`);
+    else if (file === hook && readFileSync(path, 'utf8').trim() !== command)
+      errors.push(`${hook} must invoke ${command}`);
+  }
+  return errors;
+}
+
 export function checkMessages(locale: string, messages: Strings): string[] {
   return Object.entries(messages)
     .filter(([, value]) => !value.trim())
@@ -381,6 +394,7 @@ async function main() {
   const errors = [
     ...checkWorkspace(JSON.parse(readText('package.json')), readText('pnpm-workspace.yaml')),
     ...checkStructure([...readdirSync('.'), ...files('public'), ...files('src/components')], pages),
+    ...checkCommitFiles('.'),
     ...checkMessages('en', en),
     ...checkMessages('zh-Hans', zh),
     ...checkStyles(

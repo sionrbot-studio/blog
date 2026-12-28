@@ -1,10 +1,11 @@
 import { spawnSync } from 'node:child_process';
-import { mkdtempDisposableSync, readFileSync } from 'node:fs';
+import { mkdirSync, mkdtempDisposableSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { parse } from 'yaml';
 import { describe, expect, test } from 'vite-plus/test';
 import {
+  checkCommitFiles,
   checkE2E,
   checkLinks,
   checkMessages,
@@ -67,6 +68,18 @@ overrides: { 'vite@*': 'catalog:' }`;
       'Missing src/pages/a.astro',
       'src/pages/zh/a.astro: delegate to src/templates/',
     ]);
+  });
+  test('requires the PR template, commit checker and hook with the message file argument', () => {
+    using dir = mkdtempDisposableSync(join(tmpdir(), 'commit-files-'));
+    expect(checkCommitFiles(dir.path)).toEqual([
+      'Missing .github/PULL_REQUEST_TEMPLATE.md',
+      'Missing scripts/check-commit-msg.ts',
+      'Missing .vite-hooks/commit-msg',
+    ]);
+    mkdirSync(join(dir.path, '.vite-hooks'));
+    writeFileSync(join(dir.path, '.vite-hooks/commit-msg'), 'node scripts/check-commit-msg.ts');
+    expect(checkCommitFiles(dir.path)).toContainEqual(expect.stringContaining('must invoke'));
+    expect(checkCommitFiles('.')).toEqual([]);
   });
   test('checks relative Markdown links including references and keeps targets in the repo', () => {
     const markdown = `[ok](../a%20b.md#top) [web](https://example.org) [top](#top) \`[code](missing.md)\`
