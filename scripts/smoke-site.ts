@@ -1,35 +1,56 @@
-import { randomUUID } from 'node:crypto';
+import { parseArgs } from 'node:util';
+import { createHash, randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
+
+interface Expectations {
+  codeSha?: string;
+  contentSha?: string;
+  pagefindEntrySha256?: string;
+}
 
 export interface SmokeOptions {
   timeoutMs?: number;
   requestTimeoutMs?: number;
   retryDelayMs?: number;
   checkHeaders?: boolean;
+  expected?: Expectations;
 }
 
-export interface ParsedSmokeArgs {
-  url: string;
-  checkHeaders: boolean;
+export function parseSmokeArgs(argv: readonly string[]) {
+  const { values, positionals } = parseArgs({
+    args: [...argv],
+    allowPositionals: true,
+    options: {
+      'check-headers': { type: 'boolean', default: false },
+      'expect-code-sha': { type: 'string' },
+      'expect-content-sha': { type: 'string' },
+      'expect-pagefind-entry-sha256': { type: 'string' },
+    },
+  });
+  const [url] = positionals;
+  if (positionals.length !== 1 || !url) throw new Error('Expected one site URL');
+  const expected = {
+    codeSha: values['expect-code-sha'],
+    contentSha: values['expect-content-sha'],
+    pagefindEntrySha256: values['expect-pagefind-entry-sha256'],
+  };
+  return { url, checkHeaders: values['check-headers'], expected };
 }
 
-export function parseSmokeArgs(argv: readonly string[]): ParsedSmokeArgs {
-  let checkHeaders = false;
-  const positionals: string[] = [];
-  for (const arg of argv) {
-    if (arg === '--check-headers') {
-      checkHeaders = true;
-    } else if (arg.startsWith('-')) {
-      throw new Error(`Unsupported option: ${arg}`);
-    } else {
-      positionals.push(arg);
-    }
+function requireNoStore(headers: Headers, path: string) {
+  const cache = headers.get('cache-control') ?? '';
+  const directives = cache
+    .toLowerCase()
+    .split(',')
+    .map((value) => value.trim());
+  if (
+    !directives.includes('no-store') ||
+    directives.includes('public') ||
+    directives.some((value) => /^max-age\s*=\s*3600$/.test(value))
+  ) {
+    throw new Error(`${path}: expected no-store cache-control, got ${cache}`);
   }
-  if (positionals.length !== 1 || !positionals[0]) {
-    throw new Error('Usage: node scripts/smoke-site.ts [--check-headers] <site-url>');
-  }
-  return { url: positionals[0], checkHeaders };
 }
 
 export function validateSecurityHeaders(headers: Headers): void {
@@ -92,33 +113,78 @@ export async function smokeSite(baseUrl: string, options: SmokeOptions = {}): Pr
   const checks = [
     { path: '', kind: 'html' },
     { path: 'zh/', kind: 'html' },
+    { path: 'pagefind/pagefind-entry.json', kind: 'index' },
     { path: 'pagefind/pagefind.js', kind: 'js' },
     { path: `__release-smoke-missing-${randomUUID()}/`, kind: 'missing' },
   ] as const;
   const deadline = performance.now() + timeoutMs;
+  async function get(path: string, status = 200) {
+    const remaining = Math.max(1, Math.ceil(deadline - performance.now()));
+    const url = new URL(path, base);
+    const response = await fetch(url, {
+      redirect: 'manual',
+      cache: 'no-store',
+      signal: AbortSignal.timeout(Math.min(requestTimeoutMs, remaining)),
+    });
+    const bytes = Buffer.from(await response.arrayBuffer());
+    if (response.status !== status)
+      throw new Error(`${url.pathname}: expected ${status}, got ${response.status}`);
+    return { bytes, headers: response.headers };
+  }
+
+  async function checkIndex(bytes: Buffer, headers: Headers) {
+    const languages = JSON.parse(bytes.toString())?.languages;
+    if (
+      !languages ||
+      typeof languages !== 'object' ||
+      Array.isArray(languages) ||
+      !Object.keys(languages).length
+    )
+      throw new Error('Expected non-empty Pagefind languages map');
+    const expected = Object.entries(options.expected ?? {}).filter(
+      ([, value]) => value !== undefined,
+    );
+    if (expected.length) {
+      if (checkHeaders) requireNoStore(headers, 'pagefind-entry.json');
+      const deploy = await get('.well-known/deploy.json');
+      if (checkHeaders) requireNoStore(deploy.headers, 'deploy.json');
+      const manifest = JSON.parse(deploy.bytes.toString());
+      for (const [key, value] of expected) {
+        if (manifest?.[key] !== value)
+          throw new Error(`deploy.json: expected ${key}=${value}, got ${manifest?.[key]}`);
+      }
+      if (manifest.pagefindEntrySha256 !== createHash('sha256').update(bytes).digest('hex'))
+        throw new Error('Pagefind entry digest differs from deploy.json');
+    }
+    for (const language of Object.values(languages)) {
+      if (
+        !language ||
+        typeof language !== 'object' ||
+        !('hash' in language) ||
+        typeof language.hash !== 'string' ||
+        !/^[a-z0-9_-]+$/i.test(language.hash)
+      )
+        throw new Error('Invalid Pagefind language hash');
+      const path = `pagefind/pagefind.${language.hash}.pf_meta`;
+      const meta = await get(path);
+      if (!meta.bytes.length || meta.headers.get('content-type')?.startsWith('text/html'))
+        throw new Error(`${path}: expected non-empty binary metadata`);
+    }
+  }
+
   const observedFailures = new Set<string>();
   do {
     const results = await Promise.all(
       checks.map(async ({ path, kind }) => {
-        const url = new URL(path, base);
         try {
-          const remaining = Math.max(1, Math.ceil(deadline - performance.now()));
-          const response = await fetch(url, {
-            method: 'GET',
-            redirect: 'manual',
-            cache: 'no-store',
-            signal: AbortSignal.timeout(Math.min(requestTimeoutMs, remaining)),
-          });
-          const body = await response.text();
-          const expectedStatus = kind === 'missing' ? 404 : 200;
-          if (response.status !== expectedStatus)
-            throw new Error(`expected ${expectedStatus}, got ${response.status}`);
+          const { bytes, headers } = await get(path, kind === 'missing' ? 404 : 200);
           if (kind === 'missing') return null;
-          const contentType = response.headers
-            .get('content-type')
-            ?.split(';')[0]
-            ?.trim()
-            .toLowerCase();
+          if (kind === 'index') {
+            await checkIndex(bytes, headers);
+            return null;
+          }
+          const body = bytes.toString();
+          const contentType = headers.get('content-type')?.split(';')[0]?.trim().toLowerCase();
           if (!body.trim()) throw new Error('empty response body');
           if (kind === 'html' && contentType !== 'text/html')
             throw new Error(`expected HTML, got ${contentType}`);
@@ -130,35 +196,22 @@ export async function smokeSite(baseUrl: string, options: SmokeOptions = {}): Pr
             throw new Error(`expected JavaScript without HTML fallback, got ${contentType}`);
           }
           if (checkHeaders && path === '') {
-            validateSecurityHeaders(response.headers);
+            validateSecurityHeaders(headers);
             const assetPath = discoverAstroAssetPath(body);
             if (!assetPath) {
               throw new Error(
                 'could not discover /_astro/*.css or /_astro/*.js asset from root HTML',
               );
             }
-            const assetUrl = new URL(assetPath, base);
-            const assetRemaining = Math.max(1, Math.ceil(deadline - performance.now()));
-            const assetResponse = await fetch(assetUrl, {
-              method: 'GET',
-              redirect: 'manual',
-              cache: 'no-store',
-              signal: AbortSignal.timeout(Math.min(requestTimeoutMs, assetRemaining)),
-            });
-            await assetResponse.text();
-            if (assetResponse.status !== 200) {
-              throw new Error(`${assetUrl.pathname}: expected 200, got ${assetResponse.status}`);
-            }
-            const cacheControl = assetResponse.headers.get('cache-control')?.toLowerCase() ?? '';
-            if (!cacheControl.includes('immutable')) {
-              throw new Error(
-                `${assetUrl.pathname}: expected immutable cache-control, got ${JSON.stringify(assetResponse.headers.get('cache-control'))}`,
-              );
-            }
+            const asset = await get(assetPath);
+            const cache = asset.headers.get('cache-control') ?? '';
+            if (!cache.toLowerCase().includes('immutable'))
+              throw new Error(`${assetPath}: expected immutable cache-control, got ${cache}`);
           }
           return null;
         } catch (error) {
-          return `${url.href}: ${error instanceof Error ? error.message : String(error)}`;
+          const message = error instanceof Error ? error.message : String(error);
+          return message.startsWith('/') ? message : `${path || '/'}: ${message}`;
         }
       }),
     );
@@ -175,22 +228,12 @@ export async function smokeSite(baseUrl: string, options: SmokeOptions = {}): Pr
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  let parsed: ParsedSmokeArgs;
   try {
-    parsed = parseSmokeArgs(process.argv.slice(2));
+    const parsed = parseSmokeArgs(process.argv.slice(2));
+    await smokeSite(parsed.url, parsed);
+    console.log(`GET smoke${parsed.checkHeaders ? ' (+headers)' : ''} passed: ${parsed.url}`);
   } catch (error: unknown) {
     console.error(error instanceof Error ? error.message : String(error));
     process.exitCode = 1;
-    parsed = { url: '', checkHeaders: false };
-  }
-  if (parsed.url) {
-    smokeSite(parsed.url, { checkHeaders: parsed.checkHeaders })
-      .then(() =>
-        console.log(`GET smoke${parsed.checkHeaders ? ' (+headers)' : ''} passed: ${parsed.url}`),
-      )
-      .catch((error: unknown) => {
-        console.error(error instanceof Error ? error.message : String(error));
-        process.exitCode = 1;
-      });
   }
 }

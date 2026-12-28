@@ -111,6 +111,7 @@ jobs:
     timeout-minutes: 15
     outputs:
       content-sha: ${{ steps.content_meta.outputs.sha }}
+      pagefind-entry-sha256: ${{ steps.manifest.outputs.pagefind_entry_sha256 }}
       workers-artifact: ${{ steps.workers_upload.outputs.artifact-id }}
     steps:
       - id: checkout_code
@@ -119,6 +120,11 @@ jobs:
         with:
           ref: ${{ needs.resolve.outputs.code-sha }}
           persist-credentials: false
+      - name: Require private content access
+        env:
+          CONTENT_REPO_TOKEN: ${{ secrets.CONTENT_REPO_TOKEN }}
+        run: |
+          : "${CONTENT_REPO_TOKEN:?Configure CONTENT_REPO_TOKEN to read the content repository}"
       - id: checkout_content
         name: Checkout standalone content repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -126,7 +132,7 @@ jobs:
           repository: ${{ needs.resolve.outputs.content-repo }}
           ref: ${{ needs.resolve.outputs.content-ref }}
           path: .content-src
-          token: ${{ secrets.CONTENT_REPO_TOKEN || github.token }}
+          token: ${{ secrets.CONTENT_REPO_TOKEN }}
           persist-credentials: false
       - id: content_meta
         name: Record resolved content commit SHA
@@ -147,9 +153,25 @@ jobs:
         name: Validate content collection schema, assets, and internal links
         run: node scripts/content.ts check --dir "$PWD/.content-src"
       - id: production_build
-        name: Build site with injected content and prepare Workers artifact
+        name: Build site with injected content
+        run: CONTENT_DIR="$PWD/.content-src" vp run --no-cache build
+      # Minimum supported baseline is v1.14.1 (content checks, Pagefind entry and Workers prebuild).
+      # Historical releases lack the finalizer, so use the workflow commit for post-processing.
+      - name: Checkout workflow tools
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          path: .workflow-tools
+          fetch-depth: 1
+          persist-credentials: false
+      - id: manifest
+        name: Record production build and Pagefind digest
+        env:
+          CODE_SHA: ${{ needs.resolve.outputs.code-sha }}
+          CONTENT_SHA: ${{ steps.content_meta.outputs.sha }}
+        run: node .workflow-tools/scripts/finalize-dist-manifest.ts --dist dist --code-sha "$CODE_SHA" --content-sha "$CONTENT_SHA"
+      - name: Verify site and prepare Workers artifact
         run: |
-          CONTENT_DIR="$PWD/.content-src" vp run --no-cache build
           node scripts/check-production-output.ts dist "$SITE_URL"
           vp run links:check:ci
           rm -rf .cloudflare/output
@@ -177,7 +199,7 @@ jobs:
       - id: checkout_code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ needs.resolve.outputs.code-sha }}
+          ref: ${{ github.sha }}
           persist-credentials: false
       - id: setup_vp
         uses: voidzero-dev/setup-vp@12ac3887d08942687c0a9b09c59b320aacd7bf11 # v1.22.1
@@ -189,6 +211,12 @@ jobs:
         with:
           artifact-ids: ${{ needs.build_site.outputs.workers-artifact }}
           path: .cloudflare/output/v1/
+      - id: previous
+        name: Capture active Worker version for manual rollback
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: node scripts/rollback-workers.ts --worker sionrbot-blog --capture-previous
       - id: workers_deploy
         name: Deploy prebuilt site to Cloudflare Workers
         env:
@@ -210,7 +238,14 @@ jobs:
           echo "tag=${DEPLOY_TAG}" >> "$GITHUB_OUTPUT"
       - id: workers_smoke
         name: Smoke-check live production URL and security headers
-        run: node scripts/smoke-site.ts --check-headers https://sionrbot.xyz/
+        env:
+          CODE_SHA: ${{ needs.resolve.outputs.code-sha }}
+          CONTENT_SHA: ${{ needs.build_site.outputs.content-sha }}
+          PAGEFIND_ENTRY_SHA256: ${{ needs.build_site.outputs.pagefind-entry-sha256 }}
+        run: |
+          node scripts/smoke-site.ts --check-headers \
+            --expect-code-sha "$CODE_SHA" --expect-content-sha "$CONTENT_SHA" \
+            --expect-pagefind-entry-sha256 "$PAGEFIND_ENTRY_SHA256" "$SITE_URL"
       - id: summary
         if: ${{ always() }}
         name: Write deployment summary
@@ -220,6 +255,8 @@ jobs:
           CONTENT_REPO: ${{ needs.resolve.outputs.content-repo }}
           CONTENT_SHA: ${{ needs.build_site.outputs.content-sha }}
           DEPLOY_TAG: ${{ steps.workers_deploy.outputs.tag }}
+          PREVIOUS_VERSION_ID: ${{ steps.previous.outputs.previous_version_id }}
+          PREVIOUS_STATUS: ${{ steps.previous.outputs.previous_version_status }}
           DEPLOY_OUTCOME: ${{ steps.workers_deploy.outcome }}
           SMOKE_OUTCOME: ${{ steps.workers_smoke.outcome }}
           DEPLOY_REASON: ${{ needs.resolve.outputs.reason }}
@@ -238,7 +275,11 @@ jobs:
             echo ""
             echo "### Instant rollback"
             echo ""
-            echo '```bash'
-            echo "gh workflow run rollback.yml -f version_ref=${DEPLOY_TAG:-<previous-deploy-tag-or-uuid>} -f reason=\"Describe incident\""
-            echo '```'
+            if [[ -n "$PREVIOUS_VERSION_ID" ]]; then
+              echo '```bash'
+              echo "gh workflow run rollback.yml -f version_ref=${PREVIOUS_VERSION_ID} -f reason=\"Describe incident\""
+              echo '```'
+            else
+              echo "No single previous version captured (${PREVIOUS_STATUS:-lookup did not run})."
+            fi
           } >> "$GITHUB_STEP_SUMMARY"

@@ -31,6 +31,8 @@ jobs:
     outputs:
       scope: ${{ steps.scope.outputs.scope }}
       reason: ${{ steps.scope.outputs.reason }}
+      build-sha: ${{ steps.manifest.outputs.build_sha }}
+      pagefind-entry-sha256: ${{ steps.manifest.outputs.pagefind_entry_sha256 }}
       dist-artifact: ci-dist-${{ github.run_id }}-${{ github.run_attempt }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -60,6 +62,13 @@ jobs:
       - name: Build production site
         if: steps.scope.outputs.scope == 'full'
         run: vp run --no-cache build
+      - id: manifest
+        name: Record fixture build and Pagefind digest
+        if: steps.scope.outputs.scope == 'full'
+        run: |
+          sha="$(git rev-parse HEAD)"
+          echo "build_sha=$sha" >> "$GITHUB_OUTPUT"
+          node scripts/finalize-dist-manifest.ts --dist dist --code-sha "$sha" --content-sha fixture
       - name: Verify production output
         if: steps.scope.outputs.scope == 'full'
         run: node scripts/check-production-output.ts dist https://sionrbot.xyz/
@@ -315,7 +324,12 @@ jobs:
       - name: Smoke-check PR Preview and security headers
         env:
           PREVIEW_URL: ${{ steps.deploy_preview.outputs.url }}
-        run: node scripts/smoke-site.ts --check-headers "$PREVIEW_URL"
+          CODE_SHA: ${{ needs.stage_preflight.outputs.build-sha }}
+          PAGEFIND_ENTRY_SHA256: ${{ needs.stage_preflight.outputs.pagefind-entry-sha256 }}
+        run: |
+          node scripts/smoke-site.ts --check-headers \
+            --expect-code-sha "$CODE_SHA" --expect-content-sha fixture \
+            --expect-pagefind-entry-sha256 "$PAGEFIND_ENTRY_SHA256" "$PREVIEW_URL"
       - uses: ./.github/actions/browsers
         with:
           target: desktop
