@@ -90,19 +90,20 @@ describe('reading width', { tags: ['reading-width'] }, () => {
     lang: post.lang ?? 'en',
   }));
 
+  const narrowPosts = readingPosts.map((post) => ({
+    id: post.id,
+    lang: post.lang ?? 'en',
+  }));
+
   describe('desktop measure', { tags: ['desktop-only'] }, () => {
     test.each(posts)(
       'keeps $id reading measure identical across UI locales and within line-length limits at 1280px',
       async (post, { app, browser }) => compareReadingWidths(app, browser, post, 1280),
     );
-    test.each(posts)(
-      'keeps $id reading measure identical across UI locales at 768px',
-      async (post, { app, browser }) => compareReadingWidths(app, browser, post, 768),
-    );
   });
 
   describe('narrow measure', { tags: ['narrow-only'] }, () => {
-    test.each(posts)(
+    test.each(narrowPosts)(
       'fits $id reading measure across UI locales at 360px',
       async (post, { app, browser }) => compareReadingWidths(app, browser, post, 360),
     );

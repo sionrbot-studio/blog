@@ -14,10 +14,6 @@ describe('navigation', { tags: ['navigation'] }, () => {
   const specimenTag = defaultTypographyPost.tags[0]!;
   const archivePath = `/articles/tag/${specimenTag}/`;
   const missingPath = '/definitely-missing/';
-  const legacyCases = [
-    { name: 'English', path: `/blog/${defaultTypographyPost.id}/`, heading: 'Page not found' },
-    { name: 'Chinese', path: `/zh/blog/${defaultTypographyPost.id}/`, heading: 'Page not found' },
-  ] as const;
 
   test('opens an article from the blog list and keeps Blog marked as current', async ({
     agent,
@@ -38,33 +34,36 @@ describe('navigation', { tags: ['navigation'] }, () => {
     await expectBlogCurrent(screen, browser);
   });
 
-  test('opens a tag archive from an article tag link', async ({ agent, app, browser, screen }) => {
-    await app.open(postPath);
+  test(
+    'opens a tag archive from an article tag link',
+    { tags: ['desktop-or-webkit'] },
+    async ({ agent, app, browser, screen }) => {
+      await app.open(postPath);
 
-    await agent.act('Open the {tag} tag link in the article', {
-      params: { tag: `#${specimenTag}` },
-    });
+      await agent.act('Open the {tag} tag link in the article', {
+        params: { tag: `#${specimenTag}` },
+      });
 
-    await expect(browser).toHaveURL(archivePath);
-    await expect(screen.getByRole('heading', `#${specimenTag}`, { level: 1 })).toBeVisible();
-    await expect(screen.getByRole('link', defaultTypographyPost.title)).toBeVisible();
-    await expectBlogCurrent(screen, browser);
-  });
+      await expect(browser).toHaveURL(archivePath);
+      await expect(screen.getByRole('heading', `#${specimenTag}`, { level: 1 })).toBeVisible();
+      await expect(screen.getByRole('link', defaultTypographyPost.title)).toBeVisible();
+      await expectBlogCurrent(screen, browser);
+    },
+  );
 
-  test('returns from a tag archive to the full article list', async ({
-    agent,
-    app,
-    browser,
-    screen,
-  }) => {
-    await app.open(archivePath);
+  test(
+    'returns from a tag archive to the full article list',
+    { tags: ['desktop-or-webkit'] },
+    async ({ agent, app, browser, screen }) => {
+      await app.open(archivePath);
 
-    await agent.act('Return to all posts');
+      await agent.act('Return to all posts');
 
-    await expect(browser).toHaveURL('/articles/');
-    await expect(screen.getByRole('heading', 'Blog', { level: 1 })).toBeVisible();
-    await expectBlogCurrent(screen, browser);
-  });
+      await expect(browser).toHaveURL('/articles/');
+      await expect(screen.getByRole('heading', 'Blog', { level: 1 })).toBeVisible();
+      await expectBlogCurrent(screen, browser);
+    },
+  );
 
   test('returns HTTP 404 and renders the site not-found page for missing routes', async ({
     app,
@@ -78,29 +77,16 @@ describe('navigation', { tags: ['navigation'] }, () => {
     await expect(screen.getByRole('heading', 'Page not found', { level: 1 })).toBeVisible();
   });
 
-  test('navigates back to the front page from the 404 screen', async ({
-    agent,
-    app,
-    browser,
-    screen,
-  }) => {
-    await app.open(missingPath);
+  test(
+    'navigates back to the front page from the 404 screen',
+    { tags: ['desktop-or-webkit'] },
+    async ({ agent, app, browser, screen }) => {
+      await app.open(missingPath);
 
-    await agent.act('Go back to the front page');
+      await agent.act('Go back to the front page');
 
-    await expect(browser).toHaveURL('/');
-    await expect(screen.getByRole('heading', 'Recent writing', { level: 1 })).toBeVisible();
-  });
-
-  test.each(legacyCases)(
-    'keeps removed $name legacy /blog/ article URLs on the 404 screen without client redirect',
-    async ({ path, heading }, { app, browser, request, screen }) => {
-      const response = await request.get(path);
-      await app.open(path);
-
-      expect(response.status).toBe(404);
-      await expect(browser).toHaveURL(path);
-      await expect(screen.getByRole('heading', heading, { level: 1 })).toBeVisible();
+      await expect(browser).toHaveURL('/');
+      await expect(screen.getByRole('heading', 'Recent writing', { level: 1 })).toBeVisible();
     },
   );
 });

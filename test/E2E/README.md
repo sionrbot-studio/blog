@@ -11,8 +11,8 @@ Add `--target desktop,narrow,webkit` to isolated suites to include WebKit at 360
 | `vp run test:e2e --variant default --strict-cache`   | Search, navigation, themes, accessibility, responsive layout and reading width |
 | `vp run test:e2e --variant i18n --strict-cache`      | Language changes, original content, pagination, anchors and error pages        |
 | `vp run test:e2e --variant rendering --strict-cache` | Local scrolling of wide content and platform-specific screenshots              |
-| `vp run test:e2e:ai --no-cache`                      | Visual legibility of tables, code and math in both themes                      |
-| `vp run test:e2e:live --no-cache`                    | The home page and the complete reading journey on the sample site              |
+| `vp run test:e2e:ai --no-cache`                      | Visual legibility of tables and math in dark mode                              |
+| `vp run test:e2e:live --no-cache`                    | The complete reading journey on the sample site                                |
 | `vp run test:e2e:reading --no-cache`                 | Just the reading journey, using the standalone configuration                   |
 
 For live model calls, set `GOOGLE_GENERATIVE_AI_API_KEY` in the environment or the root
