@@ -162,7 +162,12 @@ function verifyReleaseMetaChanges(
   }
 
   if (entries.some((entry) => entry.path === 'package.json')) {
-    const basePkgRaw = git(cwd, 'show', `${baseSha}:package.json`);
+    let basePkgRaw: string;
+    try {
+      basePkgRaw = git(cwd, 'show', `${baseSha}:package.json`);
+    } catch {
+      return { ok: false, reason: 'unable to read base package.json' };
+    }
     const pkgCheck = isReleaseMetaPackageDiff(basePkgRaw, headPkgRaw);
     if (!pkgCheck.ok) return pkgCheck;
     if (pkgCheck.version !== manifestVersion) {

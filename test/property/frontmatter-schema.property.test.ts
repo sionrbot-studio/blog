@@ -135,8 +135,8 @@ describe('frontmatter parser and schema properties', () => {
     await fc.assert(
       fc.property(
         heroImageArb,
-        fc.constantFrom(undefined, ''),
-        fixedLengthStringArb(1, 40),
+        fc.constantFrom(undefined, '', ' ', '\t　'),
+        fixedLengthStringArb(1, 40).filter((value) => value.trim().length > 0),
         (heroImage, missingAlt, validAlt) => {
           const invalid = blogFrontmatterSchema.safeParse({
             title: 'Hero test',

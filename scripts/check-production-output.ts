@@ -3,13 +3,25 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { load } from 'cheerio';
 
-/** Check the actual production output, rather than a separately rebuilt fixture. */
-export async function checkProductionOutput(directory: string, siteUrl: string): Promise<void> {
-  const site = new URL(siteUrl);
-  if (!['http:', 'https:'].includes(site.protocol) || site.search || site.hash) {
-    throw new Error('Expected an HTTP site URL without query or fragment');
+export function parseDeploymentUrl(siteUrl: string): URL {
+  const site = URL.parse(siteUrl);
+  if (
+    !site ||
+    !['http:', 'https:'].includes(site.protocol) ||
+    site.username ||
+    site.password ||
+    site.search ||
+    site.hash
+  ) {
+    throw new Error('Expected an HTTP site URL without credentials, query or fragment');
   }
   if (!site.pathname.endsWith('/')) site.pathname += '/';
+  return site;
+}
+
+/** Check the actual production output, rather than a separately rebuilt fixture. */
+export async function checkProductionOutput(directory: string, siteUrl: string): Promise<void> {
+  const site = parseDeploymentUrl(siteUrl);
   const base = site.pathname;
   for (const prefix of ['', 'zh/']) {
     const route = prefix || './';
@@ -59,5 +71,5 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   if (!directory || !siteUrl)
     throw new Error('Usage: check-production-output.ts <directory> <site-url>');
   await checkProductionOutput(directory, siteUrl);
-  console.log(`Verified production search output for ${siteUrl}`);
+  console.log('Verified production search output');
 }

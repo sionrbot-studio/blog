@@ -17,6 +17,7 @@ export const noMatchQuery = 'zzzxxyyqqnomatch';
 export const searchArticleUrl = `/articles/${defaultChinesePost.id}/`;
 
 const controlledIndexScript = `export async function options() {}
+let failedOnce = false;
 export async function search(query) {
   if (query === 'slow') {
     document.documentElement.dataset.slowStarted = 'true';
@@ -25,6 +26,10 @@ export async function search(query) {
   }
   return { results: Array.from({ length: query === 'paged' ? 25 : query === 'many' ? 12 : 1 }, (_, i) => ({
     data: async () => {
+      if (query === 'retry' && !failedOnce) {
+        failedOnce = true;
+        throw new Error('Temporary fragment failure');
+      }
       if (query === 'paged' && i >= 20 && !document.documentElement.dataset.pagedReleased) {
         document.documentElement.dataset.pagedStarted = 'true';
         await new Promise(resolve => document.addEventListener('finish-paged', resolve, { once: true }));

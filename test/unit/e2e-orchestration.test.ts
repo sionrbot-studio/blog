@@ -27,6 +27,7 @@ import {
   detectVariantRoutingTags,
   parseE2EArgs,
   planTargetRuns,
+  readSelectedCount,
 } from '../../test/E2E/support/run-e2e.ts';
 import {
   collectPreviewAppLogFailures,
@@ -52,6 +53,28 @@ function validManifest(overrides: Partial<E2EManifest> = {}): E2EManifest {
     ...overrides,
   };
 }
+
+test('multi-pass counts distinguish empty selections from missing or invalid reports', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'e2e-report-'));
+  const path = join(dir, 'report.json');
+  try {
+    await expect(readSelectedCount(dir)).rejects.toThrow(path);
+    for (const raw of [
+      '{',
+      '{}',
+      ...[-1, 0.5, '1', null].map((selected) => JSON.stringify({ run: { summary: { selected } } })),
+    ]) {
+      writeFileSync(path, raw);
+      await expect(readSelectedCount(dir)).rejects.toThrow(path);
+    }
+    for (const selected of [0, 3]) {
+      writeFileSync(path, JSON.stringify({ run: { summary: { selected } } }));
+      await expect(readSelectedCount(dir)).resolves.toBe(selected);
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
 
 describe('parseE2EArgs', () => {
   test('selects expected defaults for deterministic, ai, and live entries', () => {
@@ -779,6 +802,29 @@ describe('preview browser check and Lighthouse CI helpers', () => {
     const dir = mkdtempSync(join(tmpdir(), 'lhci-dist-check-'));
     try {
       expect(() => runLighthouse(dir, {})).toThrow(/vp run build/);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test('shard probes require a URL array and honor the supplied environment for empty shards', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'lhci-shard-'));
+    const config = join(dir, 'lighthouserc.cjs');
+    const run = () =>
+      runLighthouse(dir, { TEST_SHARD: '2/2', CHROME_PATH: 'unused' }, ['--shard', '2/2']);
+    try {
+      mkdirSync(join(dir, 'dist'));
+      writeFileSync(join(dir, 'dist/index.html'), '');
+      expect(run).toThrow(/lighthouserc.cjs/);
+      for (const url of [undefined, 'http://localhost/', [1], ['not a URL']]) {
+        writeFileSync(config, 'module.exports = ' + JSON.stringify({ ci: { collect: { url } } }));
+        expect(run).toThrow(/collect.url/);
+      }
+      writeFileSync(
+        config,
+        'module.exports = {ci:{collect:{url: process.env.TEST_SHARD === process.env.LHCI_SHARD ? [] : null}}}',
+      );
+      expect(run).not.toThrow();
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

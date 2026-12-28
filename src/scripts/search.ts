@@ -68,6 +68,7 @@ export function setupSearch(root: HTMLElement) {
   let version = 0;
   let timer: ReturnType<typeof setTimeout>;
   let composing = false;
+  let queryIncomplete = false;
 
   const loadIndex = () => {
     indexPromise ??= (async () => {
@@ -121,6 +122,7 @@ export function setupSearch(root: HTMLElement) {
     more.hidden = true;
     shown = 0;
     if (!query) {
+      queryIncomplete = false;
       more.disabled = false;
       status.textContent = '';
       return;
@@ -136,6 +138,7 @@ export function setupSearch(root: HTMLElement) {
         more.disabled = false;
         status.textContent = messages.empty!;
       } else await appendResults(request);
+      if (request === version) queryIncomplete = false;
     } catch {
       if (request === version) status.textContent = messages.error!;
     }
@@ -144,6 +147,7 @@ export function setupSearch(root: HTMLElement) {
   const schedule = (immediate = false) => {
     clearTimeout(timer);
     const request = ++version;
+    queryIncomplete = true;
     // Old result batches must not be started under the new query's generation.
     more.hidden = true;
     more.disabled = true;
@@ -181,8 +185,7 @@ export function setupSearch(root: HTMLElement) {
       if (list.childElementCount > 0) more.disabled = false;
     },
     resume() {
-      // Only an interrupted query with no completed results needs a fresh run.
-      if (more.disabled) schedule(true);
+      if (queryIncomplete) schedule(true);
     },
   };
 }

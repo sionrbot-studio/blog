@@ -72,6 +72,11 @@ describe('blog and page frontmatter schemas', () => {
     pubDate: '2026-01-01',
   };
 
+  test.each(['', '  ', '\t　'])('rejects blank article title %j', (title) => {
+    const result = blogFrontmatterSchema.safeParse({ ...validBlog, title });
+    expect(result.error?.issues[0]?.path).toEqual(['title']);
+  });
+
   test('applies default tags, draft, and lang while coercing dates', () => {
     const parsed = blogFrontmatterSchema.parse(validBlog);
     expect(parsed.tags).toEqual([]);
@@ -115,7 +120,7 @@ describe('blog and page frontmatter schemas', () => {
     );
     const image = { src: '/hero.png', width: 1200, height: 630 };
 
-    for (const heroAlt of [undefined, '']) {
+    for (const heroAlt of [undefined, '', '   ', '\t　']) {
       const missing = customSchema.safeParse({ ...validBlog, heroImage: image, heroAlt });
       expect(missing.success).toBe(false);
       expect(missing.error?.issues[0]?.path).toEqual(['heroAlt']);

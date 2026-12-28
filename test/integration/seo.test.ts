@@ -51,6 +51,15 @@ describe.each(['default', 'override'] as const)('SEO-01: %s deployment', (varian
   const base = deployment.pathname;
   const home = `${expectedOrigin}${base.replace(/\/$/, '')}/`;
 
+  test.each(['/404.html', '/zh/404/'])(
+    'omits Open Graph URLs on noindex page %s',
+    async (route) => {
+      const $ = await readHtml(dist(), route);
+      expect($('meta[name="robots"]').attr('content')).toBe('noindex');
+      expect($('meta[property="og:url"]')).toHaveLength(0);
+    },
+  );
+
   test('indexed pages agree with their canonical and Open Graph URLs', async () => {
     const urls = await sitemapUrls(dist(), base);
     expect(urls.length).toBeGreaterThan(0);

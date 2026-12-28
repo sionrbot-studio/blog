@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { pathToFileURL } from 'node:url';
+import { parse } from 'yaml';
 
 export interface PackagePinDeclarations {
   devEngines?: {
@@ -50,51 +51,22 @@ export interface ReleasePinCheckResult {
 
 const EXACT_SEMVER = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-[0-9A-Za-z.-]+)?$/;
 
-function stripYamlScalar(raw: string): string {
-  const trimmed = raw.trim();
-  if (
-    (trimmed.startsWith("'") && trimmed.endsWith("'")) ||
-    (trimmed.startsWith('"') && trimmed.endsWith('"'))
-  ) {
-    return trimmed.slice(1, -1).trim();
-  }
-  const commentIndex = trimmed.indexOf(' #');
-  return (commentIndex === -1 ? trimmed : trimmed.slice(0, commentIndex)).trim();
+function isMapping(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-/** Extract toolchain pin declarations from pnpm-workspace.yaml without external YAML parsers. */
 export function parseWorkspacePins(workspaceYaml: string): WorkspacePinDeclarations {
-  let hasNodeVersion = false;
-  let hasRuntimeOnFail = false;
-  let pmOnFail: string | null = null;
-  let vitePlusCatalogVersion: string | null = null;
-  let inCatalog = false;
-
-  for (const rawLine of workspaceYaml.split(/\r?\n/)) {
-    const trimmed = rawLine.trim();
-    if (!trimmed || trimmed.startsWith('#')) continue;
-
-    const indent = rawLine.length - rawLine.trimStart().length;
-    if (indent === 0) {
-      inCatalog = /^catalog\s*:(?:\s*#.*)?$/.test(trimmed);
-      if (/^nodeVersion\s*:/.test(trimmed)) {
-        hasNodeVersion = true;
-      }
-      if (/^runtimeOnFail\s*:/.test(trimmed)) {
-        hasRuntimeOnFail = true;
-      }
-      const pmMatch = /^pmOnFail\s*:\s*(.+)$/.exec(trimmed);
-      if (pmMatch) pmOnFail = stripYamlScalar(pmMatch[1]!);
-      continue;
-    }
-
-    if (inCatalog) {
-      const vpMatch = /^['"]?vite-plus['"]?\s*:\s*(.+)$/.exec(trimmed);
-      if (vpMatch) vitePlusCatalogVersion = stripYamlScalar(vpMatch[1]!);
-    }
+  const workspace: unknown = parse(workspaceYaml);
+  if (!isMapping(workspace) || !isMapping(workspace.catalog)) {
+    throw new Error('workspace root and catalog must be mappings');
   }
-
-  return { hasNodeVersion, hasRuntimeOnFail, pmOnFail, vitePlusCatalogVersion };
+  const version = workspace.catalog['vite-plus'];
+  return {
+    hasNodeVersion: Object.hasOwn(workspace, 'nodeVersion'),
+    hasRuntimeOnFail: Object.hasOwn(workspace, 'runtimeOnFail'),
+    pmOnFail: typeof workspace.pmOnFail === 'string' ? workspace.pmOnFail : null,
+    vitePlusCatalogVersion: typeof version === 'string' ? version : null,
+  };
 }
 
 function normalizeVersion(version: string): string {
@@ -137,30 +109,35 @@ export function verifyReleasePins(input: ReleasePinCheckInput): ReleasePinCheckR
     );
   }
 
-  const workspace = parseWorkspacePins(input.workspaceYaml);
-  if (workspace.hasNodeVersion) {
-    errors.push(
-      'pnpm-workspace.yaml must not declare duplicate nodeVersion (package.json devEngines.runtime is the single source of truth)',
-    );
-  }
-  if (workspace.hasRuntimeOnFail) {
-    errors.push(
-      'pnpm-workspace.yaml must not declare runtimeOnFail (package.json devEngines.runtime.onFail is the single source of truth; pnpm 11 syncs workspace runtimeOnFail over package.json during install)',
-    );
-  }
-  if (workspace.pmOnFail !== 'ignore') {
-    errors.push(
-      `pnpm-workspace.yaml pmOnFail must be "ignore" (got ${JSON.stringify(workspace.pmOnFail)})`,
-    );
-  }
-  const declaredVitePlus =
-    workspace.vitePlusCatalogVersion && EXACT_SEMVER.test(workspace.vitePlusCatalogVersion)
-      ? workspace.vitePlusCatalogVersion
-      : null;
-  if (!declaredVitePlus) {
-    errors.push(
-      `pnpm-workspace.yaml catalog["vite-plus"] must pin an exact version (got ${JSON.stringify(workspace.vitePlusCatalogVersion)})`,
-    );
+  let declaredVitePlus: string | null = null;
+  try {
+    const workspace = parseWorkspacePins(input.workspaceYaml);
+    if (workspace.hasNodeVersion) {
+      errors.push(
+        'pnpm-workspace.yaml must not declare duplicate nodeVersion (package.json devEngines.runtime is the single source of truth)',
+      );
+    }
+    if (workspace.hasRuntimeOnFail) {
+      errors.push(
+        'pnpm-workspace.yaml must not declare runtimeOnFail (package.json devEngines.runtime.onFail is the single source of truth; pnpm 11 syncs workspace runtimeOnFail over package.json during install)',
+      );
+    }
+    if (workspace.pmOnFail !== 'ignore') {
+      errors.push(
+        `pnpm-workspace.yaml pmOnFail must be "ignore" (got ${JSON.stringify(workspace.pmOnFail)})`,
+      );
+    }
+    declaredVitePlus =
+      workspace.vitePlusCatalogVersion && EXACT_SEMVER.test(workspace.vitePlusCatalogVersion)
+        ? workspace.vitePlusCatalogVersion
+        : null;
+    if (!declaredVitePlus) {
+      errors.push(
+        `pnpm-workspace.yaml catalog["vite-plus"] must pin an exact version (got ${JSON.stringify(workspace.vitePlusCatalogVersion)})`,
+      );
+    }
+  } catch (error) {
+    errors.push(`pnpm-workspace.yaml: ${String(error)}`);
   }
 
   const actualNode = normalizeVersion(input.actual.nodeVersion);

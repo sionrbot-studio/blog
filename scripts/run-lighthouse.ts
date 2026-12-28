@@ -172,28 +172,35 @@ export function buildLighthousePasses(options: {
   return options.preset ? allPasses.filter((pass) => pass.name === options.preset) : allPasses;
 }
 
-function resolveShardUrls(root: string, shard: LighthouseShard): readonly string[] {
+function resolveShardUrls(root: string, env: NodeJS.ProcessEnv): readonly string[] {
   const configPath = join(root, 'lighthouserc.cjs');
-  if (!existsSync(configPath)) return [];
+  if (!existsSync(configPath)) throw new Error(`Missing Lighthouse config: ${configPath}`);
   const probe = spawnSync(
     process.execPath,
     [
       '-e',
-      'const cfg = require(process.argv[1]); console.log(JSON.stringify(cfg.ci?.collect?.url ?? []));',
+      'const cfg = require(process.argv[1]); console.log(JSON.stringify(cfg?.ci?.collect?.url ?? null));',
       configPath,
     ],
     {
       cwd: root,
-      env: { ...process.env, LHCI_SHARD: `${shard.index}/${shard.total}` },
+      env,
       encoding: 'utf8',
     },
   );
+  if (probe.error) throw probe.error;
   if (probe.status !== 0) {
-    throw new Error(
-      `Failed to evaluate lighthouserc.cjs for shard ${shard.index}/${shard.total}: ${probe.stderr.trim()}`,
-    );
+    throw new Error(`Failed to evaluate lighthouserc.cjs: ${probe.stderr.trim()}`);
   }
-  return JSON.parse(probe.stdout.trim()) as string[];
+  const urls: unknown = JSON.parse(probe.stdout);
+  if (
+    !Array.isArray(urls) ||
+    !urls.every((url) => typeof url === 'string' && URL.canParse(url)) ||
+    (!env.LHCI_SHARD && !urls.length)
+  ) {
+    throw new Error('Expected lighthouserc.cjs ci.collect.url to be an array of valid URLs');
+  }
+  return urls;
 }
 
 export function runLighthouse(
@@ -208,8 +215,11 @@ export function runLighthouse(
     );
   }
   const { preset, shard } = parseLighthouseArgs(argv);
+  const childEnv = { ...env };
+  if (shard) childEnv.LHCI_SHARD = `${shard.index}/${shard.total}`;
+  else delete childEnv.LHCI_SHARD;
+  const urls = resolveShardUrls(root, childEnv);
   if (shard) {
-    const urls = resolveShardUrls(root, shard);
     if (urls.length === 0) {
       console.log(
         `Lighthouse CI shard ${shard.index}/${shard.total}: no matching built pages; skipping.`,
@@ -224,17 +234,8 @@ export function runLighthouse(
   const chromePath = detectChromePath(env);
   const ci = env.CI === 'true';
   const passes = buildLighthousePasses({ chromePath, ci, preset, shard });
-  const childEnv: NodeJS.ProcessEnv = {
-    ...env,
-    ...(chromePath ? { CHROME_PATH: chromePath } : {}),
-  };
-  if (shard) {
-    childEnv.LHCI_SHARD = `${shard.index}/${shard.total}`;
-  } else {
-    delete childEnv.LHCI_SHARD;
-  }
-
   if (chromePath) {
+    childEnv.CHROME_PATH = chromePath;
     console.log(`Lighthouse CI browser: ${chromePath}`);
   }
 

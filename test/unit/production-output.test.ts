@@ -1,3 +1,4 @@
+import { spawnSync } from 'node:child_process';
 import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -34,6 +35,29 @@ test.each(['/', '/blog/'])('validates production search wiring at %s', async (ba
     checkProductionOutput(await output(base), `https://fixture.example${base}`),
   ).resolves.toBeUndefined();
 });
+
+test.each(['secretUser', ':secretPass', 'secretUser:secretPass'])(
+  'rejects deployment credentials without logging them (%s)',
+  async (credentials) => {
+    const site = 'https://' + credentials + '@fixture.example/';
+    await expect(checkProductionOutput(await output('/'), site)).rejects.toThrow(
+      /^Expected an HTTP site URL without credentials, query or fragment$/,
+    );
+    const result = spawnSync(
+      process.execPath,
+      ['scripts/content.ts', 'check', '--dir', 'src/content', '--build'],
+      {
+        encoding: 'utf8',
+        env: { ...process.env, SITE_URL: site },
+      },
+    );
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain('credentials');
+    expect(result.stdout + result.stderr).not.toMatch(
+      /secretUser|secretPass|Running production build/,
+    );
+  },
+);
 
 test('rejects output built for the other target', async () => {
   await expect(

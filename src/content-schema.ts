@@ -23,7 +23,7 @@ export function isValidBcp47Locale(value: string): boolean {
 export function createBlogFrontmatterSchema<TImage extends z.ZodType>(imageSchema: TImage) {
   return z
     .object({
-      title: z.string(),
+      title: z.string().regex(/\S/, 'title must not be blank'),
       lang: z
         .string()
         .refine(isValidBcp47Locale, 'lang must be a valid BCP 47 language tag')
@@ -36,7 +36,7 @@ export function createBlogFrontmatterSchema<TImage extends z.ZodType>(imageSchem
       tags: z.array(z.string()).default([]),
       draft: z.boolean().default(false),
     })
-    .refine((d) => !d.heroImage || d.heroAlt, {
+    .refine((d) => !d.heroImage || d.heroAlt?.trim(), {
       message: 'heroAlt is required when heroImage is set',
       path: ['heroAlt'],
     });

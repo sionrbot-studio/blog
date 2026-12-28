@@ -239,6 +239,20 @@ describe('search', { tags: ['search'] }, () => {
       await expect(interruptedPagination.more).toBeHidden();
     });
 
+    test('retries a failed first batch when reopened', async ({ controlledSearch }) => {
+      await controlledSearch.search(
+        'retry',
+        controlledSearch.status.filter({ hasText: searchCopy.en.error }),
+      );
+      await controlledSearch.input.press('Escape');
+      await controlledSearch.dialog.waitFor({ state: 'hidden' });
+
+      await controlledSearch.open();
+
+      await expect(controlledSearch.resultLink('retry 0')).toBeVisible();
+      await expect(controlledSearch.status).toHaveText('Results: 1');
+    });
+
     test('hides pagination immediately when the query changes', async ({
       browser,
       controlledSearch,
