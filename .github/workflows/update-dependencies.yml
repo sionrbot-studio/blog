@@ -48,5 +48,5 @@ jobs:
           changesets: false
           commit-message: 'chore(deps): update dependencies'
           pr-title: 'chore(deps): update dependencies'
-          post-update: vp fmt package.json pnpm-workspace.yaml .github/workflows .github/actions
+          post-update: vp fmt
           verify: vp run --no-cache verify
