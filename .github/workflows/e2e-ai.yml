@@ -41,19 +41,15 @@ jobs:
         env:
           GOOGLE_GENERATIVE_AI_API_KEY: ${{ secrets.GOOGLE_GENERATIVE_AI_API_KEY }}
         run: |
-          if [[ -n "$GOOGLE_GENERATIVE_AI_API_KEY" ]]; then
-            echo "configured=true" >> "$GITHUB_OUTPUT"
-          elif [[ "${{ github.event_name }}" == "workflow_dispatch" ]]; then
+          if [[ "$GITHUB_REPOSITORY" != "sionrbot-studio/blog" ]]; then
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [[ -z "$GOOGLE_GENERATIVE_AI_API_KEY" ]]; then
             echo "::error::Missing repository secret GOOGLE_GENERATIVE_AI_API_KEY required for AI E2E steps."
             exit 1
-          else
-            echo "configured=false" >> "$GITHUB_OUTPUT"
-            {
-              echo "### E2E AI skipped"
-              echo ""
-              echo "Repository secret \`GOOGLE_GENERATIVE_AI_API_KEY\` is not configured; skipping live AI E2E run."
-            } >> "$GITHUB_STEP_SUMMARY"
           fi
+          echo "configured=true" >> "$GITHUB_OUTPUT"
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

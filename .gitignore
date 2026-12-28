@@ -29,7 +29,6 @@ pnpm-debug.log*
 
 # test reports
 test/test-results/
-tests/test-results/
 .vitest/
 
 # E2E reports, logs, and ephemeral run manifests (keep .e2e/cache/ committable)
