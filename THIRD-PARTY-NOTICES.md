@@ -22,15 +22,16 @@ Sample content (text, company names, people) is fictional. Sample content contai
 
 ## Imported articles
 
-`src/content/blog/freedom.mdx` contains “重读自由软件宣言：计算在谁的机器上”,
+The [content repository](https://github.com/sionrbot-studio/content) hosts both imported articles.
+
+`blog/freedom.mdx` contains “重读自由软件宣言：计算在谁的机器上”,
 attributed in the supplied source document to @ShiZheng24517 on
 [X](https://x.com/ShiZheng24517/status/2109823256266248662), published 2026-10-13.
-Its body retains the original externally hosted
-[cover image](https://pbs.twimg.com/media/HUeZBawbkAAjZ03.jpg).
+The article omits the original [cover image](https://pbs.twimg.com/media/HUeZBawbkAAjZ03.jpg).
 The supplied document does not specify a license for the article or image;
 neither is covered by this repository's MIT license.
 
-`src/content/blog/assume-entropy.mdx` contains “Assume Entropy”,
+`blog/assume-entropy.mdx` contains “Assume Entropy”,
 attributed in the supplied source document to @jawestenberg on
 [X](https://x.com/jawestenberg/status/2124973478927642760), published 2026-11-23.
 The external cover image from the source document is omitted.

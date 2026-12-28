@@ -38,18 +38,8 @@ export function assertBuiltDist(root: string = projectRoot): string {
 }
 
 /** Direct CLI, MCP, doctor, live, and explore config when no isolated fixture manifest is active. */
-export function directE2EConfig(
-  overrides: {
-    readonly tests?: string;
-    readonly workers?: number;
-    readonly fullyParallel?: boolean;
-    readonly requireDist?: boolean;
-  } = {},
-): E2EConfig {
+export function directE2EConfig(): E2EConfig {
   const rawAppUrl = process.env.APP_URL?.trim();
-  if (overrides.requireDist && !rawAppUrl) {
-    assertBuiltDist();
-  }
   // Share one preview server across desktop and narrow targets when running locally;
   // when APP_URL is provided (e.g. Cloudflare Preview URL), drive it directly without spawning a server.
   const deployment = new URL(process.env.SITE_URL ?? DEFAULT_SITE_URL);
@@ -63,7 +53,7 @@ export function directE2EConfig(
             executable: 'vp',
             args: ['run', 'preview', '--host', url.hostname, '--port', '{port}'],
             inheritEnv: ['SITE_URL'],
-            ...(url.port === '0' ? {} : { reuseExisting: true }),
+            reuseExisting: true,
             log: '.e2e/logs/preview.log',
           },
         }),
@@ -72,10 +62,10 @@ export function directE2EConfig(
   };
   return {
     projectId: e2eProjectId,
-    tests: overrides.tests ?? 'test/E2E/*.e2e.ts',
+    tests: 'test/E2E/*.e2e.ts',
     targets: browserTargets(app),
-    workers: overrides.workers ?? deterministicWorkers(),
-    fullyParallel: overrides.fullyParallel ?? true,
+    workers: deterministicWorkers(),
+    fullyParallel: true,
     retries: 0,
     cache: { dir: e2eCacheDir },
     filters: e2eFilters(),

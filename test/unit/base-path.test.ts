@@ -1,7 +1,6 @@
 import { expect, test } from 'vite-plus/test';
 import { withBase, withoutBase } from '../../src/utils/base-path';
 import { canonicalPath, isErrorPage, pageIdentity } from '../../src/i18n/paths';
-import { localeFromPath } from '../../src/i18n/locales';
 
 const base = '/sionrbot-blog';
 
@@ -19,7 +18,6 @@ test('subpath pages preserve language identity and canonical policy', () => {
     '/sionrbot-blog/articles/post/',
   );
   expect(canonicalPath('/sionrbot-blog/zh/about/', base)).toBe('/sionrbot-blog/about/');
-  expect(localeFromPath('/sionrbot-blog/zh/articles/', base)).toBe('zh-Hans');
   expect(isErrorPage('/sionrbot-blog/404.html', base)).toBe(true);
   expect(isErrorPage('/sionrbot-blog/zh/404/', base)).toBe(true);
   expect(isErrorPage('/sionrbot-blog/articles/404/', base)).toBe(false);

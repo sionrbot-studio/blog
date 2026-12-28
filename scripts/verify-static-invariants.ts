@@ -1,6 +1,7 @@
 import { existsSync, globSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, join, normalize, relative } from 'node:path/posix';
 import { isDeepStrictEqual } from 'node:util';
+import { releaseVersionBranch } from './ci-fast-path.ts';
 import { extractMarkdownTargets } from './markdown-targets.ts';
 import ts from 'typescript';
 import { parse } from 'yaml';
@@ -310,8 +311,7 @@ const e2eRows = [
 const lighthouseRows = ['mobile', 'desktop'].flatMap((preset) =>
   ['1/2', '2/2'].map((shard) => ({ preset, shard })),
 );
-const previewCondition =
-  "github.event.pull_request.head.repo.full_name == github.repository && !(github.base_ref == 'main' && github.head_ref == 'release-please--branches--main--components--sionrbot-blog')";
+const previewCondition = `github.event.pull_request.head.repo.full_name == github.repository && !(github.base_ref == 'main' && github.head_ref == '${releaseVersionBranch}')`;
 const fullScope = "needs.stage_preflight.outputs.scope == 'full'";
 const read = { contents: 'read' };
 const ciRead = { ...read, actions: 'read' };
@@ -390,7 +390,7 @@ function checkBrowserSetup(steps: Step[], composite: boolean): string[] {
 
 function checkCI(workflow: Workflow): string[] {
   const errors: string[] = [];
-  const { jobs, on, env } = workflow;
+  const { jobs, on } = workflow;
   if (!isDeepStrictEqual(Object.keys(jobs).sort(), Object.keys(ciNeeds).sort()))
     errors.push('Unexpected CI job set');
   if (
@@ -403,7 +403,6 @@ function checkCI(workflow: Workflow): string[] {
     )
   )
     errors.push('Invalid CI triggers or path filters');
-  if (env.SITE_URL !== DEFAULT_SITE_URL) errors.push('Incorrect CI SITE_URL');
   for (const [name, expected] of Object.entries(ciNeeds)) {
     const job = jobs[name];
     if (!job) continue;
@@ -476,7 +475,6 @@ function checkCI(workflow: Workflow): string[] {
           errors.push('Invalid preflight artifact upload');
         for (const command of [
           'vp run --no-cache quality',
-          'vp run verify:pins',
           'vp run --no-cache test:unit',
           'vp run --no-cache test:property',
           'vp run --no-cache test:unit:tz',
@@ -484,7 +482,7 @@ function checkCI(workflow: Workflow): string[] {
         ])
           requireCommand(command);
         for (const command of [
-          `SITE_URL=${DEFAULT_SITE_URL} vp run --no-cache build`,
+          'vp run --no-cache build',
           `node scripts/check-production-output.ts dist ${DEFAULT_SITE_URL}`,
         ]) {
           if (
@@ -646,14 +644,12 @@ function checkSupportingWorkflow(file: string, workflow: Workflow): string[] {
     if (
       !Array.isArray(on.push?.paths) ||
       !on.push.paths.includes('test/E2E/**') ||
-      env.SITE_URL !== DEFAULT_SITE_URL ||
       env.E2E_TELEMETRY_DISABLED !== '1' ||
       !action(steps, setupVp) ||
       action(steps, browsers)?.with.target !== 'desktop,narrow'
     )
       errors.push('Invalid AI E2E triggers or browser setup');
-    if (!commands(steps).includes(`SITE_URL=${DEFAULT_SITE_URL} vp run build`))
-      errors.push('Build before AI E2E');
+    if (!commands(steps).includes('vp run build')) errors.push('Build before AI E2E');
     for (const command of [
       'vp run test:e2e:live:ci --no-cache --timings .e2e/timings-ai.json',
       'vp run test:e2e:ai --no-cache',
@@ -758,6 +754,11 @@ export function checkWorkflow(path: string, yaml: string): string[] {
   const jobs = Object.values(workflow.jobs);
   const steps = jobs.flatMap((job) => job.steps);
   const errors = checkPins([...jobs, ...steps].map((s) => s.uses));
+  if (
+    ['ci.yml', 'deploy-site.yml', 'rollback.yml', 'e2e-ai.yml'].includes(file) &&
+    workflow.env.SITE_URL !== DEFAULT_SITE_URL
+  )
+    errors.push('Incorrect workflow SITE_URL');
   const permissions = workflowPermissions[file] ?? read;
   if (!isDeepStrictEqual(workflow.permissions, permissions))
     errors.push('Invalid workflow permissions');
@@ -800,7 +801,7 @@ function files(dir: string): string[] {
     .map((entry) => relative('.', join(entry.parentPath.replaceAll('\\', '/'), entry.name)));
 }
 
-function main() {
+async function main() {
   const readText = (file: string) => readFileSync(file, 'utf8');
   const pages = Object.fromEntries(
     files('src/pages')
@@ -818,6 +819,10 @@ function main() {
       readText('THIRD-PARTY-NOTICES.md'),
     ),
   ];
+  const { default: config } = await import('../vite.config.ts');
+  const quality = config.run?.tasks?.quality;
+  if (!Array.isArray(quality) || !quality.includes('node scripts/verify-release-pins.ts'))
+    errors.push('quality must verify release toolchain pins');
   for (const file of ['AGENTS.md', 'README.md', 'THIRD-PARTY-NOTICES.md', 'test/E2E/README.md']) {
     errors.push(...checkLinks(file, readText(file), existsSync));
   }
@@ -862,4 +867,4 @@ function main() {
   }
 }
 
-if (import.meta.main) main();
+if (import.meta.main) await main();

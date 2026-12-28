@@ -265,6 +265,10 @@ jobs:
     );
   });
   test.each([
+    ['ci.yml', 'Incorrect workflow SITE_URL'],
+    ['deploy-site.yml', 'Incorrect workflow SITE_URL'],
+    ['rollback.yml', 'Incorrect workflow SITE_URL'],
+    ['e2e-ai.yml', 'Incorrect workflow SITE_URL'],
     ['deploy-site.yml', 'Invalid deployment triggers, defaults or concurrency'],
     ['deploy-site.yml', 'build_site: missing command vp run links:check:ci'],
     [

@@ -39,7 +39,7 @@ export function isUuid(ref: string): boolean {
 }
 
 export function parseRollbackArgs(argv: readonly string[]): RollbackOptions {
-  const { values, positionals } = parseArgs({
+  const { values } = parseArgs({
     args: [...argv],
     allowPositionals: false,
     options: {
@@ -48,11 +48,6 @@ export function parseRollbackArgs(argv: readonly string[]): RollbackOptions {
       reason: { type: 'string' },
     },
   });
-  if (positionals.length > 0) {
-    throw new Error(
-      'Usage: node scripts/rollback-workers.ts --worker <name> --version-ref <tag-or-uuid> --reason <text>',
-    );
-  }
   const worker = values.worker?.trim() ?? '';
   const versionRef = values['version-ref']?.trim() ?? '';
   const reason = values.reason?.trim() ?? '';

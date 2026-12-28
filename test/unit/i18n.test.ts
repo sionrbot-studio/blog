@@ -5,7 +5,6 @@ import {
   assertDefaultLocale,
   astroLocales,
   defaultLocale,
-  localeFromPath,
   resolveLocale,
   supportedLocales,
 } from '../../src/i18n/locales';
@@ -30,13 +29,9 @@ describe('translation dictionaries', () => {
       expect(useT(locale)).toBe(en);
     },
   );
-  test('maps only the supported route prefix to Chinese', () => {
+  test('maps the zh route prefix to Chinese', () => {
     expect(resolveLocale('zh')).toBe('zh-Hans');
     expect(useT('zh')).toBe(dictionaries['zh-Hans']);
-    expect(localeFromPath('/zh/articles/')).toBe('zh-Hans');
-    expect(localeFromPath('/zh')).toBe('zh-Hans');
-    expect(localeFromPath('/zhang/')).toBe('en');
-    expect(localeFromPath('/articles/zh/')).toBe('en');
   });
   test('rejects an invalid configured default', () => {
     expect(() => assertDefaultLocale('ko')).toThrow('Unsupported default UI locale: ko');
@@ -68,11 +63,15 @@ describe('localized page identities', () => {
       expect(localizedHref(chinese, 'en')).toBe(path);
     },
   );
+  test('removes only a complete leading zh segment', () => {
+    expect(canonicalPath('/zh')).toBe('/');
+    expect(canonicalPath('/zhang/')).toBe('/zhang/');
+    expect(canonicalPath('/articles/zh/')).toBe('/articles/zh/');
+  });
   test('preserves fragments and discards unrelated query state', () => {
     expect(localizedHref('/zh/articles/example/?utm_source=test#heading', 'en')).toBe(
       '/articles/example/#heading',
     );
-    expect(canonicalPath('/articles/zh/')).toBe('/articles/zh/');
   });
   test.each(['https://example.com/', '//example.com/', 'blog/'])(
     'rejects non-site identity %s',

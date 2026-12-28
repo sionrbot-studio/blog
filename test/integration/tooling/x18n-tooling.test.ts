@@ -76,7 +76,7 @@ describe('x18n integration probes', () => {
     dictionary('zh-Hans', { hello: '', home: '首页' });
     check('empty-translation');
   });
-  test('records the scanner whitespace gap covered by dictionary unit tests', () => {
+  test('records the scanner whitespace gap covered by checkMessages in verify-static-invariants', () => {
     for (const home of [' ', '\n']) {
       reset();
       dictionary('zh-Hans', { hello: '你好 {name}', home });

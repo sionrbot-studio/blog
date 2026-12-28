@@ -15,7 +15,6 @@ catalogs:
 
 overrides:
   vite@*: npm:@voidzero-dev/vite-plus-core@8.4.2000
-  '@x18n/ui@0.1.14>@devframes/agentic': 1.3.2
   css-what@>=2.0.0 <8.1.0: ^8.1.0
   vitest@*: 5.1.2
   glob@<=14.0.5: ^14.0.6

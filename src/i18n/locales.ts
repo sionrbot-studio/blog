@@ -1,5 +1,3 @@
-import { withoutBase } from '../utils/base-path';
-
 export const supportedLocales = ['en', 'zh-Hans'] as const;
 export type Locale = (typeof supportedLocales)[number];
 export const defaultLocale = 'en' satisfies Locale;
@@ -17,8 +15,3 @@ export function assertDefaultLocale(value: string): asserts value is Locale {
 export function resolveLocale(locale?: string): Locale {
   return locale === 'zh' || locale === 'zh-Hans' ? 'zh-Hans' : defaultLocale;
 }
-
-export const localeFromPath = (pathname: string, base?: string): Locale => {
-  const path = withoutBase(pathname, base);
-  return path === '/zh' || path.startsWith('/zh/') ? 'zh-Hans' : 'en';
-};

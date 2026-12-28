@@ -30,6 +30,12 @@ describe('post and tag links', () => {
   });
 
   test('preserves the content entry id in the article route', () => {
-    expect(postHref(post)).toBe('/articles/notes/a-reading-list/');
+    const data: Post['data'] = {
+      ...post.data,
+      updatedDate: undefined,
+      heroImage: undefined,
+      heroAlt: undefined,
+    };
+    expect(postHref({ ...post, data })).toBe('/articles/notes/a-reading-list/');
   });
 });

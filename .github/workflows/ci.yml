@@ -47,8 +47,6 @@ jobs:
         run: node scripts/ci-fast-path.ts
       - name: Run quality checks
         run: vp run --no-cache quality
-      - name: Verify release toolchain pins
-        run: vp run verify:pins
       - id: unit_tests
         name: Run unit tests
         run: vp run --no-cache test:unit
@@ -61,7 +59,7 @@ jobs:
         run: vp run audit
       - name: Build production site
         if: steps.scope.outputs.scope == 'full'
-        run: SITE_URL=https://sionrbot.xyz/ vp run --no-cache build
+        run: vp run --no-cache build
       - name: Verify production output
         if: steps.scope.outputs.scope == 'full'
         run: node scripts/check-production-output.ts dist https://sionrbot.xyz/

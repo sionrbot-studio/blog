@@ -1,7 +1,7 @@
 import * as fc from 'fast-check';
 import { describe, expect, test } from 'vite-plus/test';
 import { localizedHref, navigationHref } from '../../src/i18n/links';
-import { localeFromPath, supportedLocales } from '../../src/i18n/locales';
+import { supportedLocales } from '../../src/i18n/locales';
 import { canonicalPath, pageIdentity } from '../../src/i18n/paths';
 import { withBase, withoutBase } from '../../src/utils/base-path';
 
@@ -110,8 +110,6 @@ describe('url routing properties', () => {
         expect(zhUrl).toBe(expectedZh);
         expect(localizedHref(`${canonical}${hash}`, 'zh')).toBe(expectedZh);
         expect(enFromZh).toBe(`${canonical}${hash}`);
-        expect(localeFromPath(`/zh${canonical}`, '/')).toBe('zh-Hans');
-        expect(localeFromPath(canonical, '/')).toBe('en');
       }),
       propertyOptions,
     );
@@ -130,12 +128,14 @@ describe('url routing properties', () => {
           const prefixed = withBase(localized, base);
           const identity = pageIdentity(`${prefixed}${query}${hash}`, base);
 
-          expect(localeFromPath(localized, '/')).toBe(locale);
-          expect(localeFromPath(prefixed, base)).toBe(locale);
+          const expected = locale === 'zh-Hans' ? `/zh${canonical}` : canonical;
+          const prefix = base.endsWith('/') ? base.slice(0, -1) : base;
+          expect(localized).toBe(expected);
+          expect(prefixed).toBe(prefix + expected);
           expect(identity).toBe(canonical);
           expect(pageIdentity(identity, '/')).toBe(identity);
           expect(canonicalPath(localized, '/')).toBe(canonical);
-          expect(canonicalPath(prefixed, base)).toBe(withBase(canonical, base));
+          expect(canonicalPath(prefixed, base)).toBe(prefix + canonical);
         },
       ),
       propertyOptions,
