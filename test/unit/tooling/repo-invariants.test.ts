@@ -263,6 +263,20 @@ jobs:
     expect(checkWorkflow('ci.yml', ci)).toEqual([]);
     expect(checkWorkflow('ci.yml', workflow)).toContain('ci.yml: Missing ci_gate');
     const data = parse(ci);
+    const gate = data.jobs.ci_gate;
+    gate.needs.splice(gate.needs.indexOf('verify_preview'), 1);
+    expect(checkWorkflow('ci.yml', JSON.stringify(data))).toContain(
+      'ci.yml: ci_gate must require verify_preview',
+    );
+    gate.needs.push('verify_preview');
+    const checkout = gate.steps.shift();
+    expect(checkWorkflow('ci.yml', JSON.stringify(data))).toContainEqual(
+      expect.stringContaining('ci_gate must evaluate'),
+    );
+    gate.steps.unshift(checkout);
+    expect(
+      checkWorkflow('ci.yml', ci.replace('node scripts/ci-gate.mjs', 'echo ok')),
+    ).toContainEqual(expect.stringContaining('ci_gate must evaluate'));
     data.jobs.ci_gate.if = 'success()';
     expect(checkWorkflow('ci.yml', JSON.stringify(data))).toEqual([
       expect.stringContaining('ci_gate must evaluate'),

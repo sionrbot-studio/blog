@@ -1,58 +1,96 @@
 import { spawnSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { mkdtempDisposableSync, readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { expect, test } from 'vite-plus/test';
 import { parse } from 'yaml';
+import { releaseVersionBranch } from '../../../scripts/ci-fast-path.ts';
 
-test('ci_gate enforces fail-closed verification for full and release fast-path scopes', () => {
-  const workflow = parse(
-    readFileSync(new URL('../../../.github/workflows/ci.yml', import.meta.url), 'utf8'),
+const { jobs } = parse(readFileSync('.github/workflows/ci.yml', 'utf8'));
+const gate = jobs.ci_gate.steps.find(
+  (step: { run?: string }) => step.run === 'node scripts/ci-gate.mjs',
+);
+
+test('the gate and preview use the same full, same-repo, non-release PR condition', () => {
+  expect(gate.env.PREVIEW_EXPECTED).toBe(jobs.verify_preview.if);
+  expect(jobs.verify_preview.if.replace(/\s+/g, ' ')).toBe(
+    "${{ needs.stage_preflight.outputs.scope == 'full' && github.event_name == 'pull_request' && " +
+      'github.event.pull_request.head.repo.full_name == github.repository && ' +
+      `!(github.base_ref == 'main' && github.head_ref == '${releaseVersionBranch}') }}`,
   );
-  const step = workflow.jobs.ci_gate.steps.find((s: { run?: string }) =>
-    s.run?.includes('node --input-type=module'),
-  );
-  const script = /node --input-type=module <<'NODE'\n([\s\S]+?)\nNODE/.exec(step.run)?.[1];
-  if (!script) throw new Error('Missing ci_gate inline script');
+});
 
-  const runGate = (
-    jobs: Record<string, { result: string }>,
-    scope: string,
-    eventName = 'pull_request',
-  ) =>
-    spawnSync(process.execPath, ['--input-type=module', '-e', script], {
-      env: {
-        ...process.env,
-        JOB_RESULTS: JSON.stringify(jobs),
-        CI_SCOPE: scope,
-        CI_REASON: 'test',
-        EVENT_NAME: eventName,
-        GITHUB_STEP_SUMMARY: '',
-      },
-      encoding: 'utf8',
-    });
+function runGate(
+  scope: string,
+  event: string,
+  preview: string,
+  results: Record<string, string>,
+  summary = '',
+) {
+  return spawnSync(process.execPath, ['scripts/ci-gate.mjs'], {
+    env: {
+      JOB_RESULTS: JSON.stringify(
+        Object.fromEntries(Object.entries(results).map(([job, result]) => [job, { result }])),
+      ),
+      CI_SCOPE: scope,
+      CI_REASON: 'test',
+      EVENT_NAME: event,
+      PREVIEW_EXPECTED: preview,
+      GITHUB_STEP_SUMMARY: summary,
+    },
+    encoding: 'utf8',
+  });
+}
 
-  const allSuccess = {
-    stage_preflight: { result: 'success' },
-    verify_contracts: { result: 'success' },
-    verify_e2e: { result: 'success' },
-    verify_lighthouse: { result: 'success' },
+const success = {
+  stage_preflight: 'success',
+  verify_contracts: 'success',
+  verify_e2e: 'success',
+  verify_lighthouse: 'success',
+  verify_preview: 'success',
+};
+
+test.each([
+  ['same repository', 'pull_request', 'full', 'true'],
+  ['docs', 'pull_request', 'docs-only', 'false'],
+  ['fork', 'pull_request', 'full', 'false'],
+  ['merge queue', 'merge_group', 'full', 'false'],
+  ['manual', 'workflow_dispatch', 'full', 'false'],
+  ['release', 'pull_request', 'release-meta', 'false'],
+  ['release fallback', 'pull_request', 'full', 'false'],
+])('gate checks the expected jobs for %s', (_, event, scope, preview) => {
+  const result = scope === 'full' ? 'success' : 'skipped';
+  const expected = {
+    stage_preflight: 'success',
+    verify_contracts: result,
+    verify_e2e: result,
+    verify_lighthouse: result,
+    verify_preview: preview === 'true' ? 'success' : 'skipped',
   };
-  const fastPathSkipped = {
-    stage_preflight: { result: 'success' },
-    verify_contracts: { result: 'skipped' },
-    verify_e2e: { result: 'skipped' },
-    verify_lighthouse: { result: 'skipped' },
-  };
-
-  expect(runGate(allSuccess, 'full').status).toBe(0);
-  expect(runGate(allSuccess, 'full', 'merge_group').status).toBe(0);
-  expect(runGate(fastPathSkipped, 'release-meta', 'pull_request').status).toBe(0);
-
-  // Fail closed on unexpected skip in full mode, fast-path on merge_group, failed stage, or invalid scope
-  expect(runGate(fastPathSkipped, 'full', 'pull_request').status).toBe(1);
-  expect(runGate(fastPathSkipped, 'release-meta', 'merge_group').status).toBe(1);
-  expect(runGate(fastPathSkipped, 'verified-promote', 'pull_request').status).toBe(1);
-  expect(runGate({ ...allSuccess, verify_lighthouse: { result: 'failure' } }, 'full').status).toBe(
-    1,
+  using dir = mkdtempDisposableSync(join(tmpdir(), 'ci-gate-'));
+  const summary = join(dir.path, 'summary');
+  expect(runGate(scope, event, preview, expected, summary).status).toBe(0);
+  expect(readFileSync(summary, 'utf8')).toContain(
+    `| verify_preview | ${expected.verify_preview} |`,
   );
-  expect(runGate(fastPathSkipped, 'unknown', 'pull_request').status).toBe(1);
+  expect(runGate(scope, event, preview, success).status).toBe(
+    scope === 'full' && preview === 'false' ? 1 : 0,
+  );
+  expect(runGate(scope, event, preview, { ...expected, verify_preview: 'failure' }).status).toBe(1);
+});
+
+test('gate rejects invalid scopes, events and incomplete results', () => {
+  for (const [scope, event, preview] of [
+    ['other', 'pull_request', 'true'],
+    ['docs-only', 'merge_group', 'false'],
+    ['release-meta', 'workflow_dispatch', 'false'],
+    ['full', 'pull_request', ''],
+  ] as const)
+    expect(runGate(scope, event, preview, success).status).toBe(1);
+  for (const job of Object.keys(success)) {
+    for (const result of ['failure', 'cancelled', 'skipped', undefined]) {
+      const results = { ...success, [job]: result };
+      expect(runGate('full', 'pull_request', 'true', results).status, job).toBe(1);
+    }
+  }
 });
