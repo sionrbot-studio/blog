@@ -123,3 +123,43 @@ describe('classifyCiScope pre-git guards', () => {
     });
   });
 });
+
+describe('documentation scope', () => {
+  function classify(diff: string, parents = `merge ${BASE_SHA} ${HEAD_SHA}`) {
+    const runGit = vi
+      .fn<() => string>()
+      .mockReturnValueOnce(parents)
+      .mockReturnValueOnce(diff)
+      .mockReturnValue(`100644 blob hash\t${diff.split('\0')[1]}\0`);
+    return classifyCiScope({
+      cwd: process.cwd(),
+      repository: REPO,
+      eventName: 'pull_request',
+      event: prEvent('main', BASE_SHA, 'docs', HEAD_SHA),
+      runGit,
+    }).scope;
+  }
+
+  test('requires both merge parents in order', () => {
+    expect(classify('M\0README.md\0')).toBe('docs-only');
+    expect(classify('M\0README.md\0', `merge ${HEAD_SHA} ${BASE_SHA}`)).toBe('full');
+  });
+
+  test.each(['', 'M\0README.md', 'R100\0README.md\0', 'T\0README.md\0', 'A\0README.md\0M\0'])(
+    'rejects empty or unsupported diff %j',
+    (diff) => {
+      expect(classify(diff)).toBe('full');
+    },
+  );
+  test.each([
+    'src/content/post.md',
+    '.agents/guide.md',
+    'test/note.md',
+    'other.md',
+    'docs/file.mdx',
+    'docs/guide.js',
+    'docs.md',
+  ])('rejects %s', (path) => {
+    expect(classify(`M\0${path}\0`)).toBe('full');
+  });
+});

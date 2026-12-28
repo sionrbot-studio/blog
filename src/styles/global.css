@@ -1,4 +1,4 @@
-@import 'tailwindcss';
+@import 'tailwindcss' source('../');
 
 /* Dark mode: driven by the html.dark class (set by ThemeToggle) */
 @custom-variant dark (&:where(.dark, .dark *));
