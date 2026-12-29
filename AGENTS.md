@@ -20,3 +20,14 @@ Astro 7 + Tailwind CSS v4 + Vite+ static blog.
   - PR descriptions follow `.github/PULL_REQUEST_TEMPLATE.md` (`Why`, `What changed`, `Verification`). Deployment on `main` is decided by changed paths (`scripts/deploy-classify.mjs`), not commit type.
 - Outside CI, `.vite-hooks/pre-commit` runs `vp staged` (configured under `staged` in `vite.config.ts`) and `.vite-hooks/commit-msg` runs `node scripts/check-commit-msg.ts`.
 - End-to-end and visual verification use `e2e`; read `.agents/skills/e2e/SKILL.md` and `.agents/skills/verify-sionrbot-blog/SKILL.md` before writing or running browser checks.
+
+## Fast agent feedback
+
+- Install dependencies with `vp install` and run package scripts or Vite+ tasks with `vpr <script>` (shorthand for `vp run <script>`).
+- After JS/TS edits, run `vp check --fix` to format, lint, and type-check JS/TS files. After `.astro` edits, run `vpr typecheck` and `vpr lint:astro` before `vp check --fix` (`vp check` skips `.astro` type-checking and ESLint rules). After edits to `src/i18n/` or `t.*` keys, also run `vpr i18n:check`.
+- After edits, run affected unit and property tests with `vp test run --project unit --project property --since-last-run` (experimental). This avoids the `integration` project's dependency on a built `dist/`. When `dist/` is built and you also want affected integration tests, run `vp test run --since-last-run` (experimental).
+- Use `vp test run --last-failed` only to retry known failures, never to select tests after a new edit.
+- Run the full fast suite (`vp test run --project unit --project property`) whenever `--since-last-run` selects no tests or selection is uncertain (such as edits to `.astro` templates, config files, or scripts invoked in child processes).
+- Vitest enables its `agent` reporter automatically when it detects an agent. Do not configure `test.reporters` in `vite.config.ts` in a way that turns it off.
+- Diagnose Vite+ task cache misses with `vp run --dry-run --json <task>`.
+- Required before finishing: run `vpr verify` for the full non-E2E gate (quality, unit, property, time zone, audit, build, production output, integration, links, and Lighthouse). Also run `vpr verify:e2e` for UI, layout, search, i18n, theme, or rendering changes.
