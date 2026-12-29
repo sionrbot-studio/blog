@@ -23,9 +23,29 @@ export default defineConfig({
   run: {
     tasks: {
       check: 'astro sync && tsc --noEmit --runExternalCode',
-      'lint:astro': 'eslint "**/*.astro" "src/**/*.{ts,js,mjs}"',
+      typecheck: 'tsc --noEmit --runExternalCode',
+      'check:vp': 'vp check',
+      'lint:astro': {
+        command: 'eslint "**/*.astro" "src/**/*.{ts,js,mjs}"',
+        cache: {
+          input: [
+            { auto: true },
+            '!dist/**',
+            '!.astro/**',
+            '!.lighthouseci/**',
+            '!test/test-results/**',
+          ],
+          output: [],
+        },
+      },
       lint: ['vp lint .', 'vp run lint:astro'],
-      'i18n:check': 'x18n check --strict',
+      'i18n:check': {
+        command: 'x18n check --strict',
+        cache: {
+          input: [{ auto: true }, '!dist/**', '!.astro/**', '!test/test-results/**'],
+          output: [],
+        },
+      },
       quality: [
         'vp run check',
         'vp check',
@@ -59,8 +79,16 @@ export default defineConfig({
         command: 'astro build',
         cache: {
           env: ['SITE_URL', 'CONTENT_DIR'],
-          input: [{ auto: true }, '!dist/**'],
-          output: ['dist/**'],
+          input: [{ auto: true }, '!dist/**', '!.astro/**'],
+          output: ['dist/**', '.astro/**'],
+        },
+      },
+      'test:integration:cached': {
+        command: 'vp test --project integration',
+        cache: {
+          env: ['SITE_URL'],
+          input: [{ auto: true }, '!test/test-results/**'],
+          output: [],
         },
       },
       'test:build': {
