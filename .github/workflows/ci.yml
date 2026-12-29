@@ -41,6 +41,15 @@ jobs:
         with:
           cache: true
           cache-toolchain: true
+      - id: vp_task_cache
+        name: Restore Vite+ task cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: node_modules/.vite/task-cache
+          key: vp-task-cache-preflight-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml', 'vite.config.ts') }}-${{ github.sha }}
+          restore-keys: |
+            vp-task-cache-preflight-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml', 'vite.config.ts') }}-
+            vp-task-cache-preflight-v1-${{ runner.os }}-${{ runner.arch }}-
       - id: scope
         name: Classify CI verification scope
         run: node scripts/ci-fast-path.ts
@@ -50,7 +59,7 @@ jobs:
           CI_SCOPE: ${{ steps.scope.outputs.scope }}
         run: |
           if [[ "$CI_SCOPE" == "full" ]]; then
-            vp run --no-cache build
+            vp run build
           else
             vp exec astro sync
           fi
@@ -74,16 +83,16 @@ jobs:
             'audit'
           )
           commands=(
-            'vp exec tsc --noEmit --runExternalCode'
-            'vp check'
-            'vp run --no-cache lint:astro'
-            'vp run --no-cache i18n:check'
+            'vp run typecheck'
+            'vp run check:vp'
+            'vp run lint:astro'
+            'vp run i18n:check'
             'node scripts/content.ts check --dir src/content'
             'node scripts/verify-release-pins.ts'
             'node scripts/verify-static-invariants.ts'
-            'vp run --no-cache test:unit'
-            'vp run --no-cache test:property'
-            'vp run --no-cache test:unit:tz'
+            'vp run test:unit'
+            'vp run test:property'
+            'vp run test:unit:tz'
             'vp run audit'
           )
           pids=()
@@ -110,6 +119,17 @@ jobs:
           done
 
           exit "$failed"
+      - name: Save Vite+ task cache
+        if: >-
+          steps.vp_task_cache.outputs.cache-hit != 'true' &&
+          (github.event_name == 'workflow_dispatch' ||
+          github.event_name == 'push' ||
+          (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository))
+        continue-on-error: true
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: node_modules/.vite/task-cache
+          key: ${{ steps.vp_task_cache.outputs.cache-primary-key }}
       - id: manifest
         name: Record fixture build and Pagefind digest
         if: steps.scope.outputs.scope == 'full'
@@ -145,13 +165,33 @@ jobs:
         with:
           cache: true
           cache-toolchain: true
+      - id: vp_task_cache
+        name: Restore Vite+ task cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: node_modules/.vite/task-cache
+          key: vp-task-cache-contracts-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml', 'vite.config.ts') }}-${{ github.sha }}
+          restore-keys: |
+            vp-task-cache-contracts-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml', 'vite.config.ts') }}-
+            vp-task-cache-contracts-v1-${{ runner.os }}-${{ runner.arch }}-
       - name: Download built dist artifact
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: ${{ needs.stage_preflight.outputs.dist-artifact }}
           path: dist/
       - name: Run built contract tests
-        run: vp run test:integration:ci
+        run: vp run test:integration:cached
+      - name: Save Vite+ task cache
+        if: >-
+          steps.vp_task_cache.outputs.cache-hit != 'true' &&
+          (github.event_name == 'workflow_dispatch' ||
+          github.event_name == 'push' ||
+          (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository))
+        continue-on-error: true
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: node_modules/.vite/task-cache
+          key: ${{ steps.vp_task_cache.outputs.cache-primary-key }}
       - name: Verify internal links
         run: vp run links:check:ci
       - name: Preserve diagnostic reports
