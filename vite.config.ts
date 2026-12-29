@@ -22,8 +22,8 @@ const sharedWorkers = {
 export default defineConfig({
   run: {
     tasks: {
-      check: 'astro sync && tsc --noEmit --runExternalCode',
-      typecheck: 'tsc --noEmit --runExternalCode',
+      check: 'astro sync && tsrs --noEmit --runExternalCode',
+      typecheck: 'tsrs --noEmit --runExternalCode',
       'check:vp': 'vp check',
       'lint:astro': {
         command: 'eslint "**/*.astro" "src/**/*.{ts,js,mjs}"',
