@@ -1,11 +1,6 @@
 import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vite-plus';
 
-// Allow Vite+'s tsrs-lint to load the .astro mapper registered in tsconfig.json
-// (still needed for JS-loaded paths such as `vp staged`, while static-config `vp check`/`vp lint`
-// tasks set TSRS_LINT_RUN_EXTERNAL_CODE=1 explicitly below).
-process.env.TSRS_LINT_RUN_EXTERNAL_CODE = '1';
-
 const astroStubAliases = {
   'astro:i18n': fileURLToPath(new URL('./test/support/astro-i18n.stub.ts', import.meta.url)),
   'astro:content': fileURLToPath(new URL('./test/support/astro-content.stub.ts', import.meta.url)),
@@ -127,8 +122,8 @@ export default defineConfig({
   },
   staged: {
     // Keep .astro files disjoint from !(*.astro) so lint-staged never writes them concurrently.
-    '*.astro': ['vp check --fix', 'vp exec eslint --fix'],
-    '!(*.astro)': 'vp check --fix',
+    '*.astro': ['vp run --no-cache check:vp --fix', 'vp exec eslint --fix'],
+    '!(*.astro)': 'vp run --no-cache check:vp --fix',
     'src/{i18n/**,*.{astro,ts},**/*.{astro,ts}}': () => 'vp run i18n:check',
   },
   test: {

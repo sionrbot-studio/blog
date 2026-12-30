@@ -31,7 +31,7 @@ update:
     # Dual TypeScript 6 / 7-beta npm aliases are managed manually.
     - typescript
     - '@typescript/native'
-    # Vite+ catalog entries must move together via `vp upgrade`.
+    # Vite+ catalog entries must move together via `vp migrate` + `vp install` (`vp upgrade` updates the global CLI separately).
     - vite
     - vite-plus
     - vitest
