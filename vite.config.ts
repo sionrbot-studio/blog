@@ -43,11 +43,19 @@ export default defineConfig({
           output: [],
         },
       },
+      'peers:check': {
+        command: 'pnpm peers check --lockfile-only',
+        cache: {
+          input: ['package.json', 'pnpm-workspace.yaml', 'pnpm-lock.yaml'],
+          output: [],
+        },
+      },
       quality: [
         'vp run check',
         'vp run check:vp',
         'vp run lint:astro',
         'vp run i18n:check',
+        'vp run peers:check',
         'node scripts/content.ts check --dir src/content',
         'node scripts/verify-release-pins.ts',
         'node scripts/verify-static-invariants.ts',
