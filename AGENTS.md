@@ -9,7 +9,7 @@ Astro 7 + Tailwind CSS v4 + Vite+ static blog.
 - Use `vp run dev|build|preview` for Astro scripts (plain `vp dev|build|preview` runs Vite without Astro).
 - Run `vp run check` first on a fresh checkout to generate Astro content types.
 - Run `vp run verify` for the required non-E2E gate. It runs quality, unit, property, time zone and audit checks, then builds once for production output, integration, link and Lighthouse checks.
-  - `vp run quality` runs `check`, `check:vp` (Oxlint + Oxfmt + tsrs with `TSRS_LINT_RUN_EXTERNAL_CODE=1`), `lint:astro` (ESLint on `.astro` and `src/` browser-state rules), `i18n:check`, `content check --dir src/content`, `verify-release-pins.ts`, and `verify-static-invariants.ts` in one pass.
+  - `vp run quality` runs `check`, `check:vp` (Oxlint + Oxfmt + tsrs with `TSRS_LINT_RUN_EXTERNAL_CODE=1`), `lint:astro` (ESLint on `.astro` and `src/` browser-state rules), `i18n:check`, `peers:check`, `content check --dir src/content`, `verify-release-pins.ts`, and `verify-static-invariants.ts` in one pass.
   - Tests live under a unified `test/` tree: `test/unit/`, `test/property/`, `test/integration/`, `test/E2E/`, `test/fixtures/`, and `test/support/` (reports write to `test/test-results/`).
   - Local `test:integration` (aliased as `test:build`), `links:check`, `lighthouse`, and `test:e2e:live` tasks depend on `build`; use the `:ci` variants (`test:integration:ci` / `test:build:ci`, `links:check:ci`, `lighthouse:ci`) when reusing an existing `dist/`.
 - Run `vp run verify:e2e` for deterministic default, i18n and rendering suites with `--strict-cache`.
