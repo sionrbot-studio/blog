@@ -27,23 +27,25 @@ type Props = ComponentProps<typeof SEO>;
     <meta name="generator" content={Astro.generator} />
     <SEO {...Astro.props} />
     <slot name="head" />
-    {features.darkMode && <script is:inline>
-      (() => {
-        const mq = matchMedia('(prefers-color-scheme: dark)');
-        const apply = () => {
-          let saved = null;
-          try {
-            saved = localStorage.getItem('theme');
-          } catch {}
-          document.documentElement.classList.toggle(
-            'dark',
-            (saved ?? (mq.matches ? 'dark' : 'light')) === 'dark',
-          );
-        };
-        apply();
-        mq.addEventListener('change', apply);
-      })();
-    </script>}
+    {features.darkMode && (
+      <script is:inline>
+        (() => {
+          const mq = matchMedia('(prefers-color-scheme: dark)');
+          const apply = () => {
+            let saved = null;
+            try {
+              saved = localStorage.getItem('theme');
+            } catch {}
+            document.documentElement.classList.toggle(
+              'dark',
+              (saved ?? (mq.matches ? 'dark' : 'light')) === 'dark',
+            );
+          };
+          apply();
+          mq.addEventListener('change', apply);
+        })();
+      </script>
+    )}
   </head>
   <body class="flex min-h-screen flex-col bg-background text-foreground">
     <a
