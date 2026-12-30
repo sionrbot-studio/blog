@@ -1,7 +1,9 @@
 import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vite-plus';
 
-// Allow Vite+'s tsrs-lint to load the .astro mapper registered in tsconfig.json.
+// Allow Vite+'s tsrs-lint to load the .astro mapper registered in tsconfig.json
+// (still needed for JS-loaded paths such as `vp staged`, while static-config `vp check`/`vp lint`
+// tasks set TSRS_LINT_RUN_EXTERNAL_CODE=1 explicitly below).
 process.env.TSRS_LINT_RUN_EXTERNAL_CODE = '1';
 
 const astroStubAliases = {
@@ -24,7 +26,7 @@ export default defineConfig({
     tasks: {
       check: 'astro sync && tsrs --noEmit --runExternalCode',
       typecheck: 'tsrs --noEmit --runExternalCode',
-      'check:vp': 'vp check',
+      'check:vp': 'TSRS_LINT_RUN_EXTERNAL_CODE=1 vp check',
       'lint:astro': {
         command: 'eslint "**/*.astro" "src/**/*.{ts,js,mjs}"',
         cache: {
@@ -38,7 +40,7 @@ export default defineConfig({
           output: [],
         },
       },
-      lint: ['vp lint .', 'vp run lint:astro'],
+      lint: ['TSRS_LINT_RUN_EXTERNAL_CODE=1 vp lint .', 'vp run lint:astro'],
       'i18n:check': {
         command: 'x18n check --strict',
         cache: {
@@ -48,7 +50,7 @@ export default defineConfig({
       },
       quality: [
         'vp run check',
-        'vp check',
+        'vp run check:vp',
         'vp run lint:astro',
         'vp run i18n:check',
         'node scripts/content.ts check --dir src/content',
