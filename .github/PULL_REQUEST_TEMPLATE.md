@@ -1,11 +1,31 @@
-## Why
+## Summary
 
-<!-- Explain the problem or goal and why it matters. -->
+What changed?
 
-## What changed
+## Related Requirements
 
-<!-- Summarize the key changes, relevant tradeoffs, and impact. -->
+- Requirement:
+- Acceptance Criteria:
 
-## Verification
+## Implementation
 
-<!-- Report checks run and their results. Note relevant checks skipped and why. -->
+What was implemented?
+
+## Verification Command
+
+- [ ] Formatting
+- [ ] Lint
+- [ ] Type / Astro Check
+- [ ] Property Test
+- [ ] Unit Test
+- [ ] Integration Test
+- [ ] E2E Test
+- [ ] Production Build
+
+## Evidence
+
+Provide test results and relevant screenshots or logs.
+
+## Risks
+
+List known risks and unresolved issues.

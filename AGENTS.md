@@ -17,7 +17,7 @@ Astro 7 + Tailwind CSS v4 + Vite+ static blog.
   - Format: `<type>(<scope>): <imperative English summary>` (optional scope and `!`, single line, ≤100 chars, target ≤72, no trailing period).
   - Allowed types: `feat`, `fix`, `perf`, `revert`, `content`, `docs`, `chore`, `test`, `ci`, `build`, `refactor`, `style`. Use `perf` for site/runtime performance only (use `ci` for CI speedups); use `content` for `src/content/` fixtures only (production articles live in `../sionrbot-content`).
   - Recommended scopes: `blog`, `search`, `i18n`, `seo`, `ui`, `site`, `content`, `ci`, `deploy`, `deps`, `tooling`, `verify`, `test`, `e2e`, `git`.
-  - PR descriptions follow `.github/PULL_REQUEST_TEMPLATE.md` (`Why`, `What changed`, `Verification`). Deployment on `main` is decided by changed paths (`scripts/deploy-classify.mjs`), not commit type.
+  - PR descriptions follow `.github/PULL_REQUEST_TEMPLATE.md`. Deployment on `main` is decided by changed paths (`scripts/deploy-classify.mjs`), not commit type.
 - Outside CI, `.vite-hooks/pre-commit` runs `vp staged` (configured under `staged` in `vite.config.ts`) and `.vite-hooks/commit-msg` runs `node scripts/check-commit-msg.ts`.
 - End-to-end and visual verification use `e2e`; read `.agents/skills/e2e/SKILL.md` and `.agents/skills/verify-sionrbot-blog/SKILL.md` before writing or running browser checks.
 
