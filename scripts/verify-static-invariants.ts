@@ -35,7 +35,7 @@ export function checkWorkspace(
   for (const name of Object.keys({ ...pkg.dependencies, ...pkg.devDependencies })) {
     if (frameworks.has(name)) errors.push(`package.json: forbidden UI framework ${name}`);
   }
-  for (const name of ['vite', 'vite-plus']) {
+  for (const name of ['vite', 'vite-plus', 'vitest']) {
     if (pkg.devDependencies?.[name] !== 'catalog:')
       errors.push(`package.json: ${name} must use catalog:`);
   }
@@ -54,8 +54,10 @@ export function checkWorkspace(
   if (workspace?.pmOnFail !== 'ignore') errors.push('pnpm-workspace.yaml: pmOnFail must be ignore');
   if (!/^npm:@voidzero-dev\/vite-plus-core@.+/.test(workspace?.catalog?.vite))
     errors.push('pnpm-workspace.yaml: vite must alias vite-plus-core');
-  if (workspace?.overrides?.['vite@*'] !== 'catalog:')
-    errors.push('pnpm-workspace.yaml: vite@* must use catalog:');
+  for (const key of ['vite@*', 'vitest@*']) {
+    if (workspace?.overrides?.[key] !== 'catalog:')
+      errors.push(`pnpm-workspace.yaml: ${key} must use catalog:`);
+  }
   return errors;
 }
 

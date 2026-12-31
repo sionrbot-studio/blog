@@ -38,3 +38,5 @@ update:
     - vite
     - vite-plus
     - vitest
+    # Keep tsrs in lockstep with vite-plus.
+    - tsrs

@@ -5,6 +5,7 @@ import { pathToFileURL } from 'node:url';
 import { parse } from 'yaml';
 
 export interface PackagePinDeclarations {
+  devDependencies?: { tsrs?: unknown };
   devEngines?: {
     runtime?: {
       name?: unknown;
@@ -19,13 +20,17 @@ export interface WorkspacePinDeclarations {
   hasNodeVersion: boolean;
   hasRuntimeOnFail: boolean;
   pmOnFail: string | null;
+  viteCatalogSpec: string | null;
   vitePlusCatalogVersion: string | null;
+  vitestCatalogVersion: string | null;
 }
 
 export interface ActualRuntimePins {
   nodeVersion: string;
   pnpmVersion: string;
   vitePlusVersion: string;
+  vitePlusDependencies: { vite: string; vitest: string; tsrs: string };
+  tsrsVersion: string;
 }
 
 export interface ReleasePinCheckInput {
@@ -41,11 +46,13 @@ export interface ReleasePinCheckResult {
     node: string | null;
     pnpm: string | null;
     vitePlus: string | null;
+    tsrs: string | null;
   };
   actual: {
     node: string;
     pnpm: string;
     vitePlus: string;
+    tsrs: string;
   };
 }
 
@@ -55,17 +62,22 @@ function isMapping(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
+function stringOrNull(value: unknown): string | null {
+  return typeof value === 'string' ? value : null;
+}
+
 export function parseWorkspacePins(workspaceYaml: string): WorkspacePinDeclarations {
   const workspace: unknown = parse(workspaceYaml);
   if (!isMapping(workspace) || !isMapping(workspace.catalog)) {
     throw new Error('workspace root and catalog must be mappings');
   }
-  const version = workspace.catalog['vite-plus'];
   return {
     hasNodeVersion: Object.hasOwn(workspace, 'nodeVersion'),
     hasRuntimeOnFail: Object.hasOwn(workspace, 'runtimeOnFail'),
-    pmOnFail: typeof workspace.pmOnFail === 'string' ? workspace.pmOnFail : null,
-    vitePlusCatalogVersion: typeof version === 'string' ? version : null,
+    pmOnFail: stringOrNull(workspace.pmOnFail),
+    viteCatalogSpec: stringOrNull(workspace.catalog.vite),
+    vitePlusCatalogVersion: stringOrNull(workspace.catalog['vite-plus']),
+    vitestCatalogVersion: stringOrNull(workspace.catalog.vitest),
   };
 }
 
@@ -73,10 +85,16 @@ function normalizeVersion(version: string): string {
   return version.trim().replace(/^v/, '');
 }
 
-/** Verify declared Node, pnpm, and vite-plus pins match both config policy and live runtime. */
 export function verifyReleasePins(input: ReleasePinCheckInput): ReleasePinCheckResult {
   const errors: string[] = [];
   const runtime = input.packageJson.devEngines?.runtime;
+
+  function exactPin(source: string, value: unknown): string | null {
+    if (typeof value === 'string' && EXACT_SEMVER.test(value)) return value;
+    const got = value == null || value === '' ? 'missing' : JSON.stringify(value);
+    errors.push(`${source} must pin an exact version (got ${got})`);
+    return null;
+  }
 
   const declaredNode =
     typeof runtime?.version === 'string' && EXACT_SEMVER.test(runtime.version.trim())
@@ -109,6 +127,25 @@ export function verifyReleasePins(input: ReleasePinCheckInput): ReleasePinCheckR
     );
   }
 
+  const dependencies = input.actual.vitePlusDependencies;
+  const declaredTsrs = exactPin(
+    'package.json devDependencies.tsrs',
+    input.packageJson.devDependencies?.tsrs,
+  );
+  const expectedTsrs = exactPin(
+    'vite-plus dependencies.tsrs',
+    dependencies.tsrs?.replace(/^=/, ''),
+  );
+  const expectedVitest = exactPin(
+    'vite-plus dependencies.vitest',
+    dependencies.vitest?.replace(/^=/, ''),
+  );
+  if (declaredTsrs && expectedTsrs && declaredTsrs !== expectedTsrs) {
+    errors.push(
+      `package.json devDependencies.tsrs must match vite-plus dependencies.tsrs (expected ${expectedTsrs}, got ${declaredTsrs})`,
+    );
+  }
+
   let declaredVitePlus: string | null = null;
   try {
     const workspace = parseWorkspacePins(input.workspaceYaml);
@@ -127,13 +164,24 @@ export function verifyReleasePins(input: ReleasePinCheckInput): ReleasePinCheckR
         `pnpm-workspace.yaml pmOnFail must be "ignore" (got ${JSON.stringify(workspace.pmOnFail)})`,
       );
     }
-    declaredVitePlus =
-      workspace.vitePlusCatalogVersion && EXACT_SEMVER.test(workspace.vitePlusCatalogVersion)
-        ? workspace.vitePlusCatalogVersion
-        : null;
-    if (!declaredVitePlus) {
+    declaredVitePlus = exactPin(
+      'pnpm-workspace.yaml catalog["vite-plus"]',
+      workspace.vitePlusCatalogVersion,
+    );
+    if (!dependencies.vite) {
+      errors.push('vite-plus dependencies.vite is missing');
+    } else if (workspace.viteCatalogSpec !== dependencies.vite) {
       errors.push(
-        `pnpm-workspace.yaml catalog["vite-plus"] must pin an exact version (got ${JSON.stringify(workspace.vitePlusCatalogVersion)})`,
+        `pnpm-workspace.yaml catalog.vite must match vite-plus dependencies.vite (expected ${dependencies.vite}, got ${workspace.viteCatalogSpec})`,
+      );
+    }
+    const declaredVitest = exactPin(
+      'pnpm-workspace.yaml catalog.vitest',
+      workspace.vitestCatalogVersion,
+    );
+    if (declaredVitest && expectedVitest && declaredVitest !== expectedVitest) {
+      errors.push(
+        `pnpm-workspace.yaml catalog.vitest must match vite-plus dependencies.vitest (expected ${expectedVitest}, got ${declaredVitest})`,
       );
     }
   } catch (error) {
@@ -143,6 +191,7 @@ export function verifyReleasePins(input: ReleasePinCheckInput): ReleasePinCheckR
   const actualNode = normalizeVersion(input.actual.nodeVersion);
   const actualPnpm = normalizeVersion(input.actual.pnpmVersion);
   const actualVitePlus = normalizeVersion(input.actual.vitePlusVersion);
+  const actualTsrs = normalizeVersion(input.actual.tsrsVersion);
 
   if (declaredNode && actualNode !== declaredNode) {
     errors.push(`Node.js version mismatch: expected ${declaredNode}, running ${actualNode}`);
@@ -155,6 +204,9 @@ export function verifyReleasePins(input: ReleasePinCheckInput): ReleasePinCheckR
       `vite-plus version mismatch: expected ${declaredVitePlus}, installed ${actualVitePlus}`,
     );
   }
+  if (expectedTsrs && actualTsrs !== expectedTsrs) {
+    errors.push(`tsrs version mismatch: expected ${expectedTsrs}, installed ${actualTsrs}`);
+  }
 
   return {
     ok: errors.length === 0,
@@ -163,22 +215,27 @@ export function verifyReleasePins(input: ReleasePinCheckInput): ReleasePinCheckR
       node: declaredNode,
       pnpm: declaredPnpm,
       vitePlus: declaredVitePlus,
+      tsrs: declaredTsrs,
     },
     actual: {
       node: actualNode,
       pnpm: actualPnpm,
       vitePlus: actualVitePlus,
+      tsrs: actualTsrs,
     },
   };
 }
 
-function readInstalledVitePlusVersion(): string {
+function readInstalledPackage(name: 'vite-plus' | 'tsrs') {
   const require = createRequire(import.meta.url);
-  const pkg = require('vite-plus/package.json') as { version?: unknown };
-  if (typeof pkg.version !== 'string' || !pkg.version.trim()) {
-    throw new Error('Could not read installed vite-plus/package.json version');
+  const pkg: unknown = require(`${name}/package.json`);
+  if (!isMapping(pkg) || typeof pkg.version !== 'string' || !pkg.version.trim()) {
+    throw new Error(`Could not read installed ${name}/package.json version`);
   }
-  return pkg.version.trim();
+  return {
+    version: pkg.version.trim(),
+    dependencies: isMapping(pkg.dependencies) ? pkg.dependencies : {},
+  };
 }
 
 function readActivePnpmVersion(): string {
@@ -192,13 +249,20 @@ function readActivePnpmVersion(): string {
 function main(): void {
   const packageJson = JSON.parse(readFileSync('package.json', 'utf8')) as PackagePinDeclarations;
   const workspaceYaml = readFileSync('pnpm-workspace.yaml', 'utf8');
+  const vitePlus = readInstalledPackage('vite-plus');
   const result = verifyReleasePins({
     packageJson,
     workspaceYaml,
     actual: {
       nodeVersion: process.version,
       pnpmVersion: readActivePnpmVersion(),
-      vitePlusVersion: readInstalledVitePlusVersion(),
+      vitePlusVersion: vitePlus.version,
+      vitePlusDependencies: {
+        vite: stringOrNull(vitePlus.dependencies.vite) ?? '',
+        vitest: stringOrNull(vitePlus.dependencies.vitest) ?? '',
+        tsrs: stringOrNull(vitePlus.dependencies.tsrs) ?? '',
+      },
+      tsrsVersion: readInstalledPackage('tsrs').version,
     },
   });
 
@@ -212,7 +276,7 @@ function main(): void {
   }
 
   console.log(
-    `Verified release pins: node=${result.actual.node} pnpm=${result.actual.pnpm} vite-plus=${result.actual.vitePlus}`,
+    `Verified release pins: node=${result.actual.node} pnpm=${result.actual.pnpm} vite-plus=${result.actual.vitePlus} tsrs=${result.actual.tsrs}`,
   );
 }
 
