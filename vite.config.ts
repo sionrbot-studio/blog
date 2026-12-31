@@ -19,6 +19,7 @@ const sharedWorkers = {
 export default defineConfig({
   run: {
     tasks: {
+      'toolchain:check': 'node scripts/update-toolchain.ts check',
       check: 'astro sync && tsrs --noEmit --runExternalCode',
       typecheck: 'tsrs --noEmit --runExternalCode',
       'check:vp': 'TSRS_LINT_RUN_EXTERNAL_CODE=1 vp check',

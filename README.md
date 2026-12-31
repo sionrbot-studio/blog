@@ -17,6 +17,10 @@ CONTENT_DIR=../sionrbot-content vp run dev
 
 See the [end-to-end test guide](test/E2E/README.md) for browser suites, fixture data, and replay commands.
 
+Every Thursday at 04:17 Asia/Shanghai, [Update toolchain](.github/workflows/update-toolchain.yml) checks pnpm and Vite+ (`vp`) and opens separate pull requests for releases at least 24 hours old. Run `vp run toolchain:check` to check locally.
+
+After a merge, run `git pull --ff-only && vp install --frozen-lockfile`. Run `vp upgrade` separately to update the global CLI.
+
 ## Content management
 
 Articles (`blog/`) and the About page (`pages/about.mdx`) are managed separately from the site code via `vp run content`:

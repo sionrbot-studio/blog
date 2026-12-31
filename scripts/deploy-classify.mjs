@@ -11,6 +11,7 @@ const excludedFiles = new Set([
   'e2e.config.ts',
   'lighthouserc.cjs',
   'scripts/check-commit-msg.ts',
+  'scripts/update-toolchain.ts',
   '.github/PULL_REQUEST_TEMPLATE.md',
   '.github/workflows/ci.yml',
   '.github/workflows/pr-title.yml',
@@ -18,6 +19,7 @@ const excludedFiles = new Set([
   '.github/workflows/e2e-ai.yml',
   '.github/workflows/audit-dependencies.yml',
   '.github/workflows/update-dependencies.yml',
+  '.github/workflows/update-toolchain.yml',
   '.github/workflows/update-snapshots.yml',
 ]);
 const excludedDirs = ['docs/', '.agents/', 'test/', '.vite-hooks/', '.github/actions/'];

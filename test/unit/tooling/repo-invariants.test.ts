@@ -130,6 +130,49 @@ jobs:
   example:
     ${job.replaceAll('\n', '\n    ')}`;
 
+  test('toolchain matrix results reach the notifier independently for each run attempt', () => {
+    const file = 'update-toolchain.yml';
+    const yaml = readFileSync(`.github/workflows/${file}`, 'utf8');
+    expect(checkWorkflow(file, yaml)).toEqual([]);
+    const { publish, notify } = parse(yaml).jobs;
+    expect(publish).not.toHaveProperty('outputs');
+    expect(publish.steps).toContainEqual(
+      expect.objectContaining({
+        uses: expect.stringMatching(/^actions\/upload-artifact@/),
+        with: expect.objectContaining({
+          name: 'publish-result-${{ matrix.tool }}-${{ github.run_attempt }}',
+        }),
+      }),
+    );
+    expect(notify.steps).toContainEqual(
+      expect.objectContaining({
+        uses: expect.stringMatching(/^actions\/download-artifact@/),
+        with: expect.objectContaining({
+          pattern: 'publish-result-*-${{ github.run_attempt }}',
+          'merge-multiple': true,
+        }),
+      }),
+    );
+  });
+
+  test('only the toolchain notifier may write issues', () => {
+    const file = 'update-toolchain.yml';
+    const yaml = readFileSync(`.github/workflows/${file}`, 'utf8');
+    const data = parse(yaml);
+    expect(data.jobs.notify.permissions).toEqual({ issues: 'write' });
+    expect(checkWorkflow('other.yml', yaml)).toContainEqual(
+      expect.stringContaining('Unexpected permission: issues: write'),
+    );
+    for (const target of [data, data.jobs.resolve, data.jobs.candidate, data.jobs.publish]) {
+      const permissions = target.permissions;
+      target.permissions = { issues: 'write' };
+      expect(checkWorkflow(file, JSON.stringify(data))).toContainEqual(
+        expect.stringContaining('Unexpected permission: issues: write'),
+      );
+      target.permissions = permissions;
+    }
+  });
+
   test('validates real uses fields in workflows and composite actions, ignoring comments', () => {
     expect(checkWorkflow('example.yml', workflow + '\n# uses: actions/bad@main')).toEqual([]);
     expect(checkWorkflow('example.yml', workflow.replace('a'.repeat(40), 'main'))).toEqual([
