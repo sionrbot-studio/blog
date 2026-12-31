@@ -305,10 +305,13 @@ function checkSteps(
   return errors;
 }
 
-function checkPermissions(permissions: Record<string, unknown>, preview = false): string[] {
+function checkPermissions(permissions: Record<string, unknown>, job?: string): string[] {
   return Object.entries(permissions).flatMap(([scope, level]) => {
     if (level === 'none' || level === 'read') return [];
-    if (preview && scope === 'pull-requests' && level === 'write') return [];
+    if (level === 'write') {
+      if (job === 'ci.yml#verify_preview' && scope === 'pull-requests') return [];
+      if (job === 'update-toolchain.yml#notify' && scope === 'issues') return [];
+    }
     return [`Unexpected permission: ${scope}: ${String(level)}`];
   });
 }
@@ -367,10 +370,7 @@ export function checkWorkflow(path: string, yaml: string): string[] {
   const { jobs, permissions } = result.data;
   const errors = checkPermissions(permissions);
   for (const [name, job] of Object.entries(jobs)) {
-    if (job.permissions)
-      errors.push(
-        ...checkPermissions(job.permissions, file === 'ci.yml' && name === 'verify_preview'),
-      );
+    if (job.permissions) errors.push(...checkPermissions(job.permissions, `${file}#${name}`));
     if (job['runs-on'] !== 'ubuntu-24.04') errors.push(`${name}: expected ubuntu-24.04`);
     if (!Number.isInteger(job['timeout-minutes']) || Number(job['timeout-minutes']) <= 0)
       errors.push(`${name}: invalid timeout-minutes`);

@@ -16,6 +16,11 @@ test('skips only known non-runtime paths', () => {
   ).toBe(false);
 });
 
+test.each(['.github/workflows/update-toolchain.yml', 'scripts/update-toolchain.ts'])(
+  'skips deployment for %s',
+  (path) => expect(shouldDeploy(before, sha, () => `${path}\0`)).toBe(false),
+);
+
 test.each(['unknown.md', '.github/workflows/deploy-site.yml'])(
   'deploys mixed changes including %s',
   (path) => {

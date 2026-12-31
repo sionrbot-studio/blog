@@ -1,0 +1,369 @@
+name: Update toolchain
+
+on:
+  schedule:
+    # Thursday 04:17 Asia/Shanghai
+    - cron: '17 20 * * 3'
+  workflow_dispatch:
+    inputs:
+      tool:
+        type: choice
+        options: [all, pnpm, vite-plus]
+        required: true
+        default: all
+      ignore_cooldown:
+        type: boolean
+        required: false
+        default: false
+        description: Skip the workflow's 24-hour release-age check only
+
+permissions: {}
+
+jobs:
+  resolve:
+    if: github.repository == 'sionrbot-studio/blog'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: { contents: read, pull-requests: read }
+    outputs:
+      base_sha: ${{ steps.base.outputs.commit }}
+      decisions: ${{ steps.plan.outputs.result }}
+    steps:
+      - id: base
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: voidzero-dev/setup-vp@4cbb64a53e7dfdd97c7d96a8ba859a70b38ed060 # v1.23.3
+        with: &frozen_install
+          cache-save: false
+          run-install: |
+            args: [--frozen-lockfile, --ignore-scripts]
+      - name: Refresh toolchain branches
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: &refresh_branches |
+          remote_git() {
+            git -c credential.helper= -c 'credential.helper=!gh auth git-credential' "$@"
+          }
+          remote_git fetch --no-tags origin '+refs/heads/main:refs/remotes/origin/main'
+          tools=(pnpm vite-plus)
+          if [[ -n $TOOL ]]; then tools=("$TOOL"); fi
+          for tool in "${tools[@]}"; do
+            branch="chore/update-$tool"
+            ref="refs/remotes/origin/$branch"
+            head=$(remote_git ls-remote --heads origin "refs/heads/$branch")
+            if [[ -n $head ]]; then
+              remote_git fetch --no-tags origin "+refs/heads/$branch:$ref"
+            else
+              git update-ref -d "$ref"
+            fi
+          done
+      - id: plan
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          TOOL: ${{ inputs.tool || 'all' }}
+          IGNORE_COOLDOWN: ${{ inputs.ignore_cooldown || false }}
+        with:
+          script: |
+            const { execFileSync } = require('node:child_process')
+            const api = require('./scripts/update-toolchain.ts')
+            const decisions = {}
+            const summary = core.summary.addHeading('Toolchain releases')
+            for (const [tool, branch] of Object.entries(api.BRANCH_BY_TOOL)) {
+              if (process.env.TOOL !== 'all' && process.env.TOOL !== tool) continue
+              const release = await api.resolveRelease(tool, process.env.IGNORE_COOLDOWN === 'true')
+              const { data: [open] } = await github.rest.pulls.list({
+                ...context.repo, state: 'open', base: 'main', head: `${context.repo.owner}:${branch}`
+              })
+              const pr = open && (await github.rest.pulls.get({ ...context.repo, pull_number: open.number })).data
+              const { head, hasHumanCommits } = api.inspectBranch(tool)
+              const protectedBranch = hasHumanCommits || Boolean(pr && (pr.head.sha !== head || pr.user.type !== 'Bot'))
+              const existingPrTarget = pr && !protectedBranch ? api.readVersion(tool, head) : undefined
+              const isConflicting = pr?.mergeable === false || pr?.mergeable_state === 'dirty'
+              const action = api.decideBranchAction({
+                hasOpenPr: Boolean(pr), existingPrTarget, currentMainVersion: release.currentVersion,
+                candidateStatus: release.status, candidateTarget: release.targetVersion,
+                hasHumanCommits: protectedBranch, hasFileChanges: true, isConflicting
+              })
+              const generate = action === 'create' || action === 'refresh'
+              const decision = { ...release, action, generate, publish: generate || action === 'close-obsolete-pr' }
+              if (generate && tool === 'vite-plus') {
+                const { nodes } = JSON.parse(execFileSync('vp', ['toolchain', '--json']))
+                decision.before = Object.fromEntries(nodes.map(n => [n.name, n.version]))
+              }
+              decisions[tool] = decision
+              const info = pr ? ` · #${pr.number} (${existingPrTarget || 'protected'}${isConflicting ? ', conflicting' : ''})` : ''
+              summary.addRaw(`- ${tool} ${release.currentVersion} · latest ${release.targetVersion} · ${release.status} · ${action}${info}`, true)
+            }
+            await summary.write()
+            return decisions
+
+  candidate:
+    if: github.repository == 'sionrbot-studio/blog'
+    needs: [resolve]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions: {}
+    strategy: &tools
+      fail-fast: false
+      matrix:
+        tool: [pnpm, vite-plus]
+    concurrency:
+      group: update-toolchain-candidate-${{ matrix.tool }}
+      cancel-in-progress: false
+    env: &decision
+      TOOL: ${{ matrix.tool }}
+      BASE: ${{ needs.resolve.outputs.base_sha }}
+      GENERATE: ${{ fromJSON(needs.resolve.outputs.decisions)[matrix.tool].generate }}
+      PUBLISH: ${{ fromJSON(needs.resolve.outputs.decisions)[matrix.tool].publish }}
+      TARGET: ${{ fromJSON(needs.resolve.outputs.decisions)[matrix.tool].targetVersion }}
+      VITE: ${{ fromJSON(needs.resolve.outputs.decisions)[matrix.tool].catalog.vite }}
+      VITEST: ${{ fromJSON(needs.resolve.outputs.decisions)[matrix.tool].catalog.vitest }}
+      TSRS: ${{ fromJSON(needs.resolve.outputs.decisions)[matrix.tool].tsrs }}
+    steps:
+      - if: env.GENERATE == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.BASE }}
+          persist-credentials: false
+      - if: env.GENERATE == 'true'
+        uses: voidzero-dev/setup-vp@4cbb64a53e7dfdd97c7d96a8ba859a70b38ed060 # v1.23.3
+        with:
+          version: ${{ matrix.tool == 'vite-plus' && env.TARGET || '' }}
+          run-install: false
+          cache-save: false
+      - name: Generate and check update
+        if: env.GENERATE == 'true'
+        shell: bash
+        run: |
+          exec > >(tee "$RUNNER_TEMP/update.log") 2>&1
+          node scripts/update-toolchain.ts apply --tool "$TOOL" --target "$TARGET"
+          vp run --no-cache quality
+          node scripts/update-toolchain.ts validate-diff --tool "$TOOL" --target "$TARGET" --base "$BASE" \
+            --expected-vite "$VITE" --expected-vitest "$VITEST" --expected-tsrs "$TSRS"
+          mkdir "$RUNNER_TEMP/candidate"
+          cp package.json pnpm-lock.yaml "$RUNNER_TEMP/candidate/"
+          if [[ $TOOL == vite-plus ]]; then
+            cp pnpm-workspace.yaml "$RUNNER_TEMP/candidate/"
+            vp toolchain --json | jq '[.nodes[] | {key: .name, value: .version}] | from_entries' > "$RUNNER_TEMP/candidate/meta.json"
+          else
+            echo '{}' > "$RUNNER_TEMP/candidate/meta.json"
+          fi
+      - if: env.GENERATE == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: candidate-${{ matrix.tool }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/candidate
+          retention-days: 7
+          if-no-files-found: error
+      - if: failure()
+        run: |
+          git diff --binary HEAD > "$RUNNER_TEMP/update.patch" || true
+          touch "$RUNNER_TEMP/update.log"
+      - if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: diagnostics-${{ matrix.tool }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/update.log
+            ${{ runner.temp }}/update.patch
+          retention-days: 7
+
+  publish:
+    if: always() && github.repository == 'sionrbot-studio/blog' && needs.resolve.result == 'success'
+    needs: [resolve, candidate]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions: {}
+    strategy: *tools
+    concurrency:
+      group: update-toolchain-publish-${{ matrix.tool }}
+      cancel-in-progress: false
+    env: *decision
+    steps:
+      - if: env.PUBLISH == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.BASE }}
+          fetch-depth: 0
+          persist-credentials: false
+      - id: download
+        if: env.GENERATE == 'true'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: candidate-${{ matrix.tool }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/candidate
+      - if: env.PUBLISH == 'true'
+        uses: voidzero-dev/setup-vp@4cbb64a53e7dfdd97c7d96a8ba859a70b38ed060 # v1.23.3
+        with: *frozen_install
+      - name: Validate candidate against trusted pins
+        if: env.GENERATE == 'true'
+        run: |
+          node_bin=$(node -p process.execPath)
+          files=(package.json pnpm-lock.yaml)
+          if [[ $TOOL == vite-plus ]]; then files+=(pnpm-workspace.yaml); fi
+          for file in "${files[@]}"; do
+            test -f "$RUNNER_TEMP/candidate/$file" && test ! -L "$RUNNER_TEMP/candidate/$file" || exit 1
+            cp "$RUNNER_TEMP/candidate/$file" "$file"
+          done
+          "$node_bin" scripts/update-toolchain.ts validate-diff --tool "$TOOL" --target "$TARGET" --base "$BASE" \
+            --expected-vite "$VITE" --expected-vitest "$VITEST" --expected-tsrs "$TSRS"
+          git add -- "${files[@]}"
+      - id: app
+        if: env.PUBLISH == 'true'
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.PNPM_UPDATE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.PNPM_UPDATE_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+      - name: Refresh toolchain branches
+        if: env.PUBLISH == 'true'
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+        shell: bash
+        run: *refresh_branches
+      - id: sync
+        if: env.PUBLISH == 'true'
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          APP_SLUG: ${{ steps.app.outputs.app-slug }}
+          DECISIONS: ${{ needs.resolve.outputs.decisions }}
+        with:
+          github-token: ${{ steps.app.outputs.token }}
+          result-encoding: string
+          script: |
+            const { execFileSync } = require('node:child_process')
+            const { readFileSync } = require('node:fs')
+            const api = require('./scripts/update-toolchain.ts')
+            const { TOOL: tool, APP_SLUG, DECISIONS, RUNNER_TEMP } = process.env
+            const plan = JSON.parse(DECISIONS)[tool]
+            const branch = api.BRANCH_BY_TOOL[tool]
+            const git = (...args) => execFileSync('git', args, { encoding: 'utf8' }).trim()
+            const ref = `refs/heads/${branch}`
+            const username = `${APP_SLUG}[bot]`
+            const { data: user } = await github.rest.users.getByUsername({ username })
+            const email = `${user.id}+${username}@users.noreply.github.com`
+            const { head, hasHumanCommits } = api.inspectBranch(tool, email)
+            if (hasHumanCommits) {
+              core.warning(`Leaving ${branch} untouched because it contains human commits`)
+              return 'skip-human-commits'
+            }
+            const { data: [open] } = await github.rest.pulls.list({
+              ...context.repo, state: 'open', base: 'main', head: `${context.repo.owner}:${branch}`
+            })
+            const pr = open && (await github.rest.pulls.get({ ...context.repo, pull_number: open.number })).data
+            if (pr && (pr.head.sha !== head || pr.user.login !== username)) return 'skip-human-commits'
+            const currentMainVersion = api.readVersion(tool, 'origin/main')
+            const existingPrTarget = pr && api.readVersion(tool, head)
+            const action = api.decideBranchAction({
+              hasOpenPr: Boolean(pr), existingPrTarget, currentMainVersion,
+              candidateStatus: plan.status, candidateTarget: plan.targetVersion, hasHumanCommits: false,
+              hasFileChanges: !head || git('write-tree') !== git('rev-parse', `${head}^{tree}`),
+              isConflicting: pr?.mergeable === false || pr?.mergeable_state === 'dirty'
+            })
+            if (action === 'close-obsolete-pr') {
+              await github.rest.pulls.update({ ...context.repo, pull_number: pr.number, state: 'closed' })
+              return 'resolved'
+            }
+            if (!plan.generate) return 'skipped'
+            if (api.compareSemver(currentMainVersion, plan.targetVersion) >= 0) return 'resolved'
+            if (plan.currentVersion !== currentMainVersion) throw new Error('Tool version changed on main during generation')
+            if (action === 'noop' && existingPrTarget !== plan.targetVersion) return 'skipped'
+            const title = api.formatPrTitle(tool, plan.targetVersion)
+            const [owner, repo] = api.RELEASE_REPO[tool].split('/')
+            const { data: releases } = await github.rest.repos.listReleases({ owner, repo, per_page: 100 })
+            const body = api.renderPrBody({
+              ...plan, releases, toolchainBefore: plan.before,
+              toolchainAfter: JSON.parse(readFileSync(`${RUNNER_TEMP}/candidate/meta.json`, 'utf8'))
+            })
+            if (action === 'create' || action === 'refresh') {
+              git('-c', `user.name=${username}`, '-c', `user.email=${email}`, 'commit', '-m', title)
+              git('-c', 'credential.helper=', '-c', 'credential.helper=!gh auth git-credential', 'push',
+                `--force-with-lease=${ref}:${head}`, 'origin', `HEAD:${ref}`)
+            }
+            if (!pr) {
+              await github.rest.pulls.create({ ...context.repo, head: branch, base: 'main', title, body })
+            } else if (pr.title !== title || pr.body !== body) {
+              await github.rest.pulls.update({ ...context.repo, pull_number: pr.number, title, body })
+            }
+            return 'resolved'
+      - id: report
+        if: always() && env.PUBLISH == 'true'
+        env:
+          RESULT: ${{ steps.sync.outputs.result }}
+          DOWNLOAD: ${{ steps.download.outcome }}
+        run: |
+          if [[ $DOWNLOAD == failure ]]; then RESULT=candidate; fi
+          mkdir -p "$RUNNER_TEMP/publish-result"
+          jq -n --arg tool "$TOOL" --arg result "${RESULT:-publish}" '{tool: $tool, result: $result}' \
+            > "$RUNNER_TEMP/publish-result/result-$TOOL.json"
+      - if: always() && env.PUBLISH == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: publish-result-${{ matrix.tool }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/publish-result
+          retention-days: 1
+          if-no-files-found: error
+
+  notify:
+    if: always() && github.repository == 'sionrbot-studio/blog' && needs.resolve.result == 'success'
+    needs: [resolve, candidate, publish]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: { issues: write }
+    concurrency:
+      group: update-toolchain-notify
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.resolve.outputs.base_sha }}
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: publish-result-*-${{ github.run_attempt }}
+          merge-multiple: true
+          path: ${{ runner.temp }}/publish-results
+      - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          DECISIONS: ${{ needs.resolve.outputs.decisions }}
+        with:
+          script: |
+            const { existsSync, readFileSync } = require('node:fs')
+            const api = require('./scripts/update-toolchain.ts')
+            const { DECISIONS, RUNNER_TEMP, GITHUB_SERVER_URL, GITHUB_REPOSITORY, GITHUB_RUN_ID, GITHUB_RUN_ATTEMPT } = process.env
+            const runUrl = `${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}`
+            const issues = await github.paginate(github.rest.issues.listForRepo, {
+              ...context.repo, state: 'open', creator: 'github-actions[bot]', per_page: 100
+            })
+            for (const [tool, plan] of Object.entries(JSON.parse(DECISIONS))) {
+              if (plan.action === 'skip-human-commits' || plan.action === 'cooldown-skip') continue
+              const title = `Toolchain update failed: ${tool === 'pnpm' ? tool : 'Vite+'}`
+              const issue = issues.find(item => !item.pull_request && item.title === title)
+              const file = `${RUNNER_TEMP}/publish-results/result-${tool}.json`
+              const result = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')).result : (plan.publish ? 'publish' : plan.status)
+              if (result === 'resolved' || result === 'up-to-date') {
+                if (!issue) continue
+                const failedTarget = issue.body?.match(/@(\d+\.\d+\.\d+)/)?.[1]
+                if (result === 'up-to-date' && failedTarget && api.compareSemver(plan.currentVersion, failedTarget) < 0) continue
+                const params = { ...context.repo, issue_number: issue.number }
+                await github.rest.issues.createComment({ ...params, body: `Resolved by [this toolchain run](${runUrl}).` })
+                await github.rest.issues.update({ ...params, state: 'closed' })
+              } else if (result === 'candidate' || result === 'publish') {
+                const now = new Date().toISOString()
+                const artifact = result === 'candidate' ? 'diagnostics' : 'candidate'
+                const body = api.renderFailureIssueBody({
+                  tool, targetVersion: plan.targetVersion, stage: result,
+                  firstFailedAt: issue?.body?.match(/^- First failure: (.+)$/m)?.[1] || now,
+                  lastFailedAt: now, runUrl, artifactName: `${artifact}-${tool}-${GITHUB_RUN_ATTEMPT}`,
+                  summary: result === 'candidate' ? 'Check the migration log and patch.' : 'Check the validation and publishing steps.'
+                })
+                if (issue) await github.rest.issues.update({ ...context.repo, issue_number: issue.number, body })
+                else await github.rest.issues.create({ ...context.repo, title, body })
+              }
+            }

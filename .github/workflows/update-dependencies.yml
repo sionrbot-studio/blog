@@ -44,6 +44,7 @@ jobs:
           base: main
           branch: chore/update-dependencies
           update-deps: latest
+          update-pnpm: 'false'
           github-actions: true
           changesets: false
           commit-message: 'chore(deps): update dependencies'
