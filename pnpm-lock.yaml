@@ -21,6 +21,8 @@ overrides:
   domutils@>=1.0.0 <=4.0.2: ^4.1.0
   parse5@>=7.0.0 <8.1.1: ^8.1.1
   '@x18n/ui@0.2.0>@devframes/agentic': ^1.2.6
+  glob@>=10.4.0 <=15.0.4: ^15.0.5
+  ws@>=8.0.0 <8.23.2: ^8.23.2
 
 patchedDependencies:
   cheerio-select@2.1.0: 23ad3c8cf23f01d0d3bf0c2edb9b8fb684945bc98433aa4b4e8c1c8ee95c772f
@@ -5095,18 +5097,6 @@ packages:
     resolution: {integrity: sha512-42AtmgqjV+X1VpdOfyTGOYRi0/zsoLqtXQckTmqTeybT+BDIbM/Guxo7x3pE2vtpr1ok6xRqM9OpBe+Jyoqyww==}
     engines: {node: '>=18'}
 
-  ws@8.23.1:
-    resolution: {integrity: sha512-1rzWDSN0NOi3tpwgHsQExjWRoKUGtjCkJ2gZRaaRtzhYLboMytOI9pj9PU7yCgY37auqdd4OyLofZDbkeuZmPA==}
-    engines: {node: '>=10.0.0'}
-    peerDependencies:
-      bufferutil: ^4.0.1
-      utf-8-validate: '>=5.0.2'
-    peerDependenciesMeta:
-      bufferutil:
-        optional: true
-      utf-8-validate:
-        optional: true
-
   ws@8.23.2:
     resolution: {integrity: sha512-k8Zc7HsqpROHbKpQHKLrwhmxCjtQjinQaM0+9KTmMvwl+kKvLKS3DZWvJYcBVcc1bRX0lo9T0zgVwmmclQ9V7g==}
     engines: {node: '>=10.0.0'}
@@ -8637,7 +8627,7 @@ snapshots:
       sharp: 0.35.5(@types/node@26.6.12)
       undici: 8.13.1
       workerd: 1.20261208.1
-      ws: 8.23.1
+      ws: 8.23.2
       youch: 4.1.0-beta.10
       zod: 4.6.6
     transitivePeerDependencies:
@@ -9792,8 +9782,6 @@ snapshots:
       ansi-styles: 6.2.3
       string-width: 7.2.0
       strip-ansi: 7.2.0
-
-  ws@8.23.1: {}
 
   ws@8.23.2: {}
 
