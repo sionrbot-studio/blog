@@ -8,9 +8,29 @@ import {
   checkLinks,
   checkStyles,
   checkWorkflow,
+  checkWorkspace,
 } from '../../../scripts/verify-static-invariants.ts';
 
 describe('repository contracts', () => {
+  test('requires the Vitest dependency and override to use the catalog', () => {
+    const devDependencies = { vite: 'catalog:', 'vite-plus': 'catalog:', vitest: 'catalog:' };
+    const workspace = {
+      packages: ['.'],
+      pmOnFail: 'ignore',
+      catalog: { vite: 'npm:@voidzero-dev/vite-plus-core@8.4.5000' },
+      overrides: { 'vite@*': 'catalog:', 'vitest@*': 'catalog:' },
+    };
+    const yaml = JSON.stringify(workspace);
+    expect(checkWorkspace({ devDependencies }, yaml)).toEqual([]);
+    expect(
+      checkWorkspace({ devDependencies: { ...devDependencies, vitest: '5.1.2' } }, yaml),
+    ).toEqual(['package.json: vitest must use catalog:']);
+    workspace.overrides['vitest@*'] = '5.1.2';
+    expect(checkWorkspace({ devDependencies }, JSON.stringify(workspace))).toEqual([
+      'pnpm-workspace.yaml: vitest@* must use catalog:',
+    ]);
+  });
+
   test('checks relative, balanced, titled, and referenced Markdown links while rejecting escapes and malformed encodings', () => {
     const valid = `[ok](../a%20b.md#top) [web](https://example.org) [top](#top) \`[code](missing.md)\`
 ~~~md
