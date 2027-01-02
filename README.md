@@ -15,6 +15,11 @@ To preview against the standalone content repository (`../sionrbot-content` by d
 CONTENT_DIR=../sionrbot-content vp run dev
 ```
 
+Verification commands:
+
+- `vp run verify`: runs the required non-E2E gate (quality, unit, property, time zone, and audit checks, then builds once for production output, integration, link, and Lighthouse checks).
+- `vp run verify:e2e`: runs deterministic default, i18n, and rendering E2E suites with `--strict-cache`.
+
 See the [end-to-end test guide](test/E2E/README.md) for browser suites, fixture data, and replay commands.
 
 Every Thursday at 04:17 Asia/Shanghai, [Update toolchain](.github/workflows/update-toolchain.yml) checks pnpm, Vite+ (`vp`), Node.js LTS, the Cloudflare CLI (`cf`), and the E2E suite. It opens a separate pull request for each tool with updates at least 24 hours old. Run `vp run toolchain:check` to check locally.
