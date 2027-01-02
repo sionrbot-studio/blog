@@ -3,26 +3,41 @@ import { accessSync, constants, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
+import { parse } from 'yaml';
+import { isStableExactSemver } from './update-toolchain.ts';
 
 const EXPECTED_FONT_PATH = '/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc';
 
+type ImporterDependencies = Record<string, { version?: unknown }>;
+type Lockfile = {
+  importers?: Record<
+    string,
+    {
+      devDependencies?: ImporterDependencies;
+      dependencies?: ImporterDependencies;
+    }
+  >;
+  snapshots?: Record<string, { dependencies?: Record<string, unknown> }>;
+};
+
 export function resolveLockedPlaywrightVersion(lockfileText: string): string {
-  const webMatch = /'@e2e-dev\/web':\s*\n\s*specifier:[^\n]*\n\s*version:\s*([^\s]+)/u.exec(
-    lockfileText,
-  );
-  if (!webMatch) {
-    throw new Error('Could not find @e2e-dev/web version in pnpm-lock.yaml');
+  let lockfile: Lockfile;
+  try {
+    lockfile = parse(lockfileText);
+  } catch (cause) {
+    throw new Error('Invalid YAML in pnpm-lock.yaml', { cause });
   }
-  const webVersion = webMatch[1]!;
-  const escaped = webVersion.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
-  const snapshotMatch = new RegExp(
-    `'@e2e-dev/web@${escaped}':\\s*\\n\\s*dependencies:\\s*\\n(?:\\s+[^\\n]+\\n)*?\\s+playwright-core:\\s*([^\\s]+)`,
-    'u',
-  ).exec(lockfileText);
-  if (!snapshotMatch) {
-    throw new Error(`Could not find playwright-core dependency for @e2e-dev/web@${webVersion}`);
-  }
-  return snapshotMatch[1]!;
+  const root = lockfile?.importers?.['.'];
+  const web = root?.devDependencies?.['@e2e-dev/web'] ?? root?.dependencies?.['@e2e-dev/web'];
+  if (typeof web?.version !== 'string' || !web.version)
+    throw new Error('Missing @e2e-dev/web version in pnpm-lock.yaml root importer');
+  const key = `@e2e-dev/web@${web.version}`;
+  const snapshot = lockfile.snapshots?.[key];
+  if (!snapshot) throw new Error(`Missing pnpm-lock.yaml snapshot for ${key}`);
+  const version = snapshot.dependencies?.['playwright-core'];
+  if (!isStableExactSemver(version))
+    throw new Error(`Missing or invalid playwright-core version for ${key}`);
+  return version;
 }
 
 export function installedPlaywright() {

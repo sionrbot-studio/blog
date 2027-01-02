@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { expect, test } from 'vite-plus/test';
 import {
   parseBrowserArgs,
@@ -7,7 +8,44 @@ import {
 
 test('resolves the locked playwright-core semver', () => {
   const lockfile = readFileSync(new URL('../../pnpm-lock.yaml', import.meta.url), 'utf8');
-  expect(resolveLockedPlaywrightVersion(lockfile)).toMatch(/^\d+\.\d+\.\d+$/u);
+  const web = createRequire(createRequire(import.meta.url).resolve('@e2e-dev/web'));
+  expect(resolveLockedPlaywrightVersion(lockfile)).toBe(
+    web('playwright-core/package.json').version,
+  );
+});
+
+const lockfile = `
+importers:
+  .:
+    devDependencies:
+      '@e2e-dev/web':
+        specifier: 0.17.2
+        version: 0.17.2(e2e@1.0.0)
+snapshots:
+  '@e2e-dev/web@0.17.2(e2e@1.0.0)':
+    dependencies:
+      e2e: 1.0.0
+      playwright-core: 1.65.1
+  '@e2e-dev/web@0.17.2(e2e@2.0.0)':
+    dependencies:
+      playwright-core: 1.99.0
+`;
+
+test.each(['devDependencies', 'dependencies'])('follows the exact root %s snapshot', (section) => {
+  expect(resolveLockedPlaywrightVersion(lockfile.replace('devDependencies', section))).toBe(
+    '1.65.1',
+  );
+});
+
+test.each([
+  ['importers: [', /invalid YAML/i],
+  [lockfile.replace('  .:', '  other:'), /@e2e-dev\/web.*importer/],
+  [lockfile.replace('version: 0.17.2', 'version: 0.17.3'), /snapshot.*@e2e-dev\/web@0.17.3/],
+  [lockfile.replace('playwright-core: 1.65.1', ''), /playwright-core/],
+  [lockfile.replace('1.65.1', '1.65.1-beta.1'), /playwright-core/],
+  [lockfile.replace('1.65.1', '^1.65.1'), /playwright-core/],
+])('rejects malformed or unrelated lockfile data %#', (text, error) => {
+  expect(() => resolveLockedPlaywrightVersion(text)).toThrow(error);
 });
 
 test.each([

@@ -74,29 +74,38 @@ jobs:
             const summary = core.summary.addHeading('Toolchain releases')
             for (const [tool, branch] of Object.entries(api.BRANCH_BY_TOOL)) {
               if (process.env.TOOL !== 'all' && process.env.TOOL !== tool) continue
-              const release = await api.resolveRelease(tool, process.env.IGNORE_COOLDOWN === 'true')
-              const { data: [open] } = await github.rest.pulls.list({
-                ...context.repo, state: 'open', base: 'main', head: `${context.repo.owner}:${branch}`
-              })
-              const pr = open && (await github.rest.pulls.get({ ...context.repo, pull_number: open.number })).data
-              const { head, hasHumanCommits } = api.inspectBranch(tool)
-              const protectedBranch = hasHumanCommits || Boolean(pr && (pr.head.sha !== head || pr.user.type !== 'Bot'))
-              const existingPrTarget = pr && !protectedBranch ? api.readVersion(tool, head) : undefined
-              const isConflicting = pr?.mergeable === false || pr?.mergeable_state === 'dirty'
-              const action = api.decideBranchAction({
-                hasOpenPr: Boolean(pr), existingPrTarget, currentMainVersion: release.currentVersion,
-                candidateStatus: release.status, candidateTarget: release.targetVersion,
-                hasHumanCommits: protectedBranch, hasFileChanges: true, isConflicting
-              })
-              const generate = action === 'create' || action === 'refresh'
-              const decision = { ...release, action, generate, publish: generate || action === 'close-obsolete-pr' }
-              if (generate && tool === 'vite-plus') {
-                const { nodes } = JSON.parse(execFileSync('vp', ['toolchain', '--json']))
-                decision.before = Object.fromEntries(nodes.map(n => [n.name, n.version]))
+              try {
+                const release = await api.resolveRelease(tool, process.env.IGNORE_COOLDOWN === 'true')
+                const { data: [open] } = await github.rest.pulls.list({
+                  ...context.repo, state: 'open', base: 'main', head: `${context.repo.owner}:${branch}`
+                })
+                const pr = open && (await github.rest.pulls.get({ ...context.repo, pull_number: open.number })).data
+                const { head, hasHumanCommits } = api.inspectBranch(tool)
+                const protectedBranch = hasHumanCommits || Boolean(pr && (pr.head.sha !== head || pr.user.type !== 'Bot'))
+                const existingPrPins = pr && !protectedBranch ? api.readPins(tool, head) : undefined
+                const isConflicting = pr?.mergeable === false || pr?.mergeable_state === 'dirty'
+                const action = api.decideBranchAction({
+                  hasOpenPr: Boolean(pr), existingPrPins, currentMainPins: release.currentPins,
+                  candidateStatus: release.status, candidateTargetPins: release.targetPins,
+                  hasHumanCommits: protectedBranch, hasFileChanges: true, isConflicting
+                })
+                const generate = action === 'create' || action === 'refresh'
+                const decision = { ...release, action, generate, publish: generate || action === 'close-obsolete-pr' }
+                if (generate && tool === 'vite-plus') {
+                  const { nodes } = JSON.parse(execFileSync('vp', ['toolchain', '--json']))
+                  decision.before = Object.fromEntries(nodes.map(n => [n.name, n.version]))
+                }
+                decisions[tool] = decision
+                const info = pr ? ` · #${pr.number} (${existingPrPins?.[tool] || 'protected'}${isConflicting ? ', conflicting' : ''})` : ''
+                summary.addRaw(`- ${tool} ${release.currentVersion} · latest ${release.targetVersion} · ${release.status} · ${action}${info}`, true)
+              } catch (error) {
+                const message = error instanceof Error ? error.message : String(error)
+                decisions[tool] = {
+                  tool, status: 'resolve-failed', action: 'resolve-failed',
+                  generate: false, publish: false, error: message
+                }
+                summary.addRaw(`- ${tool} · resolve-failed · ${message}`, true)
               }
-              decisions[tool] = decision
-              const info = pr ? ` · #${pr.number} (${existingPrTarget || 'protected'}${isConflicting ? ', conflicting' : ''})` : ''
-              summary.addRaw(`- ${tool} ${release.currentVersion} · latest ${release.targetVersion} · ${release.status} · ${action}${info}`, true)
             }
             await summary.write()
             return decisions
@@ -258,22 +267,26 @@ jobs:
             })
             const pr = open && (await github.rest.pulls.get({ ...context.repo, pull_number: open.number })).data
             if (pr && (pr.head.sha !== head || pr.user.login !== username)) return 'skip-human-commits'
-            const currentMainVersion = api.readVersion(tool, 'origin/main')
-            const existingPrTarget = pr && api.readVersion(tool, head)
+            const resolved = pins => {
+              core.setOutput('resolved_pins', JSON.stringify(pins))
+              return 'resolved'
+            }
+            const currentMainPins = api.readPins(tool, 'origin/main')
+            const existingPrPins = pr && api.readPins(tool, head)
             const action = api.decideBranchAction({
-              hasOpenPr: Boolean(pr), existingPrTarget, currentMainVersion,
-              candidateStatus: plan.status, candidateTarget: plan.targetVersion, hasHumanCommits: false,
+              hasOpenPr: Boolean(pr), existingPrPins, currentMainPins,
+              candidateStatus: plan.status, candidateTargetPins: plan.targetPins, hasHumanCommits: false,
               hasFileChanges: !head || git('write-tree') !== git('rev-parse', `${head}^{tree}`),
               isConflicting: pr?.mergeable === false || pr?.mergeable_state === 'dirty'
             })
             if (action === 'close-obsolete-pr') {
               await github.rest.pulls.update({ ...context.repo, pull_number: pr.number, state: 'closed' })
-              return 'resolved'
+              return resolved(currentMainPins)
             }
             if (!plan.generate) return 'skipped'
-            if (api.compareSemver(currentMainVersion, plan.targetVersion) >= 0) return 'resolved'
-            if (plan.currentVersion !== currentMainVersion) throw new Error('Tool version changed on main during generation')
-            if (action === 'noop' && existingPrTarget !== plan.targetVersion) return 'skipped'
+            if (api.pinsSatisfiedBy(plan.targetPins, currentMainPins)) return resolved(currentMainPins)
+            if (api.comparePins(plan.currentPins, currentMainPins) !== 'equal') throw new Error('Tool version changed on main during generation')
+            if (action === 'noop' && (!existingPrPins || api.comparePins(existingPrPins, plan.targetPins) !== 'equal')) return 'skipped'
             const title = api.formatPrTitle(tool, plan.targetVersion)
             const [owner, repo] = api.RELEASE_REPO[tool].split('/')
             const { data: releases } = await github.rest.repos.listReleases({ owner, repo, per_page: 100 })
@@ -291,16 +304,18 @@ jobs:
             } else if (pr.title !== title || pr.body !== body) {
               await github.rest.pulls.update({ ...context.repo, pull_number: pr.number, title, body })
             }
-            return 'resolved'
+            return resolved(plan.targetPins)
       - id: report
         if: always() && env.PUBLISH == 'true'
         env:
           RESULT: ${{ steps.sync.outputs.result }}
           DOWNLOAD: ${{ steps.download.outcome }}
+          RESOLVED_PINS: ${{ steps.sync.outputs.resolved_pins }}
         run: |
           if [[ $DOWNLOAD == failure ]]; then RESULT=candidate; fi
           mkdir -p "$RUNNER_TEMP/publish-result"
-          jq -n --arg tool "$TOOL" --arg result "${RESULT:-publish}" '{tool: $tool, result: $result}' \
+          jq -n --arg tool "$TOOL" --arg result "${RESULT:-publish}" \
+            --argjson pins "${RESOLVED_PINS:-null}" '{tool: $tool, result: $result, pins: $pins}' \
             > "$RUNNER_TEMP/publish-result/result-$TOOL.json"
       - if: always() && env.PUBLISH == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -341,29 +356,34 @@ jobs:
             const issues = await github.paginate(github.rest.issues.listForRepo, {
               ...context.repo, state: 'open', creator: 'github-actions[bot]', per_page: 100
             })
+            const failed = []
             for (const [tool, plan] of Object.entries(JSON.parse(DECISIONS))) {
               if (plan.action === 'skip-human-commits' || plan.action === 'cooldown-skip') continue
-              const title = `Toolchain update failed: ${tool === 'pnpm' ? tool : 'Vite+'}`
+              const title = api.ISSUE_TITLE_BY_TOOL[tool]
               const issue = issues.find(item => !item.pull_request && item.title === title)
+              const failedTarget = api.parseFailureIssueTarget(issue?.body, tool)
               const file = `${RUNNER_TEMP}/publish-results/result-${tool}.json`
-              const result = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')).result : (plan.publish ? 'publish' : plan.status)
+              const report = plan.publish && existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : null
+              const result = plan.publish ? (report?.result || 'publish') : plan.status
               if (result === 'resolved' || result === 'up-to-date') {
-                if (!issue) continue
-                const failedTarget = issue.body?.match(/@(\d+\.\d+\.\d+)/)?.[1]
-                if (result === 'up-to-date' && failedTarget && api.compareSemver(plan.currentVersion, failedTarget) < 0) continue
+                if (!issue || !api.isFailureIssueResolvedByPins(failedTarget, report?.pins ?? plan.currentPins)) continue
                 const params = { ...context.repo, issue_number: issue.number }
                 await github.rest.issues.createComment({ ...params, body: `Resolved by [this toolchain run](${runUrl}).` })
                 await github.rest.issues.update({ ...params, state: 'closed' })
-              } else if (result === 'candidate' || result === 'publish') {
+              } else if (plan.status === 'resolve-failed' || result === 'candidate' || result === 'publish') {
                 const now = new Date().toISOString()
+                const resolving = plan.status === 'resolve-failed'
+                if (resolving) failed.push(tool)
                 const artifact = result === 'candidate' ? 'diagnostics' : 'candidate'
                 const body = api.renderFailureIssueBody({
-                  tool, targetVersion: plan.targetVersion, stage: result,
+                  tool, targetPins: resolving ? failedTarget : plan.targetPins, stage: resolving ? 'resolve' : result,
                   firstFailedAt: issue?.body?.match(/^- First failure: (.+)$/m)?.[1] || now,
-                  lastFailedAt: now, runUrl, artifactName: `${artifact}-${tool}-${GITHUB_RUN_ATTEMPT}`,
-                  summary: result === 'candidate' ? 'Check the migration log and patch.' : 'Check the validation and publishing steps.'
+                  lastFailedAt: now, runUrl,
+                  artifactName: resolving ? undefined : `${artifact}-${tool}-${GITHUB_RUN_ATTEMPT}`,
+                  summary: resolving ? plan.error : result === 'candidate' ? 'Check the migration log and patch.' : 'Check the validation and publishing steps.'
                 })
                 if (issue) await github.rest.issues.update({ ...context.repo, issue_number: issue.number, body })
                 else await github.rest.issues.create({ ...context.repo, title, body })
               }
             }
+            if (failed.length) core.setFailed(`Failed to resolve: ${failed.join(', ')}`)

@@ -1,6 +1,12 @@
 import { describe, expect, test } from 'vite-plus/test';
 import {
   BRANCH_BY_TOOL,
+  ISSUE_TITLE_BY_TOOL,
+  comparePins,
+  pinsSatisfiedBy,
+  evaluateMultiPackageRelease,
+  parseFailureIssueTarget,
+  isFailureIssueResolvedByPins,
   compareSemver,
   decideBranchAction,
   evaluateCandidateRelease,
@@ -25,7 +31,23 @@ const registryDoc = {
   time: { [latest]: mature },
   versions: { [latest]: { dependencies } },
 };
-const release = { tool: 'vite-plus', currentVersion: '1.10.0', registryDoc, nowMs } as const;
+const coupledPackages = {
+  [core]: { time: { '8.4.5000': mature } },
+  vitest: { time: { '5.1.2': mature } },
+  tsrs: { time: { '7.1.0': mature } },
+};
+const release = {
+  tool: 'vite-plus',
+  currentVersion: '1.10.0',
+  registryDoc,
+  nowMs,
+  coupledPackages,
+} as const;
+const web = '@e2e-dev/web';
+const decision = '@e2e-dev/decision';
+const e2ePins = { e2e: '0.26.1', [web]: '0.17.2', [decision]: '0.3.4' };
+const webUpgrade = { ...e2ePins, [web]: '0.18.0' };
+const decisionUpgrade = { ...e2ePins, [decision]: '0.4.0' };
 
 describe('registry selection', () => {
   test.each(['0.0.0', '12.31.0', '1.10.203'])('accepts %s', (version) => {
@@ -65,6 +87,8 @@ describe('registry selection', () => {
     expect(evaluateCandidateRelease(release)).toMatchObject({
       status: 'update-available',
       targetVersion: latest,
+      currentPins: { 'vite-plus': '1.10.0' },
+      targetPins: { 'vite-plus': latest },
       catalog,
       tsrs: '7.1.0',
     });
@@ -113,14 +137,99 @@ describe('registry selection', () => {
     ['vitest', '5.1.2'],
     ['tsrs', '7.1.0'],
   ] as const)('checks the exact %s release', (name, version) => {
-    const input = { ...release, coupledPackages: { [name]: { time: { [version]: young } } } };
+    const input = {
+      ...release,
+      coupledPackages: { ...coupledPackages, [name]: { time: { [version]: young } } },
+    };
     expect(evaluateCandidateRelease(input).status).toBe('cooldown');
     expect(evaluateCandidateRelease({ ...input, ignoreCooldown: true }).status).toBe(
       'update-available',
     );
     expect(() =>
-      evaluateCandidateRelease({ ...release, coupledPackages: { [name]: { time: {} } } }),
+      evaluateCandidateRelease({
+        ...release,
+        coupledPackages: { ...coupledPackages, [name]: { time: {} } },
+      }),
     ).toThrow(/publish time/);
+  });
+});
+
+describe('package pin sets', () => {
+  test('orders each member numerically and rejects incomparable sets', () => {
+    expect(comparePins({ pnpm: '1.9.0' }, { pnpm: '1.10.0' })).toBe('upgrade');
+    expect(comparePins(e2ePins, e2ePins)).toBe('equal');
+    expect(comparePins(webUpgrade, e2ePins)).toBe('downgrade');
+    expect(comparePins(webUpgrade, decisionUpgrade)).toBe('mixed');
+    expect(pinsSatisfiedBy(e2ePins, webUpgrade)).toBe(true);
+    expect(pinsSatisfiedBy(webUpgrade, decisionUpgrade)).toBe(false);
+    expect(() => comparePins(e2ePins, { e2e: latest })).toThrow();
+    expect(() => comparePins({ pnpm: latest }, { cf: latest })).toThrow();
+    expect(() => comparePins({}, {})).toThrow();
+  });
+
+  const doc = (version: string, published = mature) => ({
+    'dist-tags': { latest: version },
+    time: { [version]: published },
+  });
+  const registryDocs = {
+    e2e: doc(e2ePins.e2e, young),
+    [web]: doc(e2ePins[web]),
+    [decision]: doc(e2ePins[decision]),
+  };
+  const input = { nowMs, currentPins: e2ePins, registryDocs };
+  test.each([webUpgrade, decisionUpgrade])('allows a single changed package %o', (targetPins) => {
+    const docs = {
+      ...registryDocs,
+      [web]: doc(targetPins[web]),
+      [decision]: doc(targetPins[decision]),
+    };
+    expect(evaluateMultiPackageRelease({ ...input, registryDocs: docs })).toMatchObject({
+      currentPins: e2ePins,
+      targetPins,
+      status: 'update-available',
+    });
+  });
+
+  test('uses the newest upgraded member and blocks mixed downgrades even on override', () => {
+    expect(evaluateMultiPackageRelease(input).status).toBe('up-to-date');
+    const update = {
+      ...input,
+      registryDocs: {
+        ...registryDocs,
+        [web]: doc(webUpgrade[web]),
+        [decision]: doc(decisionUpgrade[decision], young),
+      },
+    };
+    expect(evaluateMultiPackageRelease(update).status).toBe('cooldown');
+    expect(evaluateMultiPackageRelease({ ...update, ignoreCooldown: true }).status).toBe(
+      'update-available',
+    );
+    expect(
+      evaluateMultiPackageRelease({
+        ...update,
+        currentPins: { ...e2ePins, e2e: '0.27.0' },
+        ignoreCooldown: true,
+      }).status,
+    ).toBe('up-to-date');
+  });
+
+  test('validates even unchanged members and coupled publish times on override', () => {
+    for (const bad of [doc('1.0.0-beta.1'), doc(e2ePins.e2e, '2026-12-23'), undefined]) {
+      expect(() =>
+        evaluateMultiPackageRelease({
+          ...input,
+          ignoreCooldown: true,
+          registryDocs: {
+            [web]: doc(webUpgrade[web]),
+            [decision]: registryDocs[decision],
+            ...(bad && { e2e: bad }),
+          },
+        }),
+      ).toThrow();
+    }
+    expect(() =>
+      evaluateCandidateRelease({ ...release, coupledPackages: {}, ignoreCooldown: true }),
+    ).toThrow(/metadata/);
   });
 });
 
@@ -220,26 +329,60 @@ describe('candidate validation', () => {
 describe('branch ownership and lifecycle', () => {
   const open = {
     hasOpenPr: true,
-    existingPrTarget: latest,
-    currentMainVersion: '1.11.0',
+    existingPrPins: { pnpm: latest },
+    currentMainPins: { pnpm: '1.11.0' },
     candidateStatus: 'update-available',
-    candidateTarget: latest,
+    candidateTargetPins: { pnpm: latest },
     hasHumanCommits: false,
     hasFileChanges: false,
     isConflicting: false,
   } as const;
+  test('refreshes a satisfied bot PR in place for a newer eligible release', () => {
+    const obsolete = {
+      ...open,
+      currentMainPins: { pnpm: latest },
+      candidateTargetPins: { pnpm: '1.13.0' },
+    };
+    expect(decideBranchAction(obsolete)).toBe('refresh');
+    expect(decideBranchAction({ ...obsolete, candidateStatus: 'cooldown' })).toBe(
+      'close-obsolete-pr',
+    );
+    expect(decideBranchAction({ ...obsolete, hasHumanCommits: true })).toBe('skip-human-commits');
+  });
+
+  test('protects every existing PR member while allowing additional upgrades', () => {
+    const partial = {
+      ...open,
+      currentMainPins: e2ePins,
+      existingPrPins: webUpgrade,
+      candidateTargetPins: decisionUpgrade,
+      hasFileChanges: true,
+    };
+    expect(decideBranchAction(partial)).toBe('noop');
+    expect(decideBranchAction({ ...partial, candidateStatus: 'cooldown' })).toBe('noop');
+    expect(
+      decideBranchAction({
+        ...partial,
+        candidateTargetPins: { ...decisionUpgrade, [web]: webUpgrade[web] },
+      }),
+    ).toBe('refresh');
+    expect(decideBranchAction({ ...partial, currentMainPins: webUpgrade })).toBe(
+      'close-obsolete-pr',
+    );
+  });
+
   test.each([
     [{ hasOpenPr: false, hasFileChanges: true }, 'create'],
     [{ hasFileChanges: true }, 'refresh'],
     [{ isConflicting: true }, 'refresh'],
     [{}, 'noop'],
     [{ candidateStatus: 'up-to-date' }, 'noop'],
-    [{ existingPrTarget: '2.0.0', hasFileChanges: true }, 'noop'],
+    [{ existingPrPins: { pnpm: '2.0.0' }, hasFileChanges: true }, 'noop'],
     [{ candidateStatus: 'cooldown' }, 'cooldown-skip'],
-    [{ currentMainVersion: latest, candidateStatus: 'up-to-date' }, 'close-obsolete-pr'],
-    [{ currentMainVersion: '2.0.0', candidateStatus: 'cooldown' }, 'close-obsolete-pr'],
+    [{ currentMainPins: { pnpm: latest }, candidateStatus: 'up-to-date' }, 'close-obsolete-pr'],
+    [{ currentMainPins: { pnpm: '2.0.0' }, candidateStatus: 'cooldown' }, 'close-obsolete-pr'],
     [{ hasHumanCommits: true, hasFileChanges: true }, 'skip-human-commits'],
-    [{ hasHumanCommits: true, currentMainVersion: latest }, 'skip-human-commits'],
+    [{ hasHumanCommits: true, currentMainPins: { pnpm: latest } }, 'skip-human-commits'],
     [{ hasHumanCommits: true, hasOpenPr: false }, 'skip-human-commits'],
   ] as const)('handles %o as %s', (change, expected) => {
     expect(decideBranchAction({ ...open, ...change })).toBe(expected);
@@ -280,6 +423,95 @@ describe('review and failure reports', () => {
       }),
     ).toContain('https://github.com/pnpm/pnpm/releases/tag/v12.31.0');
   });
+  test.each([
+    ['node', 'nodejs/node', 'v'],
+    ['cf', 'cloudflare/cf', 'cf@'],
+    ['pnpm', 'pnpm/pnpm', 'v'],
+  ] as const)('renders %s release tags and escapes upstream mentions', (tool, repo, prefix) => {
+    const body = renderPrBody({
+      tool,
+      currentPins: { [tool]: '1.10.0' },
+      targetPins: { [tool]: latest },
+      releases: [
+        { tag_name: prefix + '1.11.0', body: '- Thanks @someone' },
+        { tag_name: '1.11.1', body: 'wrong tag' },
+      ],
+    });
+    expect(body).toContain(`https://github.com/${repo}/releases/tag/${prefix}${latest}`);
+    expect(body).toContain(`${prefix}1.11.0) Thanks @\u200bsomeone`);
+    expect(body).not.toContain('wrong tag');
+  });
+
+  test('groups E2E highlights by exact package and its own update interval', () => {
+    const releases = [
+      'e2e@0.27.0',
+      'e2e@0.26.1',
+      'v0.27.0',
+      web + '@0.17.2',
+      web + '@0.18.0',
+      web + '@0.18.1',
+      decision + '@0.4.0',
+    ].map((tag_name) => ({ tag_name, body: 'Update' }));
+    const body = renderPrBody({
+      tool: 'e2e',
+      currentPins: e2ePins,
+      targetPins: { ...webUpgrade, e2e: '0.27.0', [decision]: '0.4.0' },
+      releases,
+    });
+    for (const tag of ['e2e@0.27.0', web + '@0.18.0', decision + '@0.4.0']) {
+      expect(body).toContain(`e2e-inc/e2e/releases/tag/${tag}) Update`);
+    }
+    expect(body).not.toMatch(/0\.26\.1\)|v0\.27|0\.17\.2\)|0\.18\.1/);
+    const partial = renderPrBody({
+      tool: 'e2e',
+      currentPins: e2ePins,
+      targetPins: webUpgrade,
+      releases,
+    });
+    expect(partial).toContain('| @e2e-dev/web | 0.17.2 | 0.18.0 |');
+    expect(partial).not.toMatch(/decision|e2e@|\| e2e \|/);
+  });
+
+  test('keeps fixed failure titles independent of the active tools', () => {
+    expect(Object.keys(BRANCH_BY_TOOL)).toEqual(['pnpm', 'vite-plus']);
+    expect(ISSUE_TITLE_BY_TOOL).toEqual({
+      pnpm: 'Toolchain update failed: pnpm',
+      'vite-plus': 'Toolchain update failed: Vite+',
+      node: 'Toolchain update failed: Node.js',
+      cf: 'Toolchain update failed: Cloudflare CLI',
+      e2e: 'Toolchain update failed: E2E',
+    });
+  });
+
+  test('orders target metadata deterministically and requires every failed pin', () => {
+    const input = {
+      tool: 'e2e',
+      stage: 'publish',
+      firstFailedAt: mature,
+      lastFailedAt: young,
+      runUrl: 'run',
+      summary: 'Error @9.0.0',
+      targetPins: webUpgrade,
+    } as const;
+    const body = renderFailureIssueBody(input);
+    expect(body).toContain(
+      '<!-- toolchain-target-pins:{"@e2e-dev/decision":"0.3.4","@e2e-dev/web":"0.18.0","e2e":"0.26.1"} -->',
+    );
+    const target = parseFailureIssueTarget(body, 'e2e');
+    expect(target).toEqual(webUpgrade);
+    expect(parseFailureIssueTarget(body, 'pnpm')).toBeNull();
+    expect(isFailureIssueResolvedByPins(target, decisionUpgrade)).toBe(false);
+    expect(isFailureIssueResolvedByPins(target, { ...webUpgrade, e2e: '0.27.0' })).toBe(true);
+    expect(isFailureIssueResolvedByPins(target, { e2e: '0.27.0' })).toBe(false);
+    expect(parseFailureIssueTarget('Failed for `vite-plus@1.12.0`.', 'vite-plus')).toEqual({
+      'vite-plus': latest,
+    });
+    expect(
+      parseFailureIssueTarget('<!-- toolchain-target-pins:bad --> pnpm@1.2.3', 'pnpm'),
+    ).toBeNull();
+    expect(parseFailureIssueTarget(null)).toBeNull();
+  });
+
   test('updates the same report without appending failure history', () => {
     const input = {
       tool: 'pnpm',
@@ -293,6 +525,7 @@ describe('review and failure reports', () => {
     } as const;
     const body = renderFailureIssueBody(input);
     expect(renderFailureIssueBody(input)).toBe(body);
+    expect(parseFailureIssueTarget(body)).toEqual({ pnpm: '12.31.0' });
     for (const value of Object.values(input)) expect(body).toContain(value);
   });
 });
