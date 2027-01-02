@@ -52,7 +52,7 @@
     "@typescript/native": "npm:typescript@7.1.0-beta",
     "@x18n/cli": "0.2.0",
     "ai": "^7.1.5",
-    "cf": "1.1.0",
+    "cf": "1.4.0",
     "cheerio": "1.2.0",
     "e2e": "0.26.1",
     "eslint": "^10.17.0",
