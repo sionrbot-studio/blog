@@ -8,7 +8,7 @@ on:
     inputs:
       tool:
         type: choice
-        options: [all, pnpm, vite-plus]
+        options: [all, pnpm, vite-plus, node, cf, e2e]
         required: true
         default: all
       ignore_cooldown:
@@ -18,6 +18,10 @@ on:
         description: Skip the workflow's 24-hour release-age check only
 
 permissions: {}
+
+env:
+  CF_SEND_TELEMETRY: 'false'
+  SITE_URL: https://sionrbot.xyz/
 
 jobs:
   resolve:
@@ -49,7 +53,7 @@ jobs:
             git -c credential.helper= -c 'credential.helper=!gh auth git-credential' "$@"
           }
           remote_git fetch --no-tags origin '+refs/heads/main:refs/remotes/origin/main'
-          tools=(pnpm vite-plus)
+          tools=(pnpm vite-plus node cf e2e)
           if [[ -n $TOOL ]]; then tools=("$TOOL"); fi
           for tool in "${tools[@]}"; do
             branch="chore/update-$tool"
@@ -64,6 +68,7 @@ jobs:
       - id: plan
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         env:
+          GH_TOKEN: ${{ github.token }}
           TOOL: ${{ inputs.tool || 'all' }}
           IGNORE_COOLDOWN: ${{ inputs.ignore_cooldown || false }}
         with:
@@ -71,6 +76,7 @@ jobs:
             const { execFileSync } = require('node:child_process')
             const api = require('./scripts/update-toolchain.ts')
             const decisions = {}
+            const versions = pins => Object.entries(pins).map(([name, version]) => `${name} ${version}`).join(', ')
             const summary = core.summary.addHeading('Toolchain releases')
             for (const [tool, branch] of Object.entries(api.BRANCH_BY_TOOL)) {
               if (process.env.TOOL !== 'all' && process.env.TOOL !== tool) continue
@@ -95,9 +101,14 @@ jobs:
                   const { nodes } = JSON.parse(execFileSync('vp', ['toolchain', '--json']))
                   decision.before = Object.fromEntries(nodes.map(n => [n.name, n.version]))
                 }
+                if (generate && tool === 'e2e') {
+                  decision.playwrightBefore = await api.readLockedPlaywrightVersion()
+                }
                 decisions[tool] = decision
-                const info = pr ? ` · #${pr.number} (${existingPrPins?.[tool] || 'protected'}${isConflicting ? ', conflicting' : ''})` : ''
-                summary.addRaw(`- ${tool} ${release.currentVersion} · latest ${release.targetVersion} · ${release.status} · ${action}${info}`, true)
+                const info = pr ? ` · #${pr.number} (${existingPrPins ? versions(existingPrPins) : 'protected'}${isConflicting ? ', conflicting' : ''})` : ''
+                const pins = Object.entries(release.currentPins).map(([name, version]) =>
+                  `${name} ${version} → ${release.targetPins[name]}`).join(', ')
+                summary.addRaw(`- ${pins} · ${release.status} · ${action}${info}`, true)
               } catch (error) {
                 const message = error instanceof Error ? error.message : String(error)
                 decisions[tool] = {
@@ -119,7 +130,7 @@ jobs:
     strategy: &tools
       fail-fast: false
       matrix:
-        tool: [pnpm, vite-plus]
+        tool: [pnpm, vite-plus, node, cf, e2e]
     concurrency:
       group: update-toolchain-candidate-${{ matrix.tool }}
       cancel-in-progress: false
@@ -129,6 +140,7 @@ jobs:
       GENERATE: ${{ fromJSON(needs.resolve.outputs.decisions)[matrix.tool].generate }}
       PUBLISH: ${{ fromJSON(needs.resolve.outputs.decisions)[matrix.tool].publish }}
       TARGET: ${{ fromJSON(needs.resolve.outputs.decisions)[matrix.tool].targetVersion }}
+      TARGET_PINS: ${{ toJSON(fromJSON(needs.resolve.outputs.decisions)[matrix.tool].targetPins) }}
       VITE: ${{ fromJSON(needs.resolve.outputs.decisions)[matrix.tool].catalog.vite }}
       VITEST: ${{ fromJSON(needs.resolve.outputs.decisions)[matrix.tool].catalog.vitest }}
       TSRS: ${{ fromJSON(needs.resolve.outputs.decisions)[matrix.tool].tsrs }}
@@ -142,6 +154,7 @@ jobs:
         uses: voidzero-dev/setup-vp@4cbb64a53e7dfdd97c7d96a8ba859a70b38ed060 # v1.23.3
         with:
           version: ${{ matrix.tool == 'vite-plus' && env.TARGET || '' }}
+          node-version: ${{ matrix.tool == 'node' && env.TARGET || '' }}
           run-install: false
           cache-save: false
       - name: Generate and check update
@@ -149,15 +162,27 @@ jobs:
         shell: bash
         run: |
           exec > >(tee "$RUNNER_TEMP/update.log") 2>&1
-          node scripts/update-toolchain.ts apply --tool "$TOOL" --target "$TARGET"
+          node scripts/update-toolchain.ts apply --tool "$TOOL" --target-pins "$TARGET_PINS"
           vp run --no-cache quality
-          node scripts/update-toolchain.ts validate-diff --tool "$TOOL" --target "$TARGET" --base "$BASE" \
+          if [[ $TOOL == cf ]]; then
+            vp run build
+            vp exec cf deploy ./dist --dry-run
+            test -d .cloudflare/output/v1
+            vp exec cf deploy --prebuilt --dry-run
+          fi
+          node scripts/update-toolchain.ts validate-diff --tool "$TOOL" --target-pins "$TARGET_PINS" --base "$BASE" \
             --expected-vite "$VITE" --expected-vitest "$VITEST" --expected-tsrs "$TSRS"
           mkdir "$RUNNER_TEMP/candidate"
-          cp package.json pnpm-lock.yaml "$RUNNER_TEMP/candidate/"
+          cp package.json "$RUNNER_TEMP/candidate/"
+          if [[ $TOOL != node ]]; then cp pnpm-lock.yaml "$RUNNER_TEMP/candidate/"; fi
           if [[ $TOOL == vite-plus ]]; then
             cp pnpm-workspace.yaml "$RUNNER_TEMP/candidate/"
             vp toolchain --json | jq '[.nodes[] | {key: .name, value: .version}] | from_entries' > "$RUNNER_TEMP/candidate/meta.json"
+          elif [[ $TOOL == e2e ]]; then
+            node --input-type=module > "$RUNNER_TEMP/candidate/meta.json" <<'NODE'
+            import { readLockedPlaywrightVersion } from './scripts/update-toolchain.ts'
+            console.log(JSON.stringify({ 'playwright-core': await readLockedPlaywrightVersion() }))
+          NODE
           else
             echo '{}' > "$RUNNER_TEMP/candidate/meta.json"
           fi
@@ -212,13 +237,14 @@ jobs:
         if: env.GENERATE == 'true'
         run: |
           node_bin=$(node -p process.execPath)
-          files=(package.json pnpm-lock.yaml)
+          files=(package.json)
+          if [[ $TOOL != node ]]; then files+=(pnpm-lock.yaml); fi
           if [[ $TOOL == vite-plus ]]; then files+=(pnpm-workspace.yaml); fi
           for file in "${files[@]}"; do
             test -f "$RUNNER_TEMP/candidate/$file" && test ! -L "$RUNNER_TEMP/candidate/$file" || exit 1
             cp "$RUNNER_TEMP/candidate/$file" "$file"
           done
-          "$node_bin" scripts/update-toolchain.ts validate-diff --tool "$TOOL" --target "$TARGET" --base "$BASE" \
+          "$node_bin" scripts/update-toolchain.ts validate-diff --tool "$TOOL" --target-pins "$TARGET_PINS" --base "$BASE" \
             --expected-vite "$VITE" --expected-vitest "$VITEST" --expected-tsrs "$TSRS"
           git add -- "${files[@]}"
       - id: app
@@ -287,12 +313,13 @@ jobs:
             if (api.pinsSatisfiedBy(plan.targetPins, currentMainPins)) return resolved(currentMainPins)
             if (api.comparePins(plan.currentPins, currentMainPins) !== 'equal') throw new Error('Tool version changed on main during generation')
             if (action === 'noop' && (!existingPrPins || api.comparePins(existingPrPins, plan.targetPins) !== 'equal')) return 'skipped'
-            const title = api.formatPrTitle(tool, plan.targetVersion)
+            const title = api.formatPrTitle(tool, plan.targetPins, plan.currentPins)
             const [owner, repo] = api.RELEASE_REPO[tool].split('/')
             const { data: releases } = await github.rest.repos.listReleases({ owner, repo, per_page: 100 })
+            const meta = JSON.parse(readFileSync(`${RUNNER_TEMP}/candidate/meta.json`, 'utf8'))
             const body = api.renderPrBody({
-              ...plan, releases, toolchainBefore: plan.before,
-              toolchainAfter: JSON.parse(readFileSync(`${RUNNER_TEMP}/candidate/meta.json`, 'utf8'))
+              ...plan, releases, toolchainBefore: plan.before, toolchainAfter: meta,
+              playwrightBefore: plan.playwrightBefore, playwrightAfter: meta['playwright-core']
             })
             if (action === 'create' || action === 'refresh') {
               git('-c', `user.name=${username}`, '-c', `user.email=${email}`, 'commit', '-m', title)

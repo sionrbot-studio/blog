@@ -19,7 +19,10 @@ jobs:
     if: >-
       github.event.pull_request.head.repo.full_name == github.repository &&
       github.event.pull_request.head.ref != 'chore/update-pnpm' &&
-      github.event.pull_request.head.ref != 'chore/update-vite-plus'
+      github.event.pull_request.head.ref != 'chore/update-vite-plus' &&
+      github.event.pull_request.head.ref != 'chore/update-node' &&
+      github.event.pull_request.head.ref != 'chore/update-cf' &&
+      github.event.pull_request.head.ref != 'chore/update-e2e'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:

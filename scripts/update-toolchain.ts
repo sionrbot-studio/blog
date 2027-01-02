@@ -25,8 +25,11 @@ export const ISSUE_TITLE_BY_TOOL = {
 export const BRANCH_BY_TOOL = {
   pnpm: 'chore/update-pnpm',
   'vite-plus': 'chore/update-vite-plus',
-} as const;
-type Tool = keyof typeof BRANCH_BY_TOOL;
+  node: 'chore/update-node',
+  cf: 'chore/update-cf',
+  e2e: 'chore/update-e2e',
+} as const satisfies Record<AllTool, string>;
+type Tool = AllTool;
 type Catalog = Record<'vite-plus' | 'vite' | 'vitest', string>;
 type RegistryDoc = {
   'dist-tags': { latest: string };
@@ -84,8 +87,7 @@ export function pinsSatisfiedBy(target: ToolPins, current: ToolPins) {
   return relation === 'equal' || relation === 'downgrade';
 }
 
-function publishTime(name: string, version: string, doc: Pick<RegistryDoc, 'time'>): number {
-  const iso = doc.time?.[version];
+function publishTime(name: string, version: string, iso: string | undefined): number {
   if (!iso) throw new Error(`Missing publish time for ${name}@${version}`);
   const ms = Date.parse(iso);
   if (
@@ -117,13 +119,68 @@ type ReleaseOptions = {
   coupledPackages?: CoupledPackages;
 };
 
+type NodeEntry = { version: string; date: string; lts: string | false };
+
+function latestLts(entries: NodeEntry[]) {
+  let latest: { version: string; date: string } | undefined;
+  for (const entry of entries) {
+    if (typeof entry.lts !== 'string' || !entry.lts.length) continue;
+    const version = entry.version.replace(/^v/, '');
+    if (!isStableExactSemver(version)) continue;
+    if (!latest || compareSemver(version, latest.version) > 0)
+      latest = { version, date: entry.date };
+  }
+  if (!latest) throw new Error('No stable Node.js LTS release found');
+  return latest;
+}
+
+function releaseStatus(
+  currentPins: ToolPins,
+  targetPins: ToolPins,
+  published: number,
+  { nowMs, cooldownMinutes = 1440, ignoreCooldown = false }: ReleaseOptions,
+): Status {
+  if (comparePins(currentPins, targetPins) !== 'upgrade') return 'up-to-date';
+  return !ignoreCooldown && nowMs - published < cooldownMinutes * 60_000
+    ? 'cooldown'
+    : 'update-available';
+}
+
+export function evaluateNodeRelease({
+  currentVersion,
+  indexEntries,
+  releasePublishedAt,
+  ...options
+}: ReleaseOptions & {
+  currentVersion: string;
+  indexEntries: NodeEntry[];
+  releasePublishedAt?: string | null;
+}) {
+  const { version: targetVersion, date } = latestLts(indexEntries);
+  if (releasePublishedAt == null && !/^\d{4}-\d{2}-\d{2}$/.test(date))
+    throw new Error('Invalid Node.js release date');
+  const published = publishTime(
+    'node',
+    targetVersion,
+    releasePublishedAt ?? `${date}T23:59:59.000Z`,
+  );
+  const currentPins: ToolPins = { node: currentVersion };
+  const targetPins: ToolPins = { node: targetVersion };
+  return {
+    tool: 'node' as const,
+    currentVersion,
+    targetVersion,
+    currentPins,
+    targetPins,
+    status: releaseStatus(currentPins, targetPins, published, options),
+  };
+}
+
 export function evaluateMultiPackageRelease({
   currentPins,
   registryDocs,
-  nowMs,
-  cooldownMinutes = 1440,
-  ignoreCooldown = false,
   coupledPackages = {},
+  ...options
 }: ReleaseOptions & {
   currentPins: ToolPins;
   registryDocs: Record<string, RegistryDoc>;
@@ -134,7 +191,7 @@ export function evaluateMultiPackageRelease({
     const doc = registryDocs[name];
     if (!doc) throw new Error(`Missing registry metadata for ${name}`);
     const version = exact(doc['dist-tags']?.latest);
-    const published = publishTime(name, version, doc);
+    const published = publishTime(name, version, doc.time?.[version]);
     targetPins[name] = version;
     // Validate every timestamp, but unchanged members do not restart the cooldown.
     if (version !== current) newest = Math.max(newest, published);
@@ -145,16 +202,13 @@ export function evaluateMultiPackageRelease({
     for (const name of [core, 'vitest', 'tsrs'] as const) {
       const doc = coupledPackages[name];
       if (!doc) throw new Error(`Missing registry metadata for ${name}`);
-      newest = Math.max(newest, publishTime(name, coupled[name], doc));
+      newest = Math.max(newest, publishTime(name, coupled[name], doc.time?.[coupled[name]]));
     }
   }
-  let status: Status = 'update-available';
-  if (comparePins(currentPins, targetPins) !== 'upgrade') status = 'up-to-date';
-  else if (!ignoreCooldown && nowMs - newest < cooldownMinutes * 60_000) status = 'cooldown';
   return {
     currentPins,
     targetPins,
-    status,
+    status: releaseStatus(currentPins, targetPins, newest, options),
     catalog: coupled && {
       'vite-plus': vitePlus!,
       vite: alias + coupled[core],
@@ -187,18 +241,38 @@ function workspace(text: string) {
   return parse(text) as { catalog: Catalog };
 }
 
-type Manifest = { packageManager: string; devDependencies: { tsrs: string } };
+type Manifest = {
+  packageManager: string;
+  devEngines: { runtime: { version: string } };
+  devDependencies: Record<string, string>;
+};
+
+function targetPinsFor(tool: Tool, target: ToolPins | string): ToolPins {
+  const pins = typeof target === 'string' ? { [tool]: target } : target;
+  const names = PACKAGES_BY_TOOL[tool];
+  if (
+    !pins ||
+    Object.keys(pins).length !== names.length ||
+    !names.every((name) => Object.hasOwn(pins, name))
+  )
+    throw new Error(`Expected target pins for ${names.join(', ')}`);
+  for (const name of names) exact(pins[name]);
+  return pins;
+}
 
 export function validatePackageJsonDiff(
   beforeText: string,
   afterText: string,
   tool: Tool,
-  targetVersion: string,
+  target: ToolPins | string,
   expectedTsrs?: string,
 ) {
+  const pins = targetPinsFor(tool, target);
   const expected = JSON.parse(beforeText) as Manifest;
-  if (tool === 'pnpm') expected.packageManager = `pnpm@${exact(targetVersion)}`;
-  else expected.devDependencies.tsrs = exact(expectedTsrs);
+  if (tool === 'pnpm') expected.packageManager = `pnpm@${pins.pnpm}`;
+  else if (tool === 'vite-plus') expected.devDependencies.tsrs = exact(expectedTsrs);
+  else if (tool === 'node') expected.devEngines.runtime.version = pins.node!;
+  else Object.assign(expected.devDependencies, pins);
   if (!isDeepStrictEqual(expected, JSON.parse(afterText)))
     throw new Error('Unexpected package.json changes');
 }
@@ -209,8 +283,8 @@ export function validateWorkspaceYamlDiff(
   tool: Tool,
   expectedCatalog?: Catalog,
 ) {
-  if (tool === 'pnpm') {
-    if (beforeText !== afterText) throw new Error('pnpm must not change pnpm-workspace.yaml');
+  if (tool !== 'vite-plus') {
+    if (beforeText !== afterText) throw new Error(`${tool} must not change pnpm-workspace.yaml`);
     return;
   }
   if (!expectedCatalog) throw new Error('Missing expected Vite+ catalog');
@@ -223,7 +297,8 @@ export function validateWorkspaceYamlDiff(
 
 type Entry = { path: string; mode: string };
 export function validateChangedFiles(entries: Entry[], tool: Tool) {
-  const allowed = new Set(['package.json', 'pnpm-lock.yaml']);
+  const allowed = new Set(['package.json']);
+  if (tool !== 'node') allowed.add('pnpm-lock.yaml');
   if (tool === 'vite-plus') allowed.add('pnpm-workspace.yaml');
   for (const entry of entries) {
     if (!allowed.has(entry.path) || entry.mode !== '100644')
@@ -258,8 +333,21 @@ export function decideBranchAction(input: {
   return input.hasFileChanges || input.isConflicting ? 'refresh' : 'noop';
 }
 
-export function formatPrTitle(tool: Tool, targetVersion: string) {
-  const title = `chore(tooling): upgrade ${tool} to ${exact(targetVersion)}`;
+export function formatPrTitle(tool: Tool, target: ToolPins | string, currentPins?: ToolPins) {
+  const pins = targetPinsFor(tool, target);
+  const prefix = 'chore(tooling): upgrade';
+  if (tool === 'e2e') {
+    if (!currentPins) throw new Error('Missing current E2E pins');
+    const changed = PACKAGES_BY_TOOL.e2e.filter((name) => pins[name] !== currentPins[name]);
+    const suite = `${prefix} e2e suite`;
+    const versions = changed.map((name) => `${name.replace('@e2e-dev/', '')} ${pins[name]}`);
+    const title =
+      changed.length === 1
+        ? `${prefix} ${changed[0]} to ${pins[changed[0]!]}`
+        : `${suite} (${versions.join(', ')})`;
+    return title.length <= 72 ? title : suite;
+  }
+  const title = `${prefix} ${tool} to ${pins[tool]}`;
   if (title.length > 72) throw new Error('PR title exceeds 72 characters');
   return title;
 }
@@ -289,6 +377,8 @@ export function renderPrBody(
     releases: Release[];
     toolchainBefore?: ToolPins;
     toolchainAfter?: ToolPins;
+    playwrightBefore?: string;
+    playwrightAfter?: string;
   } & (
     | { currentPins: ToolPins; targetPins: ToolPins }
     | { currentVersion: string; targetVersion: string }
@@ -312,6 +402,11 @@ export function renderPrBody(
         lines.push(`| ${name} | ${before} | ${after} |`);
     }
   }
+  const { playwrightBefore, playwrightAfter } = input;
+  const browserChanged =
+    tool === 'e2e' && playwrightBefore && playwrightAfter && playwrightBefore !== playwrightAfter;
+  if (browserChanged)
+    lines.push(`| playwright-core | ${exact(playwrightBefore)} | ${exact(playwrightAfter)} |`);
   const url = `https://github.com/${RELEASE_REPO[tool]}/releases`;
   for (const name of changed) {
     const current = exact(currentPins[name]);
@@ -345,13 +440,23 @@ export function renderPrBody(
     '',
     'Sync locally with `git pull --ff-only && vp install --frozen-lockfile`.',
   );
+  if (browserChanged)
+    lines.push(
+      '',
+      'Run `vp exec e2e-web install` locally. If rendering changes, review visual snapshots manually. Use `update-snapshots.yml` for Linux and run the snapshot tests locally for macOS.',
+    );
+  if (changed.includes('@e2e-dev/decision'))
+    lines.push(
+      '',
+      'Deterministic CI E2E suites do not make live AI model calls. The `e2e-ai.yml` workflow covers those checks.',
+    );
   return lines.join('\n');
 }
 
 export function renderFailureIssueBody(input: {
   tool: AllTool;
   targetVersion?: string;
-  targetPins?: ToolPins;
+  targetPins?: ToolPins | null;
   stage: string;
   firstFailedAt: string;
   lastFailedAt: string;
@@ -367,7 +472,7 @@ export function renderFailureIssueBody(input: {
     `The ${input.stage} job failed for ${targets || `\`${input.tool}\``}.`,
     `<!-- toolchain-target-pins:${JSON.stringify(pins, names)} -->`,
     '',
-    input.summary,
+    input.summary.replaceAll('@', '@\u200b'),
     '',
     `- First failure: ${input.firstFailedAt}`,
     `- Latest failure: ${input.lastFailedAt}`,
@@ -446,18 +551,18 @@ export function inspectBranch(tool: Tool, botEmail?: string) {
   return { head, hasHumanCommits };
 }
 
-function readVersion(tool: Tool, ref?: string) {
+export function readPins(tool: Tool, ref?: string): ToolPins {
   function file(path: string) {
     return ref ? git('show', `${ref}:${path}`) : read(path);
   }
   if (tool === 'vite-plus')
-    return exact(workspace(file('pnpm-workspace.yaml')).catalog['vite-plus']);
+    return { 'vite-plus': exact(workspace(file('pnpm-workspace.yaml')).catalog['vite-plus']) };
   const pkg = JSON.parse(file('package.json')) as Manifest;
-  return exact(/^pnpm@(.+)$/.exec(pkg.packageManager)?.[1]);
-}
-
-export function readPins(tool: Tool, ref?: string): ToolPins {
-  return { [tool]: readVersion(tool, ref) };
+  if (tool === 'pnpm') return { pnpm: exact(/^pnpm@(.+)$/.exec(pkg.packageManager)?.[1]) };
+  if (tool === 'node') return { node: exact(pkg.devEngines.runtime.version) };
+  return Object.fromEntries(
+    PACKAGES_BY_TOOL[tool].map((name) => [name, exact(pkg.devDependencies[name])]),
+  );
 }
 
 async function registry(name: string) {
@@ -468,28 +573,70 @@ async function registry(name: string) {
   return (await response.json()) as RegistryDoc;
 }
 
-export async function resolveRelease(tool: Tool, ignoreCooldown = false) {
-  const currentVersion = readVersion(tool);
-  const registryDoc = await registry(tool);
-  const coupledPackages: CoupledPackages = {};
-  if (tool === 'vite-plus') {
-    await Promise.all(
-      ([core, 'vitest', 'tsrs'] as const).map(async (name) => {
-        coupledPackages[name] = await registry(name);
-      }),
+async function nodeReleaseTimestamp(version: string) {
+  const token = process.env.GH_TOKEN || process.env.GITHUB_TOKEN;
+  try {
+    const response = await fetch(
+      `https://api.github.com/repos/nodejs/node/releases/tags/v${version}`,
+      {
+        signal: AbortSignal.timeout(30_000),
+        headers: {
+          Accept: 'application/vnd.github+json',
+          'User-Agent': 'sionrbot-blog-toolchain-updater',
+          ...(token && { Authorization: `Bearer ${token}` }),
+        },
+      },
     );
+    if (response.ok) return ((await response.json()) as { published_at?: string }).published_at;
+  } catch {
+    // The release index still provides a conservative end-of-day timestamp.
   }
-  return evaluateCandidateRelease({
-    tool,
-    currentVersion,
-    registryDoc,
-    coupledPackages,
+}
+
+export async function resolveRelease(tool: Tool, ignoreCooldown = false) {
+  const currentPins = readPins(tool);
+  if (tool === 'node') {
+    const response = await fetch('https://nodejs.org/dist/index.json', {
+      signal: AbortSignal.timeout(30_000),
+    });
+    if (!response.ok) throw new Error(`Node.js index returned ${response.status}`);
+    const indexEntries = (await response.json()) as NodeEntry[];
+    const releasePublishedAt = await nodeReleaseTimestamp(latestLts(indexEntries).version);
+    return evaluateNodeRelease({
+      currentVersion: currentPins.node!,
+      indexEntries,
+      releasePublishedAt,
+      nowMs: Date.now(),
+      ignoreCooldown,
+    });
+  }
+  const names: string[] = [...PACKAGES_BY_TOOL[tool]];
+  if (tool === 'vite-plus') names.push(core, 'vitest', 'tsrs');
+  const registryDocs = Object.fromEntries(
+    await Promise.all(names.map(async (name) => [name, await registry(name)] as const)),
+  );
+  const release = evaluateMultiPackageRelease({
+    currentPins,
+    registryDocs,
+    coupledPackages: registryDocs,
     nowMs: Date.now(),
     ignoreCooldown,
   });
+  return {
+    ...release,
+    tool,
+    currentVersion: currentPins[tool]!,
+    targetVersion: release.targetPins[tool]!,
+  };
 }
 
-function apply(tool: Tool, target: string) {
+export async function readLockedPlaywrightVersion() {
+  const { resolveLockedPlaywrightVersion } = await import('./verify-ci-browsers.ts');
+  return resolveLockedPlaywrightVersion(read('pnpm-lock.yaml'));
+}
+
+async function apply(tool: Tool, pins: ToolPins) {
+  const target = pins[tool]!;
   function run(...args: string[]) {
     execFileSync('vp', args, { stdio: 'inherit' });
   }
@@ -498,7 +645,7 @@ function apply(tool: Tool, target: string) {
     run('env', 'pin', `pnpm@${target}`, '--target', 'package-manager', '--force');
     const version = execFileSync('pnpm', ['--version'], { encoding: 'utf8' }).trim();
     if (version !== target) throw new Error(`Expected pnpm ${target}, got ${version}`);
-  } else {
+  } else if (tool === 'vite-plus') {
     run('migrate', '--no-interactive', '--no-hooks', '--no-agent', '--no-editor', '--strict');
     const installed = JSON.parse(read('node_modules/vite-plus/package.json')) as {
       version: string;
@@ -512,15 +659,42 @@ function apply(tool: Tool, target: string) {
       pkg.devDependencies.tsrs = tsrs;
       writeFileSync('package.json', JSON.stringify(pkg, null, 2) + '\n');
     }
+  } else if (tool === 'node') {
+    run('env', 'pin', target, '--target', 'dev-engines', '--force');
+  } else {
+    const pkg = JSON.parse(before) as Manifest;
+    Object.assign(pkg.devDependencies, pins);
+    writeFileSync('package.json', JSON.stringify(pkg, null, 2) + '\n');
   }
-  if (tool === 'pnpm' || read('package.json') !== before) run('install', '--no-frozen-lockfile');
-  run('install', '--frozen-lockfile');
+  if (tool === 'node') {
+    execFileSync('vp', ['install', '--frozen-lockfile'], {
+      stdio: 'inherit',
+      env: { ...process.env, PNPM_CONFIG_ENGINE_STRICT: 'true' },
+    });
+  } else {
+    if (tool !== 'vite-plus' || read('package.json') !== before)
+      run('install', '--no-frozen-lockfile');
+    run('install', '--frozen-lockfile');
+  }
   execFileSync('node', ['scripts/verify-release-pins.ts'], { stdio: 'inherit' });
+  if (tool === 'e2e') {
+    const { installedPlaywright } = await import('./verify-ci-browsers.ts');
+    const locked = await readLockedPlaywrightVersion();
+    const { version } = installedPlaywright();
+    if (version !== locked) throw new Error(`Expected Playwright ${locked}, got ${version}`);
+    if (!read('.agents/skills/e2e/SKILL.md').trim()) throw new Error('Empty E2E skill');
+  }
 }
 
-function validateDiff(tool: Tool, target: string, base: string, catalog?: Catalog, tsrs?: string) {
+function validateDiff(
+  tool: Tool,
+  target: ToolPins,
+  base: string,
+  catalog?: Catalog,
+  tsrs?: string,
+) {
   if (!/^[a-f0-9]{40}$/.test(base)) throw new Error('Expected a full base SHA');
-  if (compareSemver(target, readVersion(tool, base)) <= 0)
+  if (comparePins(readPins(tool, base), target) !== 'upgrade')
     throw new Error('Expected a newer tool version');
   const raw = git('diff', '--raw', '--no-renames', '-z', base, '--').split('\0');
   const entries: Entry[] = [];
@@ -545,6 +719,10 @@ function validateDiff(tool: Tool, target: string, base: string, catalog?: Catalo
   );
 }
 
+function isTool(value: string): value is Tool {
+  return Object.hasOwn(BRANCH_BY_TOOL, value);
+}
+
 async function main() {
   const string = { type: 'string' } as const;
   const {
@@ -555,6 +733,7 @@ async function main() {
     options: {
       tool: string,
       target: string,
+      'target-pins': string,
       base: string,
       'github-output': string,
       'ignore-cooldown': { type: 'boolean' },
@@ -574,15 +753,24 @@ async function main() {
   }
   const tool = values.tool ?? 'all';
   if (command === 'check' && tool === 'all') {
-    for (const name of ['pnpm', 'vite-plus'] as const) await check(name);
+    for (const name of Object.keys(BRANCH_BY_TOOL) as Tool[]) await check(name);
     return;
   }
-  if (tool !== 'pnpm' && tool !== 'vite-plus') throw new Error('Select --tool pnpm or vite-plus');
+  if (!isTool(tool)) throw new Error(`Unknown tool: ${tool}`);
   async function check(name: Tool) {
     const result = await resolveRelease(name, values['ignore-cooldown']);
-    console.log(
-      `${name} ${result.currentVersion} (latest ${result.targetVersion})  ${result.status}`,
-    );
+    const summary = PACKAGES_BY_TOOL[name]
+      .map((pkg) => `${pkg} ${result.currentPins[pkg]} (latest ${result.targetPins[pkg]})`)
+      .join(', ');
+    console.log(`${summary}  ${result.status}`);
+  }
+  function targets(name: Tool) {
+    const json = values['target-pins'];
+    if (json === undefined) return targetPinsFor(name, exact(values.target));
+    const pins = JSON.parse(json);
+    if (values.target !== undefined || !pins || typeof pins !== 'object' || Array.isArray(pins))
+      throw new Error('Expected only --target-pins with a JSON object');
+    return targetPinsFor(name, pins);
   }
   switch (command) {
     case 'check':
@@ -594,13 +782,13 @@ async function main() {
       return;
     }
     case 'apply':
-      return apply(tool, exact(values.target));
+      return apply(tool, targets(tool));
     case 'validate-diff': {
-      const target = exact(values.target);
+      const target = targets(tool);
       const catalog =
         tool === 'vite-plus'
           ? {
-              'vite-plus': target,
+              'vite-plus': target['vite-plus']!,
               vite: values['expected-vite'] ?? '',
               vitest: exact(values['expected-vitest']),
             }

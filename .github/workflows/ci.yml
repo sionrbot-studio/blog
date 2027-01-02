@@ -196,6 +196,11 @@ jobs:
           key: ${{ steps.vp_task_cache.outputs.cache-primary-key }}
       - name: Verify internal links
         run: vp run links:check:ci
+      - name: Verify Cloudflare Workers build contract
+        run: |
+          vp exec cf deploy ./dist --dry-run
+          test -d .cloudflare/output/v1
+          vp exec cf deploy --prebuilt --dry-run
       - name: Preserve diagnostic reports
         if: ${{ failure() }}
         continue-on-error: true
@@ -353,7 +358,10 @@ jobs:
       github.event_name == 'pull_request' &&
       github.event.pull_request.head.repo.full_name == github.repository &&
       github.event.pull_request.head.ref != 'chore/update-pnpm' &&
-      github.event.pull_request.head.ref != 'chore/update-vite-plus' }}
+      github.event.pull_request.head.ref != 'chore/update-vite-plus' &&
+      github.event.pull_request.head.ref != 'chore/update-node' &&
+      github.event.pull_request.head.ref != 'chore/update-cf' &&
+      github.event.pull_request.head.ref != 'chore/update-e2e' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:

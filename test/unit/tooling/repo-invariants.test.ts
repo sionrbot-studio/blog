@@ -157,16 +157,80 @@ jobs:
     );
   });
 
-  test('isolates resolution failures and fails the run only after notifying both tools', async () => {
+  test('dispatch, matrices and branch refresh cover the same toolchain', () => {
     const { on, jobs } = parse(readFileSync('.github/workflows/update-toolchain.yml', 'utf8'));
-    expect(on.workflow_dispatch.inputs.tool.options).toEqual(['all', 'pnpm', 'vite-plus']);
-    expect(jobs.candidate.strategy.matrix.tool).toEqual(['pnpm', 'vite-plus']);
-    expect(jobs.publish.strategy.matrix.tool).toEqual(['pnpm', 'vite-plus']);
+    const tools = Object.keys(toolchain.BRANCH_BY_TOOL);
+    expect(on.workflow_dispatch.inputs.tool.options).toEqual(['all', ...tools]);
+    for (const job of [jobs.candidate, jobs.publish])
+      expect(job.strategy.matrix.tool).toEqual(tools);
+    for (const job of [jobs.resolve, jobs.publish]) {
+      const refresh = job.steps.find(
+        (step: { name?: string }) => step.name === 'Refresh toolchain branches',
+      );
+      expect(refresh.run).toContain(`tools=(${tools.join(' ')})`);
+    }
+  });
+
+  test('Preview credentials exclude exactly the managed toolchain branches', () => {
+    const ci = parse(readFileSync('.github/workflows/ci.yml', 'utf8'));
+    const cleanup = parse(readFileSync('.github/workflows/preview-cleanup.yml', 'utf8'));
+    for (const condition of [ci.jobs.verify_preview.if, cleanup.jobs.cleanup.if]) {
+      const excluded = Array.from(
+        String(condition).matchAll(
+          /github\.event\.pull_request\.head\.ref != '(chore\/update-[^']+)'/g,
+        ),
+        (match) => match[1],
+      );
+      expect(excluded.sort()).toEqual(Object.values(toolchain.BRANCH_BY_TOOL).sort());
+      expect(condition).not.toMatch(/startsWith\([^)]*chore\/update-/i);
+    }
+  });
+
+  test('Tuesday leaves all toolchain pins to the Thursday workflow', () => {
+    const { jobs } = parse(readFileSync('.github/workflows/update-dependencies.yml', 'utf8'));
+    const update = jobs.update.steps.find((step: { uses?: string }) =>
+      step.uses?.startsWith('pnpm/update@'),
+    );
+    expect(update.with).toMatchObject({ 'update-pnpm': 'false', node: 'false' });
+    const workspace = parse(readFileSync('pnpm-workspace.yaml', 'utf8'));
+    expect(workspace.update.ignoreDeps).toEqual(
+      expect.arrayContaining([
+        'cf',
+        'e2e',
+        '@e2e-dev/web',
+        '@e2e-dev/decision',
+        'vite',
+        'vite-plus',
+        'vitest',
+        'tsrs',
+      ]),
+    );
+    const pkg = JSON.parse(readFileSync('package.json', 'utf8'));
+    expect(toolchain.isStableExactSemver(pkg.devDependencies['@e2e-dev/decision'])).toBe(true);
+  });
+
+  test('checks both Cloudflare dry runs against the built site without credentials', () => {
+    const ci = parse(readFileSync('.github/workflows/ci.yml', 'utf8'));
+    const updater = parse(readFileSync('.github/workflows/update-toolchain.yml', 'utf8'));
+    for (const job of [ci.jobs.verify_contracts, updater.jobs.candidate]) {
+      const script = job.steps.find((step: { run?: string }) =>
+        step.run?.includes('cf deploy'),
+      ).run;
+      expect(script).toMatch(
+        /vp exec cf deploy \.\/dist --dry-run\s+test -d \.cloudflare\/output\/v1\s+vp exec cf deploy --prebuilt --dry-run/,
+      );
+      expect(JSON.stringify(job)).not.toContain('secrets.');
+    }
+  });
+
+  test('isolates resolution failures while the remaining tools proceed', async () => {
+    const { jobs } = parse(readFileSync('.github/workflows/update-toolchain.yml', 'utf8'));
     const plan = jobs.resolve.steps.find((step: { id?: string }) => step.id === 'plan').with.script;
     const notify = jobs.notify.steps.at(-1).with.script;
     const messages: string[] = [];
     const summary = { addRaw: (line: string) => messages.push(line), write() {} };
     const targetPins = { 'vite-plus': '1.12.0' };
+    const e2e = { e2e: '0.26.1', '@e2e-dev/web': '0.17.2', '@e2e-dev/decision': '0.3.4' };
     const api = {
       ...toolchain,
       resolveRelease(tool: string) {
@@ -176,10 +240,11 @@ jobs:
           status: 'update-available',
           currentVersion: '1.11.0',
           targetVersion: '1.12.0',
-          currentPins: { [tool]: '1.11.0' },
-          targetPins,
+          currentPins: tool === 'e2e' ? e2e : { [tool]: '1.11.0' },
+          targetPins: tool === 'e2e' ? { ...e2e, '@e2e-dev/web': '0.18.0' } : { [tool]: '1.12.0' },
         };
       },
+      readLockedPlaywrightVersion: () => '1.60.0',
       inspectBranch: () => ({ head: '', hasHumanCommits: false }),
     };
     const context = { repo: { owner: 'owner', repo: 'blog' } };
@@ -200,11 +265,11 @@ jobs:
       generate: false,
       publish: false,
     });
-    expect(decisions['vite-plus']).toMatchObject({
-      action: 'create',
-      generate: true,
-      publish: true,
-    });
+    for (const name of ['vite-plus', 'node', 'cf', 'e2e']) {
+      expect(decisions[name]).toMatchObject({ action: 'create', generate: true, publish: true });
+    }
+    expect(decisions.e2e.playwrightBefore).toBe('1.60.0');
+    expect(messages.join('\n')).toContain('@e2e-dev/web 0.17.2 → 0.18.0');
     expect(messages.join('\n')).toContain('npm unavailable');
 
     const events: string[] = [];
