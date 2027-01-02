@@ -28,7 +28,10 @@ patchedDependencies:
   css-select@5.2.2: patches/css-select@5.2.2.patch
 update:
   ignoreDeps:
-    # Pinned to keep Playwright browser binaries and visual snapshots in sync.
+    # The weekly toolchain workflow verifies both Cloudflare deploy stages.
+    - cf
+    # Upgrade the E2E suite together and review Playwright snapshot changes.
+    - '@e2e-dev/decision'
     - '@e2e-dev/web'
     - e2e
     # Dual TypeScript 6 / 7-beta npm aliases are managed manually.

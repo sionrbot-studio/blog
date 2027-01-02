@@ -1,3 +1,6 @@
+import { readFileSync } from 'node:fs';
+import ts from 'typescript';
+import { checkCommitHeader } from '../../../scripts/check-commit-msg.ts';
 import { describe, expect, test } from 'vite-plus/test';
 import {
   BRANCH_BY_TOOL,
@@ -10,6 +13,7 @@ import {
   compareSemver,
   decideBranchAction,
   evaluateCandidateRelease,
+  evaluateNodeRelease,
   formatPrTitle,
   isStableExactSemver,
   renderFailureIssueBody,
@@ -48,6 +52,80 @@ const decision = '@e2e-dev/decision';
 const e2ePins = { e2e: '0.26.1', [web]: '0.17.2', [decision]: '0.3.4' };
 const webUpgrade = { ...e2ePins, [web]: '0.18.0' };
 const decisionUpgrade = { ...e2ePins, [decision]: '0.4.0' };
+
+test('the updater loads before vp install with only node: static imports', () => {
+  const file = 'scripts/update-toolchain.ts';
+  const source = ts.createSourceFile(file, readFileSync(file, 'utf8'), ts.ScriptTarget.Latest);
+  for (const statement of source.statements) {
+    if (ts.isImportDeclaration(statement) || ts.isExportDeclaration(statement)) {
+      const specifier = statement.moduleSpecifier;
+      if (specifier) expect(specifier.getText(source)).toMatch(/^['"]node:/);
+    }
+  }
+});
+
+describe('Node.js LTS releases', () => {
+  const currentVersion = '26.15.0';
+  const entry = { version: 'v27.10.0', lts: 'Example', date: '2026-12-23' };
+  const input = { currentVersion, indexEntries: [entry], nowMs };
+  const excluded = [
+    { ...entry, version: 'v29.0.0-alpha.1' },
+    { ...entry, version: 'v30.0.0', lts: false as const },
+    { ...entry, version: 'v31.0.0', lts: '' },
+  ];
+  test.each(['27.10.0', '28.0.0'])(
+    'selects %s by version regardless of order or major parity',
+    (targetVersion) => {
+      const indexEntries = [
+        ...excluded,
+        { ...entry, version: 'v27.9.0' },
+        { ...entry, version: 'v' + targetVersion },
+        { ...entry, version: '26.15.1' },
+      ];
+      expect(evaluateNodeRelease({ ...input, indexEntries, releasePublishedAt: mature })).toEqual({
+        tool: 'node',
+        currentVersion,
+        targetVersion,
+        currentPins: { node: currentVersion },
+        targetPins: { node: targetVersion },
+        status: 'update-available',
+      });
+    },
+  );
+  test('rejects an index with no stable LTS release and never downgrades', () => {
+    expect(() => evaluateNodeRelease({ ...input, indexEntries: excluded })).toThrow(/LTS/);
+    for (const version of ['27.10.0', '28.0.0'])
+      expect(
+        evaluateNodeRelease({ ...input, currentVersion: version, ignoreCooldown: true }).status,
+      ).toBe('up-to-date');
+  });
+  test('uses the GitHub release time or the final second of the UTC release day', () => {
+    expect(
+      evaluateNodeRelease({ ...input, releasePublishedAt: '2026-12-23T00:00:00Z' }).status,
+    ).toBe('update-available');
+    expect(evaluateNodeRelease({ ...input, releasePublishedAt: young }).status).toBe('cooldown');
+    const boundary = Date.parse('2026-12-24T23:59:59.000Z');
+    expect(evaluateNodeRelease({ ...input, nowMs: boundary - 1 }).status).toBe('cooldown');
+    expect(evaluateNodeRelease({ ...input, nowMs: boundary }).status).toBe('update-available');
+    expect(evaluateNodeRelease({ ...input, ignoreCooldown: true }).status).toBe('update-available');
+  });
+  test.each(['2026-02-29', '2026-04-31', '2026-13-01', '2026-1-01', '2026-10-01T00:00:00Z', ''])(
+    'rejects invalid fallback date %s even on override',
+    (date) => {
+      expect(() =>
+        evaluateNodeRelease({ ...input, indexEntries: [{ ...entry, date }], ignoreCooldown: true }),
+      ).toThrow();
+    },
+  );
+  test.each(['invalid', '2026-02-30T00:00:00Z', '2026-12-23'])(
+    'rejects invalid GitHub time %s even on override',
+    (releasePublishedAt) => {
+      expect(() =>
+        evaluateNodeRelease({ ...input, releasePublishedAt, ignoreCooldown: true }),
+      ).toThrow(/publish time/);
+    },
+  );
+});
 
 describe('registry selection', () => {
   test.each(['0.0.0', '12.31.0', '1.10.203'])('accepts %s', (version) => {
@@ -273,12 +351,15 @@ describe('candidate validation', () => {
 
   const workspace = 'catalog:\n  vite-plus: 1.11.1\n  vite: old\n  vitest: 5.1.0\n';
   const updated = json({ catalog });
-  test('pnpm requires a byte-identical workspace', () => {
-    validateWorkspaceYamlDiff(workspace, workspace, 'pnpm');
-    for (const change of ['\n', 'minimumReleaseAgeExclude: [pnpm]\n']) {
-      expect(() => validateWorkspaceYamlDiff(workspace, workspace + change, 'pnpm')).toThrow();
-    }
-  });
+  test.each(['pnpm', 'node', 'cf', 'e2e'] as const)(
+    '%s requires a byte-identical workspace',
+    (tool) => {
+      validateWorkspaceYamlDiff(workspace, workspace, tool);
+      for (const change of ['\n', 'minimumReleaseAgeExclude: [pnpm]\n']) {
+        expect(() => validateWorkspaceYamlDiff(workspace, workspace + change, tool)).toThrow();
+      }
+    },
+  );
   test('matches the exact three catalog fields', () => {
     validateWorkspaceYamlDiff(workspace, updated, 'vite-plus', catalog);
     for (const key of ['vite-plus', 'vite', 'vitest', 'extra']) {
@@ -308,12 +389,60 @@ describe('candidate validation', () => {
       ),
     ).toThrow();
   });
+  test('Node can change only the runtime version and must keep engine enforcement', () => {
+    const runtime = { name: 'node', version: '26.15.0', onFail: 'error' };
+    const manifest = { ...before, engines: { node: '>=26' }, devEngines: { runtime } };
+    const target = '26.15.1';
+    const upgrade = { ...manifest, devEngines: { runtime: { ...runtime, version: target } } };
+    validatePackageJsonDiff(json(manifest), json(upgrade), 'node', target);
+    for (const change of [
+      { engines: { node: '*' } },
+      { devEngines: { runtime: { ...upgrade.devEngines.runtime, name: 'other' } } },
+      { devEngines: { runtime: { ...upgrade.devEngines.runtime, onFail: 'warn' } } },
+      { devEngines: manifest.devEngines },
+    ])
+      expect(() =>
+        validatePackageJsonDiff(json(manifest), json({ ...upgrade, ...change }), 'node', {
+          node: target,
+        }),
+      ).toThrow();
+  });
+  test('cf and E2E require their complete exact pin set and preserve all other dependencies', () => {
+    const devDependencies = { ...before.devDependencies, cf: '1.1.0', ...e2ePins };
+    const manifest = json({ ...before, devDependencies });
+    const after = (pins: Record<string, string>) =>
+      json({ ...before, devDependencies: { ...devDependencies, ...pins } });
+    const suite = { ...webUpgrade, e2e: '0.27.0', [decision]: '0.4.0' };
+    validatePackageJsonDiff(manifest, after({ cf: '1.4.0' }), 'cf', '1.4.0');
+    validatePackageJsonDiff(manifest, after(suite), 'e2e', suite);
+    validatePackageJsonDiff(manifest, after(webUpgrade), 'e2e', webUpgrade);
+    expect(() =>
+      validatePackageJsonDiff(manifest, after({ ...suite, cf: '1.4.0' }), 'cf', '1.4.0'),
+    ).toThrow();
+    expect(() =>
+      validatePackageJsonDiff(manifest, after({ ...suite, cf: '1.4.0' }), 'e2e', suite),
+    ).toThrow();
+    expect(() =>
+      validatePackageJsonDiff(manifest, after(webUpgrade), 'e2e', { [web]: webUpgrade[web] }),
+    ).toThrow();
+    for (const [name, version] of Object.entries(suite)) {
+      const bad = { ...suite, [name]: '^' + version };
+      expect(() => validatePackageJsonDiff(manifest, after(bad), 'e2e', suite)).toThrow();
+      expect(() => validatePackageJsonDiff(manifest, after(bad), 'e2e', bad)).toThrow();
+    }
+  });
   test('limits regular files by tool', () => {
-    const files = ['package.json', 'pnpm-lock.yaml'].map((path) => ({ path, mode: '100644' }));
-    validateChangedFiles(files, 'pnpm');
-    const all = [...files, { path: 'pnpm-workspace.yaml', mode: '100644' }];
-    validateChangedFiles(all, 'vite-plus');
-    expect(() => validateChangedFiles(all, 'pnpm')).toThrow();
+    const manifest = { path: 'package.json', mode: '100644' };
+    const lock = { path: 'pnpm-lock.yaml', mode: '100644' };
+    const workspaceFile = { path: 'pnpm-workspace.yaml', mode: '100644' };
+    validateChangedFiles([manifest], 'node');
+    for (const file of [lock, workspaceFile])
+      expect(() => validateChangedFiles([manifest, file], 'node')).toThrow();
+    for (const tool of ['pnpm', 'cf', 'e2e'] as const) {
+      validateChangedFiles([manifest, lock], tool);
+      expect(() => validateChangedFiles([workspaceFile], tool)).toThrow();
+    }
+    validateChangedFiles([manifest, lock, workspaceFile], 'vite-plus');
   });
   test.each([
     ['package.json', '120000'],
@@ -390,10 +519,57 @@ describe('branch ownership and lifecycle', () => {
 });
 
 describe('review and failure reports', () => {
-  test.each(['pnpm', 'vite-plus'] as const)('formats a conventional %s title', (tool) => {
-    expect(BRANCH_BY_TOOL[tool]).toBe(`chore/update-${tool}`);
-    expect(formatPrTitle(tool, latest)).toBe(`chore(tooling): upgrade ${tool} to 1.12.0`);
-    expect(() => formatPrTitle(tool, '1.2.' + '3'.repeat(72))).toThrow();
+  test.each(['pnpm', 'vite-plus', 'node', 'cf'] as const)(
+    'formats a conventional %s title',
+    (tool) => {
+      expect(BRANCH_BY_TOOL[tool]).toBe(`chore/update-${tool}`);
+      const title = formatPrTitle(tool, { [tool]: latest });
+      expect(checkCommitHeader(title, 'pr').ok).toBe(true);
+      expect(title.length).toBeLessThanOrEqual(72);
+      expect(title).toBe(formatPrTitle(tool, latest));
+      expect(title).toBe(`chore(tooling): upgrade ${tool} to 1.12.0`);
+      expect(() => formatPrTitle(tool, '1.2.' + '3'.repeat(72))).toThrow();
+    },
+  );
+  test.each([
+    [webUpgrade, 'upgrade @e2e-dev/web to 0.18.0'],
+    [decisionUpgrade, 'upgrade @e2e-dev/decision to 0.4.0'],
+    [{ ...webUpgrade, e2e: '0.27.0' }, 'upgrade e2e suite (e2e 0.27.0, web 0.18.0)'],
+    [{ ...webUpgrade, e2e: '0.27.0', [decision]: '0.4.0' }, 'upgrade e2e suite'],
+  ] as const)('summarizes only changed E2E packages %o', (pins, subject) => {
+    const title = formatPrTitle('e2e', pins, e2ePins);
+    expect(title).toBe(`chore(tooling): ${subject}`);
+    expect(title.length).toBeLessThanOrEqual(72);
+    expect(checkCommitHeader(title, 'pr').ok).toBe(true);
+  });
+  test('explains browser and live AI verification only for affected E2E changes', () => {
+    const input = {
+      tool: 'e2e',
+      currentPins: e2ePins,
+      targetPins: webUpgrade,
+      releases: [],
+      playwrightBefore: '1.60.0',
+    } as const;
+    const body = renderPrBody({
+      ...input,
+      releases: [],
+      targetPins: { ...webUpgrade, [decision]: '0.4.0' },
+      playwrightAfter: '1.61.0',
+    });
+    for (const text of [
+      '| playwright-core | 1.60.0 | 1.61.0 |',
+      'vp exec e2e-web install',
+      'review visual snapshots manually',
+      'update-snapshots.yml',
+      'Linux',
+      'macOS',
+      'do not make live AI model calls',
+      'e2e-ai.yml',
+    ])
+      expect(body).toContain(text);
+    expect(
+      renderPrBody({ ...input, releases: [], playwrightAfter: input.playwrightBefore }),
+    ).not.toMatch(/playwright-core|e2e-web install|e2e-ai/);
   });
   test('lists changed tools and only stable releases in the update interval', () => {
     const body = renderPrBody({
@@ -473,7 +649,7 @@ describe('review and failure reports', () => {
   });
 
   test('keeps fixed failure titles independent of the active tools', () => {
-    expect(Object.keys(BRANCH_BY_TOOL)).toEqual(['pnpm', 'vite-plus']);
+    expect(Object.keys(BRANCH_BY_TOOL)).toEqual(['pnpm', 'vite-plus', 'node', 'cf', 'e2e']);
     expect(ISSUE_TITLE_BY_TOOL).toEqual({
       pnpm: 'Toolchain update failed: pnpm',
       'vite-plus': 'Toolchain update failed: Vite+',
@@ -497,6 +673,10 @@ describe('review and failure reports', () => {
     expect(body).toContain(
       '<!-- toolchain-target-pins:{"@e2e-dev/decision":"0.3.4","@e2e-dev/web":"0.18.0","e2e":"0.26.1"} -->',
     );
+    expect(body).toContain('Error @\u200b9.0.0');
+    expect(
+      renderFailureIssueBody({ ...input, targetPins: null, summary: '@alice @bob' }),
+    ).toContain('@\u200balice @\u200bbob');
     const target = parseFailureIssueTarget(body, 'e2e');
     expect(target).toEqual(webUpgrade);
     expect(parseFailureIssueTarget(body, 'pnpm')).toBeNull();
