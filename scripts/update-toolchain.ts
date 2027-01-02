@@ -3,6 +3,25 @@ import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { isDeepStrictEqual, parseArgs } from 'node:util';
 
+export const PACKAGES_BY_TOOL = {
+  pnpm: ['pnpm'],
+  'vite-plus': ['vite-plus'],
+  node: ['node'],
+  cf: ['cf'],
+  e2e: ['e2e', '@e2e-dev/web', '@e2e-dev/decision'],
+} as const;
+export type AllTool = keyof typeof PACKAGES_BY_TOOL;
+type PackageName = (typeof PACKAGES_BY_TOOL)[AllTool][number];
+export type ToolPins = Record<string, string>;
+
+export const ISSUE_TITLE_BY_TOOL = {
+  pnpm: 'Toolchain update failed: pnpm',
+  'vite-plus': 'Toolchain update failed: Vite+',
+  node: 'Toolchain update failed: Node.js',
+  cf: 'Toolchain update failed: Cloudflare CLI',
+  e2e: 'Toolchain update failed: E2E',
+} satisfies Record<AllTool, string>;
+
 export const BRANCH_BY_TOOL = {
   pnpm: 'chore/update-pnpm',
   'vite-plus': 'chore/update-vite-plus',
@@ -44,11 +63,33 @@ export function compareSemver(a: string, b: string): number {
   return 0;
 }
 
+export function comparePins(current: ToolPins, target: ToolPins) {
+  const names = Object.keys(current);
+  if (
+    !names.length ||
+    names.length !== Object.keys(target).length ||
+    names.some((name) => !Object.hasOwn(target, name))
+  )
+    throw new Error('Expected identical, non-empty pin sets');
+  const changes = names.map((name) => compareSemver(target[name]!, current[name]!));
+  const newer = changes.includes(1);
+  const older = changes.includes(-1);
+  if (older && newer) return 'mixed';
+  if (older) return 'downgrade';
+  return newer ? 'upgrade' : 'equal';
+}
+
+export function pinsSatisfiedBy(target: ToolPins, current: ToolPins) {
+  const relation = comparePins(current, target);
+  return relation === 'equal' || relation === 'downgrade';
+}
+
 function publishTime(name: string, version: string, doc: Pick<RegistryDoc, 'time'>): number {
   const iso = doc.time?.[version];
   if (!iso) throw new Error(`Missing publish time for ${name}@${version}`);
   const ms = Date.parse(iso);
   if (
+    typeof iso !== 'string' ||
     !Number.isFinite(ms) ||
     new Date(ms).toISOString() !== iso.replace(/(T\d\d:\d\d:\d\d)Z$/, '$1.000Z')
   ) {
@@ -69,47 +110,76 @@ function coupledVersions(doc: RegistryDoc, version: string) {
   };
 }
 
-export function evaluateCandidateRelease({
-  tool,
-  currentVersion,
-  registryDoc,
-  nowMs,
-  cooldownMinutes = 1440,
-  ignoreCooldown = false,
-  coupledPackages = {},
-}: {
-  tool: Tool;
-  currentVersion: string;
-  registryDoc: RegistryDoc;
+type ReleaseOptions = {
   nowMs: number;
   cooldownMinutes?: number;
   ignoreCooldown?: boolean;
   coupledPackages?: CoupledPackages;
+};
+
+export function evaluateMultiPackageRelease({
+  currentPins,
+  registryDocs,
+  nowMs,
+  cooldownMinutes = 1440,
+  ignoreCooldown = false,
+  coupledPackages = {},
+}: ReleaseOptions & {
+  currentPins: ToolPins;
+  registryDocs: Record<string, RegistryDoc>;
 }) {
-  const targetVersion = exact(registryDoc['dist-tags']?.latest);
-  let newest = publishTime(tool, targetVersion, registryDoc);
-  const coupled = tool === 'vite-plus' ? coupledVersions(registryDoc, targetVersion) : undefined;
+  let newest = -Infinity;
+  const targetPins: ToolPins = {};
+  for (const [name, current] of Object.entries(currentPins)) {
+    const doc = registryDocs[name];
+    if (!doc) throw new Error(`Missing registry metadata for ${name}`);
+    const version = exact(doc['dist-tags']?.latest);
+    const published = publishTime(name, version, doc);
+    targetPins[name] = version;
+    // Validate every timestamp, but unchanged members do not restart the cooldown.
+    if (version !== current) newest = Math.max(newest, published);
+  }
+  const vitePlus = targetPins['vite-plus'];
+  const coupled = vitePlus ? coupledVersions(registryDocs['vite-plus']!, vitePlus) : undefined;
   if (coupled) {
     for (const name of [core, 'vitest', 'tsrs'] as const) {
       const doc = coupledPackages[name];
-      if (doc) newest = Math.max(newest, publishTime(name, coupled[name], doc));
+      if (!doc) throw new Error(`Missing registry metadata for ${name}`);
+      newest = Math.max(newest, publishTime(name, coupled[name], doc));
     }
   }
   let status: Status = 'update-available';
-  if (compareSemver(targetVersion, currentVersion) <= 0) status = 'up-to-date';
+  if (comparePins(currentPins, targetPins) !== 'upgrade') status = 'up-to-date';
   else if (!ignoreCooldown && nowMs - newest < cooldownMinutes * 60_000) status = 'cooldown';
   return {
-    tool,
-    currentVersion,
-    targetVersion,
+    currentPins,
+    targetPins,
     status,
     catalog: coupled && {
-      'vite-plus': targetVersion,
+      'vite-plus': vitePlus!,
       vite: alias + coupled[core],
       vitest: coupled.vitest,
     },
     tsrs: coupled?.tsrs,
   };
+}
+
+export function evaluateCandidateRelease({
+  tool,
+  currentVersion,
+  registryDoc,
+  ...options
+}: ReleaseOptions & {
+  tool: Tool;
+  currentVersion: string;
+  registryDoc: RegistryDoc;
+}) {
+  const release = evaluateMultiPackageRelease({
+    ...options,
+    currentPins: { [tool]: currentVersion },
+    registryDocs: { [tool]: registryDoc },
+  });
+  return { ...release, tool, currentVersion, targetVersion: release.targetPins[tool]! };
 }
 
 function workspace(text: string) {
@@ -163,27 +233,27 @@ export function validateChangedFiles(entries: Entry[], tool: Tool) {
 
 export function decideBranchAction(input: {
   hasOpenPr: boolean;
-  existingPrTarget?: string;
-  currentMainVersion: string;
+  existingPrPins?: ToolPins;
+  currentMainPins: ToolPins;
   candidateStatus: Status;
-  candidateTarget: string;
+  candidateTargetPins: ToolPins;
   hasHumanCommits: boolean;
   hasFileChanges: boolean;
   isConflicting: boolean;
 }) {
-  const { hasOpenPr, existingPrTarget, currentMainVersion, candidateStatus, candidateTarget } =
-    input;
   if (input.hasHumanCommits) return 'skip-human-commits';
-  if (hasOpenPr && existingPrTarget && compareSemver(existingPrTarget, currentMainVersion) <= 0)
-    return 'close-obsolete-pr';
+  const { hasOpenPr, existingPrPins, currentMainPins, candidateStatus, candidateTargetPins } =
+    input;
+  const eligible =
+    candidateStatus === 'update-available' &&
+    comparePins(currentMainPins, candidateTargetPins) === 'upgrade';
+  if (hasOpenPr && existingPrPins) {
+    if (pinsSatisfiedBy(existingPrPins, currentMainPins))
+      return eligible ? 'refresh' : 'close-obsolete-pr';
+    if (!pinsSatisfiedBy(existingPrPins, candidateTargetPins)) return 'noop';
+  }
   if (candidateStatus === 'cooldown') return 'cooldown-skip';
-  if (
-    candidateStatus !== 'update-available' ||
-    compareSemver(candidateTarget, currentMainVersion) <= 0
-  )
-    return 'noop';
-  if (hasOpenPr && existingPrTarget && compareSemver(candidateTarget, existingPrTarget) < 0)
-    return 'noop';
+  if (!eligible) return 'noop';
   if (!hasOpenPr) return 'create';
   return input.hasFileChanges || input.isConflicting ? 'refresh' : 'noop';
 }
@@ -194,30 +264,46 @@ export function formatPrTitle(tool: Tool, targetVersion: string) {
   return title;
 }
 
-export const RELEASE_REPO = { pnpm: 'pnpm/pnpm', 'vite-plus': 'voidzero-dev/vite-plus' };
-type Toolchain = Record<string, string>;
+export const RELEASE_REPO = {
+  pnpm: 'pnpm/pnpm',
+  'vite-plus': 'voidzero-dev/vite-plus',
+  node: 'nodejs/node',
+  cf: 'cloudflare/cf',
+  e2e: 'e2e-inc/e2e',
+} satisfies Record<AllTool, string>;
+
+function tagPrefix(name: PackageName) {
+  return name === 'pnpm' || name === 'vite-plus' || name === 'node' ? 'v' : `${name}@`;
+}
+
+export function parseReleaseTag(tagName: string, name: PackageName) {
+  const prefix = tagPrefix(name);
+  const version = tagName.slice(prefix.length);
+  return tagName.startsWith(prefix) && isStableExactSemver(version) ? version : null;
+}
+
 type Release = { tag_name: string; body?: string | null };
-export function renderPrBody({
-  tool,
-  currentVersion,
-  targetVersion,
-  releases,
-  toolchainBefore = {},
-  toolchainAfter = {},
-}: {
-  tool: Tool;
-  currentVersion: string;
-  targetVersion: string;
-  releases: Release[];
-  toolchainBefore?: Toolchain;
-  toolchainAfter?: Toolchain;
-}) {
+export function renderPrBody(
+  input: {
+    tool: AllTool;
+    releases: Release[];
+    toolchainBefore?: ToolPins;
+    toolchainAfter?: ToolPins;
+  } & (
+    | { currentPins: ToolPins; targetPins: ToolPins }
+    | { currentVersion: string; targetVersion: string }
+  ),
+) {
+  const { tool, releases, toolchainBefore = {}, toolchainAfter = {} } = input;
+  const currentPins = 'currentPins' in input ? input.currentPins : { [tool]: input.currentVersion };
+  const targetPins = 'targetPins' in input ? input.targetPins : { [tool]: input.targetVersion };
+  const changed = PACKAGES_BY_TOOL[tool].filter((name) => currentPins[name] !== targetPins[name]);
   const lines = [
     '## What changed',
     '',
     '| Tool | Before | After |',
     '| --- | --- | --- |',
-    `| ${tool} | ${currentVersion} | ${targetVersion} |`,
+    ...changed.map((name) => `| ${name} | ${currentPins[name]} | ${targetPins[name]} |`),
   ];
   if (tool === 'vite-plus') {
     for (const [name, before] of Object.entries(toolchainBefore)) {
@@ -227,30 +313,33 @@ export function renderPrBody({
     }
   }
   const url = `https://github.com/${RELEASE_REPO[tool]}/releases`;
-  lines.push('', `[Releases](${url}) · \`${currentVersion}..${targetVersion}\``, '');
-  const highlights = new Map<string, string>();
-  for (const release of releases) {
-    const version = release.tag_name.replace(/^v/, '');
-    if (
-      !isStableExactSemver(version) ||
-      compareSemver(version, currentVersion) <= 0 ||
-      compareSemver(version, targetVersion) > 0
-    )
-      continue;
-    const first = release.body?.split(/\r?\n/).find((line) => line.trim() && !line.startsWith('#'));
-    const highlight = first
-      ?.replace(/^[-*]\s+/, '')
-      .replaceAll('@', '@\u200b')
-      .slice(0, 240);
-    highlights.set(
-      version,
-      `- [${release.tag_name}](${url}/tag/${release.tag_name})${highlight ? ' ' + highlight : ''}`,
-    );
+  for (const name of changed) {
+    const current = exact(currentPins[name]);
+    const target = exact(targetPins[name]);
+    const label = tool === 'e2e' ? `${name} releases` : 'Releases';
+    lines.push('', `[${label}](${url}) · \`${current}..${target}\``, '');
+    const highlights = new Map<string, string>();
+    for (const release of releases) {
+      const version = parseReleaseTag(release.tag_name, name);
+      if (!version || compareSemver(version, current) <= 0 || compareSemver(version, target) > 0)
+        continue;
+      const first = release.body
+        ?.split(/\r?\n/)
+        .find((line) => line.trim() && !line.startsWith('#'));
+      const highlight = first
+        ?.replace(/^[-*]\s+/, '')
+        .replaceAll('@', '@\u200b')
+        .slice(0, 240);
+      highlights.set(
+        version,
+        `- [${release.tag_name}](${url}/tag/${release.tag_name})${highlight ? ' ' + highlight : ''}`,
+      );
+    }
+    const tag = tagPrefix(name) + target;
+    if (!highlights.has(target)) lines.push(`- [${tag}](${url}/tag/${tag})`);
+    lines.push(...Array.from(highlights.values()).slice(0, 10));
   }
-  if (!highlights.has(targetVersion))
-    lines.push(`- [v${targetVersion}](${url}/tag/v${targetVersion})`);
   lines.push(
-    ...Array.from(highlights.values()).slice(0, 10),
     '',
     '## Verification',
     '',
@@ -260,25 +349,76 @@ export function renderPrBody({
 }
 
 export function renderFailureIssueBody(input: {
-  tool: Tool;
-  targetVersion: string;
+  tool: AllTool;
+  targetVersion?: string;
+  targetPins?: ToolPins;
   stage: string;
   firstFailedAt: string;
   lastFailedAt: string;
   runUrl: string;
-  artifactName: string;
+  artifactName?: string;
   summary: string;
 }) {
+  const pins =
+    input.targetPins ?? (input.targetVersion ? { [input.tool]: input.targetVersion } : {});
+  const names = Object.keys(pins).sort();
+  const targets = names.map((name) => `\`${name}@${exact(pins[name])}\``).join(', ');
   return [
-    `The ${input.stage} job failed for \`${input.tool}@${input.targetVersion}\`.`,
+    `The ${input.stage} job failed for ${targets || `\`${input.tool}\``}.`,
+    `<!-- toolchain-target-pins:${JSON.stringify(pins, names)} -->`,
     '',
     input.summary,
     '',
     `- First failure: ${input.firstFailedAt}`,
     `- Latest failure: ${input.lastFailedAt}`,
     `- [Workflow run](${input.runUrl})`,
-    `- Artifact: \`${input.artifactName}\``,
+    input.artifactName ? `- Artifact: \`${input.artifactName}\`` : '- Artifact: N/A',
   ].join('\n');
+}
+
+export function parseFailureIssueTarget(
+  body: string | null | undefined,
+  tool?: AllTool,
+): ToolPins | null {
+  if (!body) return null;
+  const marker = body.match(/<!-- toolchain-target-pins:(.*?) -->/);
+  if (!marker) {
+    const legacy = body.match(/([\w-]+)?@(\d+\.\d+\.\d+)/);
+    const name = tool ?? legacy?.[1];
+    return name && isStableExactSemver(legacy?.[2]) ? { [name]: legacy[2] } : null;
+  }
+  try {
+    const pins = JSON.parse(marker[1]!);
+    if (
+      !pins ||
+      typeof pins !== 'object' ||
+      Array.isArray(pins) ||
+      !Object.keys(pins).length ||
+      !Object.values(pins).every(isStableExactSemver)
+    )
+      return null;
+    if (tool) {
+      const members = PACKAGES_BY_TOOL[tool];
+      if (
+        Object.keys(pins).length !== members.length ||
+        !members.every((name) => Object.hasOwn(pins, name))
+      )
+        return null;
+    }
+    return pins;
+  } catch {
+    return null;
+  }
+}
+
+export function isFailureIssueResolvedByPins(failedTarget: ToolPins | null, currentPins: ToolPins) {
+  return (
+    failedTarget === null ||
+    Object.entries(failedTarget).every(
+      ([name, version]) =>
+        Object.hasOwn(currentPins, name) && compareSemver(currentPins[name]!, version) >= 0,
+    )
+  );
 }
 
 function read(path: string) {
@@ -306,7 +446,7 @@ export function inspectBranch(tool: Tool, botEmail?: string) {
   return { head, hasHumanCommits };
 }
 
-export function readVersion(tool: Tool, ref?: string) {
+function readVersion(tool: Tool, ref?: string) {
   function file(path: string) {
     return ref ? git('show', `${ref}:${path}`) : read(path);
   }
@@ -314,6 +454,10 @@ export function readVersion(tool: Tool, ref?: string) {
     return exact(workspace(file('pnpm-workspace.yaml')).catalog['vite-plus']);
   const pkg = JSON.parse(file('package.json')) as Manifest;
   return exact(/^pnpm@(.+)$/.exec(pkg.packageManager)?.[1]);
+}
+
+export function readPins(tool: Tool, ref?: string): ToolPins {
+  return { [tool]: readVersion(tool, ref) };
 }
 
 async function registry(name: string) {

@@ -2,7 +2,9 @@ import { spawnSync } from 'node:child_process';
 import { mkdtempDisposableSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { runInNewContext } from 'node:vm';
 import { parse } from 'yaml';
+import * as toolchain from '../../../scripts/update-toolchain.ts';
 import { describe, expect, test } from 'vite-plus/test';
 import {
   checkLinks,
@@ -153,6 +155,93 @@ jobs:
         }),
       }),
     );
+  });
+
+  test('isolates resolution failures and fails the run only after notifying both tools', async () => {
+    const { on, jobs } = parse(readFileSync('.github/workflows/update-toolchain.yml', 'utf8'));
+    expect(on.workflow_dispatch.inputs.tool.options).toEqual(['all', 'pnpm', 'vite-plus']);
+    expect(jobs.candidate.strategy.matrix.tool).toEqual(['pnpm', 'vite-plus']);
+    expect(jobs.publish.strategy.matrix.tool).toEqual(['pnpm', 'vite-plus']);
+    const plan = jobs.resolve.steps.find((step: { id?: string }) => step.id === 'plan').with.script;
+    const notify = jobs.notify.steps.at(-1).with.script;
+    const messages: string[] = [];
+    const summary = { addRaw: (line: string) => messages.push(line), write() {} };
+    const targetPins = { 'vite-plus': '1.12.0' };
+    const api = {
+      ...toolchain,
+      resolveRelease(tool: string) {
+        if (tool === 'pnpm') throw new Error('npm unavailable');
+        return {
+          tool,
+          status: 'update-available',
+          currentVersion: '1.11.0',
+          targetVersion: '1.12.0',
+          currentPins: { [tool]: '1.11.0' },
+          targetPins,
+        };
+      },
+      inspectBranch: () => ({ head: '', hasHumanCommits: false }),
+    };
+    const context = { repo: { owner: 'owner', repo: 'blog' } };
+    const decisions = await runInNewContext(`(async () => {\n${plan}\n})()`, {
+      Error,
+      context,
+      process: { env: { TOOL: 'all' } },
+      core: { summary: { addHeading: () => summary } },
+      require: (name: string) =>
+        name === 'node:child_process' ? { execFileSync: () => '{"nodes":[]}' } : api,
+      github: { rest: { pulls: { list: () => ({ data: [] }) } } },
+    });
+    expect(decisions.pnpm).toEqual({
+      tool: 'pnpm',
+      status: 'resolve-failed',
+      action: 'resolve-failed',
+      error: 'npm unavailable',
+      generate: false,
+      publish: false,
+    });
+    expect(decisions['vite-plus']).toMatchObject({
+      action: 'create',
+      generate: true,
+      publish: true,
+    });
+    expect(messages.join('\n')).toContain('npm unavailable');
+
+    const events: string[] = [];
+    const issues = {
+      create({ title, body }: { title: string; body: string }) {
+        events.push(title);
+        expect(body).toContain('resolve job failed');
+        expect(body).toContain('npm unavailable');
+        expect(body).toContain('Artifact: N/A');
+        expect(toolchain.parseFailureIssueTarget(body, 'pnpm')).toBeNull();
+      },
+      createComment() {},
+      update({ state }: { state: string }) {
+        events.push(state);
+      },
+    };
+    const files = {
+      existsSync: () => true,
+      readFileSync: () => JSON.stringify({ result: 'resolved', pins: targetPins }),
+    };
+    await runInNewContext(`(async () => {\n${notify}\n})()`, {
+      context,
+      process: { env: { DECISIONS: JSON.stringify(decisions) } },
+      core: { setFailed: (message: string) => events.push(message) },
+      require: (name: string) => (name === 'node:fs' ? files : api),
+      github: {
+        rest: { issues },
+        paginate: () => [
+          {
+            number: 1,
+            title: 'Toolchain update failed: Vite+',
+            body: 'Failed for vite-plus@1.12.0',
+          },
+        ],
+      },
+    });
+    expect(events).toEqual(['Toolchain update failed: pnpm', 'closed', 'Failed to resolve: pnpm']);
   });
 
   test('only the toolchain notifier may write issues', () => {
